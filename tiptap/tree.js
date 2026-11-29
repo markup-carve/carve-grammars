@@ -142,6 +142,7 @@ function mappingOf(mapping) {
 
 function mappingEntry(kind, name, entry) {
     if (entry?.carve !== undefined && typeof entry.carve !== 'boolean') throw new TypeError(`mapping: "carve" of "${name}" must be a boolean`);
+    if (entry?.marks !== undefined && typeof entry.marks !== 'boolean') throw new TypeError(`mapping: "marks" of "${name}" must be a boolean`);
     if (typeof entry?.toTree === 'function' || typeof entry?.fromTree === 'function') return entry;
     const allowed = kind === 'marks' ? ['span'] : ['span', 'div'];
     const attributes = entry?.attributes ?? [];
@@ -156,7 +157,7 @@ function mappingEntry(kind, name, entry) {
         }
     }
     // A declared node is an atom unless it has `content: true`.
-    return { as: entry.as, class: entry.class, attributes, content: entry.content === true, carve: entry.carve === true };
+    return { as: entry.as, class: entry.class, attributes, content: entry.content === true, carve: entry.carve === true, marks: entry.marks === true };
 }
 
 /** The Carve attributes of a declared node or mark: its class, and each declared attribute with a value as a key/value pair. */
@@ -186,7 +187,7 @@ function declaredAttrs(node) {
 }
 
 /** The host node a tree node loads as, or undefined. */
-function loadMapped(node, position, state) {
+function loadMapped(node, position, state, marks = []) {
     for (const [name, entry] of state.mapping.nodes) {
         if (entry.as === undefined) {
             const pm = entry.fromTree?.(node, {
@@ -194,7 +195,7 @@ function loadMapped(node, position, state) {
                 blocks: (children) => loadBlocks(children ?? [], state),
                 inlines: (children) => loadInlines(children ?? [], state),
             });
-            if (pm !== null && pm !== undefined) return pm;
+            if (pm !== null && pm !== undefined) return mappedMarks(pm, entry, position, marks);
             continue;
         }
         if (!declared(entry, node, position === 'block' ? 'div' : 'span', !entry.content)) continue;
@@ -203,9 +204,16 @@ function loadMapped(node, position, state) {
         if (attrs !== undefined) pm.attrs = attrs;
         const children = node.children ?? [];
         if (children.length > 0) pm.content = position === 'block' ? loadBlocks(children, state) : loadInlines(children, state);
-        return pm;
+        return mappedMarks(pm, entry, position, marks);
     }
     return undefined;
+}
+
+function mappedMarks(pm, entry, position, marks) {
+    if (position === 'inline' && !Object.hasOwn(pm, 'marks') && (entry.marks === true || Object.hasOwn(pm, 'content'))) {
+        return withMarks(pm, marks);
+    }
+    return pm;
 }
 
 /** The host mark an inline container loads as, or undefined. */
@@ -489,9 +497,9 @@ function pushInlines(children, marks, open, out, state) {
             pushInlines(child.children, [...marks, hostMark], inner, out, state);
             continue;
         }
-        const hostNode = loadMapped(child, 'inline', state);
+        const hostNode = loadMapped(child, 'inline', state, marks);
         if (hostNode !== undefined) {
-            out.push(withMarks(hostNode, marks));
+            out.push(hostNode);
             continue;
         }
         const spec = MARK_OF_TREE.get(child.type);

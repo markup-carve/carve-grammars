@@ -60,6 +60,8 @@ export interface CarveDeclaredMapping {
   attributes?: readonly string[];
   /** A node with content (inlines in a span, blocks in a div); without it the node is an atom. Not for marks. */
   content?: boolean;
+  /** A mapped inline atom inherits surrounding marks; default false. */
+  marks?: boolean;
   /** The host node type has a `carve` attribute, so a top-level node keeps its place in the loaded source. */
   carve?: boolean;
 }
@@ -68,6 +70,8 @@ export interface CarveDeclaredMapping {
 export interface CarveCallbackMapping {
   /** The host node type has a `carve` attribute, so a top-level node keeps its place in the loaded source. */
   carve?: boolean;
+  /** Inherit surrounding marks when fromTree returns an inline atom without its own marks. */
+  marks?: boolean;
   toTree?(pm: JSONContent, helpers: CarveMappingHelpers): CarveTreeNode;
   fromTree?(node: CarveTreeNode & Record<string, unknown>, helpers: CarveMappingHelpers): JSONContent | null;
 }
