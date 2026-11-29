@@ -51,6 +51,7 @@ for (const file of [
     'tests/restored-helpers-test.js',
     'tests/tiptap-kit-test.js',
     'tests/tiptap-mapping-test.js',
+    'tests/tiptap-mapped-atom-marks-test.js',
     'tests/tiptap-reserved-mapping-test.js',
 ]) {
     const result = spawnSync(process.execPath, [file], { stdio: 'inherit' });
