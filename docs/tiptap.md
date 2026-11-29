@@ -86,6 +86,8 @@ const source = serializeToCarve(editor.getJSON(), { engine: carve, mapping })
 
 A declared entry saves the node or mark as a `span` (inline) or `div` (block) with its `class`. Each listed attribute that has a value becomes a key/value pair: a string as it is, any other value as JSON. On load it is a string. A declared node is an atom; give it `content: true` to keep its content (inlines in a span, blocks in a div). A mark is always a `span` around the text it covers. Only a span or div of exactly that shape loads back as the host type: one class, the listed keys and nothing else. Any other span or div stays a kit node, so nothing it carries is lost.
 
+The `attributes` list cannot contain `id` or `class` in any letter case: Carve folds those names into its node id or classes (C2-A-034). Use a `toTree`/`fromTree` callback pair and a key such as `data-id` when the host needs to keep one.
+
 For anything else, an entry is a pair of callbacks. `toTree(pm, { position, blocks, inlines })` returns the tree node; `blocks(pm.content)` and `inlines(pm.content)` convert its content. `fromTree(node, { position, blocks, inlines })` returns the ProseMirror node, or `null` for a tree node that is not its own; there `blocks` and `inlines` load tree children. For a mark, `toTree(mark)` returns the inline container without `children`, and `fromTree(node)` returns the mark or `null`.
 
 A type that is neither in the kit nor in `mapping` still throws. `ignored` lists an attribute of a declared node that its entry does not name.

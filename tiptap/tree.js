@@ -150,6 +150,11 @@ function mappingEntry(kind, name, entry) {
         (entry.content !== undefined && typeof entry.content !== 'boolean')) {
         throw new TypeError(`mapping: the ${kind === 'marks' ? 'mark' : 'node'} "${name}" needs "as" (${allowed.join(' or ')}), a "class" and string "attributes", or "toTree" and "fromTree"`);
     }
+    for (const attribute of attributes) {
+        if (/^(?:id|class)$/i.test(attribute)) {
+            throw new TypeError(`mapping: the ${kind === 'marks' ? 'mark' : 'node'} "${name}" cannot keep the attribute "${attribute}": Carve folds a key named id or class into the node's id and classes (C2-A-034). Map it with toTree and fromTree, for example as data-id.`);
+        }
+    }
     // A declared node is an atom unless it has `content: true`.
     return { as: entry.as, class: entry.class, attributes, content: entry.content === true, carve: entry.carve === true };
 }
