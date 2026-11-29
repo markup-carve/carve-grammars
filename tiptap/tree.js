@@ -210,7 +210,7 @@ function loadMapped(node, position, state, marks = []) {
 }
 
 function mappedMarks(pm, entry, position, marks) {
-    if (position === 'inline' && !Object.hasOwn(pm, 'marks') && (entry.marks === true || Object.hasOwn(pm, 'content'))) {
+    if (position === 'inline' && !Object.hasOwn(pm, 'marks') && (entry.marks === true || entry.content === true || Object.hasOwn(pm, 'content'))) {
         return withMarks(pm, marks);
     }
     return pm;
