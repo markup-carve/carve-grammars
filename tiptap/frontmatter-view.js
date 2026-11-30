@@ -50,7 +50,7 @@ export function frontmatterField(source, key, format) {
         return typeof value === 'string' ? value : '';
     }
     const separator = format === 'toml' ? '=' : ':';
-    const match = source.match(new RegExp(`^${escapeKey(key)}\\s*${separator}\\s*(.*?)\\s*$`, 'm'));
+    const match = source.match(new RegExp(`^${escapeKey(key)}[ \\t]*${separator}[ \\t]*(.*?)[ \\t]*$`, 'm'));
     if (!match) return '';
     const value = match[1];
     if (value.startsWith('"') && value.endsWith('"') && value.length > 1) {
@@ -83,7 +83,7 @@ export function setFrontmatterField(source, key, value, format) {
     }
     const separator = format === 'toml' ? '=' : ':';
     const line = format === 'toml' ? `${key} = ${JSON.stringify(value)}` : `${key}: ${yamlScalar(value)}`;
-    const pattern = new RegExp(`^${escapeKey(key)}\\s*${separator}.*(?:\\n|$)`, 'm');
+    const pattern = new RegExp(`^${escapeKey(key)}[ \\t]*${separator}.*(?:\\n|$)`, 'm');
     if (pattern.test(source)) return source.replace(pattern, value ? `${line}\n` : '');
     if (!value) return source;
     if (format === 'toml') {

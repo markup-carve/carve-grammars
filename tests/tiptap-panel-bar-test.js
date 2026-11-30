@@ -152,6 +152,12 @@ const edited = doc.carve()
 assert.deepEqual(carve.parseWithDiagnostics(edited).diagnostics.filter((item) => item.severity === 'error'), [], edited)
 doc.destroy()
 
+// Enter or Space on a control fires `click` without `mousedown`.
+doc = mount(TABS)
+doc.one('.carve-tabset-add').dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }))
+assert.deepEqual(tabTitles(doc.carve()), ['First', 'Second', 'Tab 3'])
+doc.destroy()
+
 // The injected rules show a panel past any fixed count.
 const many = `::: tabs\n${Array.from({ length: 40 }, (_, index) => `:::: tab "T${index}"\nx\n::::\n`).join('\n')}:::\n`
 doc = mount(many)

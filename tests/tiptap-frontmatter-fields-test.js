@@ -74,6 +74,13 @@ check(() => {
 })
 
 check(() => {
+    // An empty field is empty, not the next line.
+    const view = mount(undefined, '---\ntitle:\nlang: en\n---\n')
+    assert.equal(view.control('title').value, '')
+    assert.equal(view.control('lang').value, 'en')
+})
+
+check(() => {
     // A configured key is data, not a pattern.
     const view = mount({ fields: [{ key: 'a.b' }] }, '---\naxb: wrong\na.b: right\n---\n')
     assert.equal(view.control('a.b').value, 'right')

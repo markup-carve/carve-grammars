@@ -286,10 +286,11 @@ export function carveDivView({ node, editor, getPos }) {
     bar.addEventListener('mousedown', (event) => {
         // The editor must not move its selection into the bar.
         if (event.target.closest?.('button')) event.preventDefault();
+    });
+    // `click` covers the mouse, Enter, Space and assistive technology.
+    bar.addEventListener('click', (event) => {
         const action = event.target.closest?.('[data-action]')?.dataset.action;
         if (action !== undefined) actions[action]();
-    });
-    bar.addEventListener('click', (event) => {
         const tab = tabOf(event);
         if (tab !== null) setActive(Number(tab.dataset.index));
     });
