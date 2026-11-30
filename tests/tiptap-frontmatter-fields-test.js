@@ -98,6 +98,14 @@ check(() => {
 })
 
 check(() => {
+    // A TOML multiline string is replaced up to its closing delimiter.
+    const view = mount({ fields: [{ key: 'title', multiline: true }] }, '---toml\ntitle = \"\"\"hello\nworld\"\"\"\nlang = "en"\n---\n')
+    assert.equal(view.control('title').value, 'hello\nworld')
+    change(view.control('title'), 'One')
+    assert.equal(view.carve(), '---toml\ntitle = "One"\nlang = "en"\n---\n')
+})
+
+check(() => {
     // A configured key is data, not a pattern.
     const view = mount({ fields: [{ key: 'a.b' }] }, '---\naxb: wrong\na.b: right\n---\n')
     assert.equal(view.control('a.b').value, 'right')

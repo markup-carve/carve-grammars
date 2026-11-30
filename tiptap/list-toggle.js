@@ -50,11 +50,18 @@ function convertedList(list, listType, itemType, listAttrs = {}, itemAttrs = () 
     );
 }
 
+/** Whether `after` numbers on from `before`: an ordered list that starts elsewhere keeps its own numbers. */
+function continues(before, after) {
+    const start = after.attrs.start ?? 1;
+    return start === 1 || start === (before.attrs.start ?? 1) + before.childCount;
+}
+
 /** Join the two `listType` lists meeting at `pos` when they save with the same marker, as stock `toggleList` joins. */
 function joinListsAt(tr, pos, listType) {
     const $pos = tr.doc.resolve(pos);
     const [before, after] = [$pos.nodeBefore, $pos.nodeAfter];
-    if (before?.type === listType && after?.type === listType && markerKey(before) === markerKey(after) && canJoin(tr.doc, pos)) {
+    if (before?.type === listType && after?.type === listType && markerKey(before) === markerKey(after) &&
+        continues(before, after) && canJoin(tr.doc, pos)) {
         tr.join(pos);
     }
 }

@@ -136,6 +136,13 @@ for (const [source, toggle, select, expected] of [
     editor.destroy()
 }
 
+// An ordered list with a start of its own is not joined into the list before it.
+const numbered = mount('1. a\n\npara\n\n5. b\n')
+numbered.commands.selectAll()
+numbered.commands.toggleOrderedList()
+assert.deepEqual(carve.parse(serializeToCarve(numbered.getJSON(), { engine })).children.map((list) => [list.children.length, list.marker.start ?? 1]), [[2, 1], [1, 5]])
+numbered.destroy()
+
 // Port of the same file: switching the type of a nested list converts it instead of nesting a new one.
 const switched = mount('- one\n  - deep\n- two\n')
 const selectItemText = () => {

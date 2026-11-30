@@ -54,11 +54,19 @@ function fieldRange(source, key, format) {
     if (!match) return null;
     const lines = [];
     let end = match.index + match[0].length;
+    // A TOML multiline string runs to its closing delimiter, whatever the indent of the lines between.
+    const quote = format === 'toml' ? /^("""|''')/.exec(match[1])?.[1] : undefined;
+    const open = quote !== undefined && !match[1].slice(3).includes(quote);
     for (const continued of top.slice(end).matchAll(/\n([^\n]*)/g)) {
+        if (open) {
+            lines.push(continued[1]);
+            if (continued[1].includes(quote)) break;
+            continue;
+        }
         if (!/^[ \t]/.test(continued[1]) && continued[1] !== '') break;
         lines.push(continued[1]);
     }
-    while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+    while (!open && lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
     for (const line of lines) end += line.length + 1;
     return { start: match.index, end, head: match[1], lines };
 }
@@ -82,6 +90,11 @@ export function frontmatterField(source, key, format) {
     }
     const range = fieldRange(source, key, format);
     if (range === null) return '';
+    if (/^("""|''')/.test(range.head)) {
+        const text = [range.head.slice(3), ...range.lines].join('\n');
+        const close = text.lastIndexOf(range.head.slice(0, 3));
+        return (close >= 0 ? text.slice(0, close) : text).replace(/^\n/, '');
+    }
     if (range.lines.length === 0) return unquoted(range.head);
     const indent = Math.min(...range.lines.filter((line) => line.trim() !== '').map((line) => line.match(/^[ \t]*/)[0].length));
     const body = range.lines.map((line) => line.slice(indent));
