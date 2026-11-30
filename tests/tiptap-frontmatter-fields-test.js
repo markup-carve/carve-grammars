@@ -90,6 +90,14 @@ check(() => {
 })
 
 check(() => {
+    // A TOML key inside a table is not the top-level field.
+    const view = mount(undefined, '---toml\n[meta]\ntitle = "Nested"\n---\n')
+    assert.equal(view.control('title').value, '')
+    change(view.control('title'), 'Top')
+    assert.equal(view.carve(), '---toml\ntitle = "Top"\n[meta]\ntitle = "Nested"\n---\n')
+})
+
+check(() => {
     // A configured key is data, not a pattern.
     const view = mount({ fields: [{ key: 'a.b' }] }, '---\naxb: wrong\na.b: right\n---\n')
     assert.equal(view.control('a.b').value, 'right')

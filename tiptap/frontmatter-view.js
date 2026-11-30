@@ -47,11 +47,14 @@ function parseJson(source) {
 /** The field's `key: value` line and the indented lines that continue it (a block scalar, a folded value). */
 function fieldRange(source, key, format) {
     const separator = format === 'toml' ? '=' : ':';
-    const match = new RegExp(`^${escapeKey(key)}[ \\t]*${separator}[ \\t]*(.*?)[ \\t]*$`, 'm').exec(source);
+    // A TOML key after the first table header belongs to that table.
+    const table = format === 'toml' ? source.search(/^\s*\[/m) : -1;
+    const top = table >= 0 ? source.slice(0, table) : source;
+    const match = new RegExp(`^${escapeKey(key)}[ \\t]*${separator}[ \\t]*(.*?)[ \\t]*$`, 'm').exec(top);
     if (!match) return null;
     const lines = [];
     let end = match.index + match[0].length;
-    for (const continued of source.slice(end).matchAll(/\n([^\n]*)/g)) {
+    for (const continued of top.slice(end).matchAll(/\n([^\n]*)/g)) {
         if (!/^[ \t]/.test(continued[1]) && continued[1] !== '') break;
         lines.push(continued[1]);
     }
@@ -113,7 +116,7 @@ export function setFrontmatterField(source, key, value, format) {
     if (!value) return source;
     if (format === 'toml') {
         const table = source.search(/^\s*\[/m);
-        if (table >= 0) return `${source.slice(0, table).replace(/\n*$/, '\n')}${line}\n${source.slice(table)}`;
+        if (table >= 0) return `${source.slice(0, table).replace(/\n*$/, table > 0 ? '\n' : '')}${line}\n${source.slice(table)}`;
     }
     return source ? `${source.replace(/\n+$/, '')}\n${line}\n` : `${line}\n`;
 }
