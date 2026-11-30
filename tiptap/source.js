@@ -131,6 +131,38 @@ function splice(tree, origins, original, layout, source, engine, writeOptions) {
     return `${parts.join('\n\n')}\n`;
 }
 
+const LINE_FEEDS = /[ \t]*\n[ \t\n]*/g;
+
+/** The node of `tree` at the JSON pointer `path`. */
+function nodeAt(tree, path) {
+    let node = tree;
+    for (const key of String(path ?? '').split('/').slice(1)) node = node?.[key];
+    return node;
+}
+
+/**
+ * `engine.write(tree)`, with the line feeds it refuses read again. The HTML input stream turns a lone
+ * CR, which is content (C2-B-010), into a line feed (C2-H-195 row 1). Code first loses the spaces and
+ * tabs around it, as a code span reads its line ends; where that has no spelling either (C2-W-016),
+ * and in a cell's text that no data table can spell, it reads as a space, as the importer reads a
+ * cell. Repairs `tree` in place.
+ */
+function writeSpellable(engine, tree, options) {
+    for (const round of [0, 1]) {
+        let refused;
+        try {
+            return engine.write(tree, options);
+        } catch (error) {
+            if (!Array.isArray(error?.diagnostics)) throw error;
+            refused = error.diagnostics.map((entry) => nodeAt(tree, String(entry.path ?? '').replace(/\/value$/, '')))
+                .filter((node) => (node?.type === 'code' || node?.type === 'text') && typeof node.value === 'string' && node.value.includes('\n'));
+            if (refused.length === 0) throw error;
+        }
+        for (const node of refused) node.value = node.value.replace(LINE_FEEDS, round === 0 && node.type === 'code' ? '\n' : ' ');
+    }
+    return engine.write(tree, options);
+}
+
 /**
  * Carve 0.2 source of ProseMirror JSON (`editor.getJSON()`), written by the engine the host
  * passes (carve-js `write`). With `source`, the source the document was loaded from, an
@@ -144,14 +176,14 @@ function splice(tree, origins, original, layout, source, engine, writeOptions) {
 export function serializeToCarve(doc, options = {}) {
     const engine = requireEngine(options.engine, ['write']);
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping });
-    if (typeof options.source !== 'string') return engine.write(tree, options.write);
+    if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write);
     requireEngine(engine, ['parse']);
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
     const host = { ...engine, treesEqual: equal };
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
     const original = withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
-    const full = engine.write(tree, options.write);
+    const full = writeSpellable(engine, tree, options.write);
     const spliced = splice(tree, origins, original, withLayout?.layout ?? null, options.source, host, options.write);
     if (spliced === null || spliced === full) return full;
     return equal(engine.parse(spliced, options.parse), engine.parse(full, options.parse)) ? spliced : full;
