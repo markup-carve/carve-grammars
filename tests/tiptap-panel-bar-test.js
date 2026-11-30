@@ -152,4 +152,13 @@ const edited = doc.carve()
 assert.deepEqual(carve.parseWithDiagnostics(edited).diagnostics.filter((item) => item.severity === 'error'), [], edited)
 doc.destroy()
 
+// The injected rules show a panel past any fixed count.
+const many = `::: tabs\n${Array.from({ length: 40 }, (_, index) => `:::: tab "T${index}"\nx\n::::\n`).join('\n')}:::\n`
+doc = mount(many)
+const last = doc.all('.carve-tabset-tab')[39]
+press(last)
+assert.equal(doc.one('.carve-tabset').getAttribute('data-active-child'), '39')
+assert.match(document.querySelector('style[data-tiptap-style-carve-panels]').textContent, /\[data-active-child="39"\] > \.carve-tabset-panels > :nth-child\(40\)/)
+doc.destroy()
+
 console.log('✓ Tab sets and code groups have an editing bar')

@@ -8,12 +8,31 @@ import { DOMSerializer } from '@tiptap/pm/model';
  */
 
 const KINDS = ['tabset', 'codegroup'];
-const PANEL_STYLE = [
+const BASE_STYLE = [
     ...KINDS.map((kind) => `.carve-${kind}-panels > * { display: none; }`),
     ...KINDS.map((kind) => `.carve-${kind}-panels > [data-carve-type="title"] { display: block; }`),
-    ...KINDS.flatMap((kind) => Array.from({ length: 32 }, (_, index) =>
-        `.carve-${kind}[data-active-child="${index}"] > .carve-${kind}-panels > :nth-child(${index + 1}) { display: block; }`)),
 ].join('\n');
+
+function shownRules(from, to) {
+    return KINDS.flatMap((kind) => Array.from({ length: to - from }, (_, at) =>
+        `.carve-${kind}[data-active-child="${from + at}"] > .carve-${kind}-panels > :nth-child(${from + at + 1}) { display: block; }`)).join('\n');
+}
+
+// Per document: the style tag and how many child indexes its rules cover. It grows when a panel past them is shown.
+const styles = new WeakMap();
+
+function injectStyle(editor, child) {
+    if (editor.options.injectCSS === false) return;
+    let style = styles.get(document);
+    if (style === undefined) {
+        style = { tag: createStyleTag(`${BASE_STYLE}\n${shownRules(0, 16)}`, editor.options.injectNonce, 'carve-panels'), covered: 16 };
+        styles.set(document, style);
+    }
+    if (child < style.covered) return;
+    const covered = Math.max(child + 1, style.covered * 2);
+    style.tag.textContent += `\n${shownRules(style.covered, covered)}`;
+    style.covered = covered;
+}
 
 function classesOf(node) {
     const classes = node.attrs.carve?.attrs?.classes;
@@ -116,8 +135,6 @@ function button(text, className, label) {
     element.className = className;
     element.textContent = text;
     if (label) element.setAttribute('aria-label', label);
-    // The editor must not move its selection into the bar.
-    element.addEventListener('mousedown', (event) => event.preventDefault());
     return element;
 }
 
@@ -125,7 +142,7 @@ function button(text, className, label) {
 export function carveDivView({ node, editor, getPos }) {
     const spec = panelKind(node);
     if (spec === null) return defaultView(node);
-    if (editor.options.injectCSS !== false) createStyleTag(PANEL_STYLE, editor.options.injectNonce, 'carve-panels');
+    injectStyle(editor, 0);
     let current = node;
     const prefix = `carve-${spec.kind}`;
     const dom = document.createElement('div');
@@ -145,6 +162,7 @@ export function carveDivView({ node, editor, getPos }) {
         const active = Math.min(Math.max(index, 0), Math.max(0, count() - 1));
         dom.setAttribute('data-active', String(active));
         dom.setAttribute('data-active-child', String(active + panelOffset(current)));
+        injectStyle(editor, active + panelOffset(current));
         bar.querySelectorAll('[role="tab"]').forEach((tab, at) => {
             tab.setAttribute('aria-selected', String(at === active));
             tab.tabIndex = at === active ? 0 : -1;
@@ -203,74 +221,94 @@ export function carveDivView({ node, editor, getPos }) {
         return key === 'End' ? last : null;
     };
 
-    const renderTabs = () => {
+    const tabs = () => {
         const offset = panelOffset(current);
-        for (let index = 0; index < count(); index++) {
-            const tab = button(spec.labelOf(current.child(index + offset)) || spec.fallbackLabel(index), `${prefix}-tab`);
+        const out = [];
+        for (let index = 0; index < count(); index++) out.push(spec.labelOf(current.child(index + offset)) || spec.fallbackLabel(index));
+        return out;
+    };
+    const editable = () => editor.isEditable && positioned();
+    let rendered = null;
+    const renderTabs = () => {
+        const labels = tabs();
+        const key = JSON.stringify([labels, editable()]);
+        if (key === rendered) return;
+        rendered = key;
+        bar.replaceChildren(...labels.map((label, index) => {
+            const tab = button(label, `${prefix}-tab`);
             tab.setAttribute('role', 'tab');
-            tab.addEventListener('click', () => setActive(index));
-            tab.addEventListener('keydown', (event) => {
-                const next = keyTarget(event.key, index);
-                if (next === null) return;
-                event.preventDefault();
-                setActive(next);
-                bar.querySelectorAll('[role="tab"]')[next]?.focus();
+            tab.dataset.index = String(index);
+            if (editable()) tab.title = `Double-click to rename this ${spec.noun}`;
+            return tab;
+        }), ...(editable() ? [controls] : []));
+    };
+
+    const actions = {
+        left: () => move(-1),
+        right: () => move(1),
+        add: () => {
+            const index = count();
+            run(({ tr, state, node, pos }) => {
+                tr.insert(pos + 1 + node.content.size, spec.newPanel(state.schema, index));
+                return true;
             });
-            if (editor.isEditable && positioned()) {
-                tab.title = `Double-click to rename this ${spec.noun}`;
-                tab.addEventListener('dblclick', (event) => {
-                    event.preventDefault();
-                    beginRename(index, tab);
-                });
-            }
-            bar.appendChild(tab);
-        }
-    };
-
-    const control = (text, className, label, action) => {
-        const element = button(text, className, label);
-        element.addEventListener('mousedown', action);
-        return element;
-    };
-
-    const renderControls = () => {
-        if (!editor.isEditable || !positioned()) return;
-        const controls = document.createElement('span');
-        controls.className = `${prefix}-controls`;
-        const move = (by) => () => {
+            setActive(index);
+        },
+        // A container with no panel is no smaller container: the last one stays.
+        remove: () => {
+            if (count() <= 1) return;
             const index = activeIndex();
-            if (index + by < 0 || index + by >= count()) return;
-            run((props) => movePanel({ ...props, from: props.panel(index), to: props.panel(index + by) }));
-            setActive(index + by);
-        };
-        controls.append(
-            control('‹', `${prefix}-move`, `Move this ${spec.noun} left`, move(-1)),
-            control('›', `${prefix}-move`, `Move this ${spec.noun} right`, move(1)),
-            control('+', `${prefix}-add`, `Add a ${spec.noun}`, () => {
-                const index = count();
-                run(({ tr, state, node, pos }) => {
-                    tr.insert(pos + 1 + node.content.size, spec.newPanel(state.schema, index));
-                    return true;
-                });
-                setActive(index);
-            }),
-            // A container with no panel is no smaller container: the last one stays.
-            control('×', `${prefix}-remove`, `Remove this ${spec.noun}`, () => {
-                if (count() <= 1) return;
-                const index = activeIndex();
-                run((props) => removePanel({ ...props, index: props.panel(index) }));
-                setActive(Math.min(index, count() - 1));
-            }),
-        );
-        bar.appendChild(controls);
+            run((props) => removePanel({ ...props, index: props.panel(index) }));
+            setActive(Math.min(index, count() - 1));
+        },
     };
+    const move = (by) => {
+        const index = activeIndex();
+        if (index + by < 0 || index + by >= count()) return;
+        run((props) => movePanel({ ...props, from: props.panel(index), to: props.panel(index + by) }));
+        setActive(index + by);
+    };
+    const controls = document.createElement('span');
+    controls.className = `${prefix}-controls`;
+    for (const [action, text, className, label] of [
+        ['left', '‹', 'move', `Move this ${spec.noun} left`],
+        ['right', '›', 'move', `Move this ${spec.noun} right`],
+        ['add', '+', 'add', `Add a ${spec.noun}`],
+        ['remove', '×', 'remove', `Remove this ${spec.noun}`],
+    ]) {
+        const control = button(text, `${prefix}-${className}`, label);
+        control.dataset.action = action;
+        controls.appendChild(control);
+    }
 
-    const render = () => {
-        bar.textContent = '';
-        renderTabs();
-        renderControls();
-    };
-    render();
+    // One listener per event on the bar; the buttons carry their index or action.
+    const tabOf = (event) => event.target.closest?.('[role="tab"]') ?? null;
+    bar.addEventListener('mousedown', (event) => {
+        // The editor must not move its selection into the bar.
+        if (event.target.closest?.('button')) event.preventDefault();
+        const action = event.target.closest?.('[data-action]')?.dataset.action;
+        if (action !== undefined) actions[action]();
+    });
+    bar.addEventListener('click', (event) => {
+        const tab = tabOf(event);
+        if (tab !== null) setActive(Number(tab.dataset.index));
+    });
+    bar.addEventListener('keydown', (event) => {
+        const tab = tabOf(event);
+        const next = tab === null ? null : keyTarget(event.key, Number(tab.dataset.index));
+        if (next === null) return;
+        event.preventDefault();
+        setActive(next);
+        bar.querySelectorAll('[role="tab"]')[next]?.focus();
+    });
+    bar.addEventListener('dblclick', (event) => {
+        const tab = tabOf(event);
+        if (tab === null || !editable()) return;
+        event.preventDefault();
+        beginRename(Number(tab.dataset.index), tab);
+    });
+
+    renderTabs();
     setActive(0);
 
     return {
@@ -283,7 +321,7 @@ export function carveDivView({ node, editor, getPos }) {
             if (updated.type !== current.type || panelKind(updated) !== spec) return false;
             const previous = activeIndex();
             current = updated;
-            render();
+            renderTabs();
             setActive(previous);
             return true;
         },
