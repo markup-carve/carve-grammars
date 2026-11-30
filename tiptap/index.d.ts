@@ -133,13 +133,30 @@ export function carveToProseMirror(source: string, options: CarveLoadOptions): J
 /** Throws the engine's `CarveWriteError` when the writer cannot spell the edited tree. */
 export function serializeToCarve(doc: JSONContent, options: CarveSerializeOptions): string;
 
+/** A quick field of the frontmatter card. */
+export interface CarveFrontmatterField {
+  key: string;
+  label?: string;
+  placeholder?: string;
+  multiline?: boolean;
+  /** Only `required`, `autocomplete`, `inputmode`, `minlength`, `maxlength`, `pattern` and `aria-describedby`. */
+  inputAttributes?: Record<string, string | number | boolean | null | undefined>;
+}
+
+export interface CarveFrontmatterOptions {
+  /** Default: `title`, `lang`, `author` and a multiline `description`. */
+  fields: CarveFrontmatterField[];
+}
+
 export interface CarveKitOptions {
+  /** StarterKit options; `code: false` leaves the code mark out, an object configures it. */
   starterKit: Record<string, unknown>;
   link: Record<string, unknown>;
   image: Record<string, unknown>;
   table: Record<string, unknown>;
   taskItem: Record<string, unknown>;
   codeBlock: Record<string, unknown>;
+  carveFrontmatter: Partial<CarveFrontmatterOptions>;
 }
 
 export const CarveKit: Extension<CarveKitOptions>;
@@ -162,7 +179,7 @@ export const CarveDiv: Node;
 export const CarveFigureGroup: Node;
 export const CarveFootnote: Node;
 export const CarveFootnoteRef: Node;
-export const CarveFrontmatter: Node;
+export const CarveFrontmatter: Node<CarveFrontmatterOptions>;
 export const CarveInline: Node;
 export const CarveLine: Node;
 export const CarveLineBlock: Node;

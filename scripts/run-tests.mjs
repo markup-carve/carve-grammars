@@ -53,6 +53,10 @@ for (const file of [
     'tests/tiptap-mapping-test.js',
     'tests/tiptap-mapped-atom-marks-test.js',
     'tests/tiptap-reserved-mapping-test.js',
+    'tests/tiptap-editing-commands-test.js',
+    'tests/tiptap-html-cycle-test.js',
+    'tests/tiptap-panel-bar-test.js',
+    'tests/tiptap-frontmatter-fields-test.js',
 ]) {
     const result = spawnSync(process.execPath, [file], { stdio: 'inherit' });
     if (result.status !== 0) process.exit(result.status ?? 1);

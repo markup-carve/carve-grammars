@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict'
+import { Window } from 'happy-dom'
+import * as carve from '@markup-carve/carve'
+
+// Port of carve-grammars v0.1.24 tests/panel-bar-test.js: every control is driven through the DOM the
+// NodeView built, and the result is read back through the serializer.
+const win = new Window({ url: 'http://localhost/' })
+for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'MouseEvent', 'KeyboardEvent', 'Event', 'FocusEvent']) {
+    if (globalThis[name] === undefined) {
+        Object.defineProperty(globalThis, name, { value: name === 'window' ? win : win[name], configurable: true, writable: true })
+    }
+}
+const { Editor } = await import('@tiptap/core')
+const { CarveKit, carveToProseMirror, serializeToCarve } = await import('@markup-carve/carve-grammars/tiptap')
+
+const engine = carve
+const TABS = '::: tabs\n:::: tab "First"\nAlpha\n::::\n\n:::: tab "Second"\nBeta\n::::\n:::\n'
+const GROUP = '::: code-group\n```js [one.js]\na\n```\n\n```php [two.php]\nb\n```\n:::\n'
+
+function mount(source) {
+    const element = document.createElement('div')
+    document.body.appendChild(element)
+    const editor = new Editor({ element, extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
+    return {
+        element,
+        all: (selector) => [...element.querySelectorAll(selector)],
+        one: (selector) => element.querySelector(selector),
+        carve: () => serializeToCarve(editor.getJSON(), { engine, source }),
+        destroy: () => {
+            editor.destroy()
+            element.remove()
+        },
+    }
+}
+const press = (node) => {
+    assert.ok(node, 'expected the control to exist')
+    node.dispatchEvent(new win.MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    node.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }))
+}
+const rename = (doc, prefix, index, value, key = 'Enter') => {
+    doc.all(`.${prefix}-tab`)[index].dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+    const input = doc.one(`.${prefix}-rename`)
+    assert.ok(input, 'double-click did not open a rename input')
+    input.value = value
+    input.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+}
+const tabTitles = (source) => carve.parse(source).children[0].children.map((tab) => tab.title?.map((inline) => inline.value).join('') ?? null)
+const labels = (source) => carve.parse(source).children[0].children.map((block) => block.groupLabel ?? null)
+
+let doc = mount(TABS)
+assert.deepEqual(doc.all('.carve-tabset-bar .carve-tabset-tab').map((tab) => tab.textContent), ['First', 'Second'])
+doc.destroy()
+
+doc = mount(GROUP)
+assert.deepEqual(doc.all('.carve-codegroup-bar .carve-codegroup-tab').map((tab) => tab.textContent), ['one.js', 'two.php'])
+doc.destroy()
+
+doc = mount('::: note "Title"\nBody.\n:::\n')
+assert.equal(doc.one('.carve-codegroup-bar'), null)
+assert.equal(doc.one('.carve-tabset-bar'), null)
+assert.ok(doc.one('[data-carve-type="admonition"]'))
+assert.equal(doc.carve(), '::: note "Title"\nBody.\n:::\n')
+doc.destroy()
+
+// Switching is view-local: it changes `data-active` and never the document.
+doc = mount(TABS)
+const wrapper = doc.one('.carve-tabset')
+assert.equal(wrapper.getAttribute('data-active'), '0')
+press(doc.all('.carve-tabset-tab')[1])
+assert.equal(wrapper.getAttribute('data-active'), '1')
+assert.equal(doc.all('.carve-tabset-tab')[1].getAttribute('aria-selected'), 'true')
+doc.all('.carve-tabset-tab')[1].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))
+assert.equal(wrapper.getAttribute('data-active'), '0', 'Home activates the first tab')
+assert.equal(doc.all('.carve-tabset-tab')[0].tabIndex, 0, 'the active tab is the single tab stop')
+assert.equal(doc.carve(), TABS, 'switching a tab edited the document')
+doc.destroy()
+
+doc = mount(TABS)
+rename(doc, 'carve-tabset', 0, 'Renamed')
+assert.deepEqual(tabTitles(doc.carve()), ['Renamed', 'Second'])
+doc.destroy()
+
+doc = mount(TABS)
+rename(doc, 'carve-tabset', 0, 'Discarded', 'Escape')
+assert.equal(doc.carve(), TABS, 'escape abandons a rename')
+doc.destroy()
+
+doc = mount(TABS)
+press(doc.one('.carve-tabset-add'))
+assert.deepEqual(tabTitles(doc.carve()), ['First', 'Second', 'Tab 3'])
+doc.destroy()
+
+doc = mount(TABS)
+press(doc.all('.carve-tabset-tab')[1])
+press(doc.one('.carve-tabset-remove'))
+assert.deepEqual(tabTitles(doc.carve()), ['First'])
+doc.destroy()
+
+doc = mount('::: tabs\n:::: tab "Only"\nA\n::::\n:::\n')
+press(doc.one('.carve-tabset-remove'))
+assert.deepEqual(tabTitles(doc.carve()), ['Only'], 'the last tab cannot be removed')
+doc.destroy()
+
+for (const [select, button] of [[0, 1], [1, 0]]) {
+    doc = mount(TABS)
+    press(doc.all('.carve-tabset-tab')[select])
+    press(doc.all('.carve-tabset-move')[button])
+    assert.deepEqual(tabTitles(doc.carve()), ['Second', 'First'], `moving tab ${select} ${button === 1 ? 'right' : 'left'}`)
+    doc.destroy()
+}
+
+doc = mount(TABS)
+press(doc.all('.carve-tabset-tab')[0])
+press(doc.all('.carve-tabset-move')[0])
+press(doc.all('.carve-tabset-tab')[1])
+press(doc.all('.carve-tabset-move')[1])
+assert.equal(doc.carve(), TABS, 'moving past either end does nothing')
+doc.destroy()
+
+// A tab set with a title of its own: the title is no panel.
+doc = mount('::: tabs "Set"\n:::: tab "A"\nx\n::::\n:::\n')
+assert.deepEqual(doc.all('.carve-tabset-tab').map((tab) => tab.textContent), ['A'])
+press(doc.one('.carve-tabset-add'))
+assert.deepEqual(tabTitles(doc.carve()), ['A', 'Tab 2'])
+assert.equal(carve.parse(doc.carve()).children[0].title[0].value, 'Set')
+doc.destroy()
+
+// Code groups: the label is the block's `[label]`, never its language.
+doc = mount(GROUP)
+rename(doc, 'carve-codegroup', 0, 'renamed.js')
+assert.deepEqual(labels(doc.carve()), ['renamed.js', 'two.php'])
+assert.equal(carve.parse(doc.carve()).children[0].children[0].syntax, 'js')
+doc.destroy()
+
+doc = mount(GROUP)
+press(doc.all('.carve-codegroup-tab')[0])
+press(doc.all('.carve-codegroup-move')[1])
+assert.deepEqual(labels(doc.carve()), ['two.php', 'one.js'])
+doc.destroy()
+
+doc = mount(GROUP)
+press(doc.one('.carve-codegroup-add'))
+assert.deepEqual(labels(doc.carve()), ['one.js', 'two.php', 'Block 3'])
+doc.destroy()
+
+doc = mount(TABS)
+press(doc.one('.carve-tabset-add'))
+press(doc.all('.carve-tabset-tab')[0])
+press(doc.all('.carve-tabset-move')[1])
+press(doc.one('.carve-tabset-remove'))
+const edited = doc.carve()
+assert.deepEqual(carve.parseWithDiagnostics(edited).diagnostics.filter((item) => item.severity === 'error'), [], edited)
+doc.destroy()
+
+console.log('✓ Tab sets and code groups have an editing bar')
