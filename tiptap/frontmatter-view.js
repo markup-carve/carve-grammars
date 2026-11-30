@@ -63,7 +63,9 @@ function fieldRange(source, key, format) {
             if (continued[1].includes(quote)) break;
             continue;
         }
-        if (!/^[ \t]/.test(continued[1]) && continued[1] !== '') break;
+        // TOML continues only a multiline string; a YAML comment line continues only a block scalar.
+        if (format === 'toml' || (!/^[ \t]/.test(continued[1]) && continued[1] !== '')) break;
+        if (/^[ \t]*#/.test(continued[1]) && !/^[|>]/.test(match[1])) break;
         lines.push(continued[1]);
     }
     while (!open && lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();

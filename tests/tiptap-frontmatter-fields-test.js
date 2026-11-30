@@ -115,6 +115,13 @@ check(() => {
 })
 
 check(() => {
+    // An indented comment line after a one-line value stays.
+    const view = mount(undefined, '---\ntitle: Old\n  # keep this comment\nlang: en\n---\n')
+    change(view.control('title'), 'New')
+    assert.equal(view.carve(), '---\ntitle: New\n  # keep this comment\nlang: en\n---\n')
+})
+
+check(() => {
     // JSON frontmatter keeps its indent.
     const view = mount(undefined, '---json\n{\n    "title": "a",\n    "lang": "en"\n}\n---\n')
     change(view.control('title'), 'b')
