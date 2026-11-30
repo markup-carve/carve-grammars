@@ -106,6 +106,22 @@ check(() => {
 })
 
 check(() => {
+    // An inline comment is not part of the value and stays on edit.
+    const view = mount(undefined, '---\ntitle: Hello # note\nlang: "en" # code\n---\n')
+    assert.equal(view.control('title').value, 'Hello')
+    assert.equal(view.control('lang').value, 'en')
+    change(view.control('title'), 'Bye')
+    assert.equal(view.carve(), '---\ntitle: Bye # note\nlang: "en" # code\n---\n')
+})
+
+check(() => {
+    // JSON frontmatter keeps its indent.
+    const view = mount(undefined, '---json\n{\n    "title": "a",\n    "lang": "en"\n}\n---\n')
+    change(view.control('title'), 'b')
+    assert.equal(view.carve(), '---json\n{\n    "title": "b",\n    "lang": "en"\n}\n---\n')
+})
+
+check(() => {
     // A configured key is data, not a pattern.
     const view = mount({ fields: [{ key: 'a.b' }] }, '---\naxb: wrong\na.b: right\n---\n')
     assert.equal(view.control('a.b').value, 'right')

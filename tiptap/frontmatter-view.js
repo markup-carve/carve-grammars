@@ -68,7 +68,23 @@ function fieldRange(source, key, format) {
     }
     while (!open && lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
     for (const line of lines) end += line.length + 1;
-    return { start: match.index, end, head: match[1], lines };
+    const { value, comment } = lines.length === 0 ? splitComment(match[1]) : { value: match[1], comment: '' };
+    return { start: match.index, end, head: value, comment, lines };
+}
+
+/** A one-line value and the ` # comment` after it, which YAML and TOML both read as a comment. */
+function splitComment(head) {
+    let from = 0;
+    if (head.startsWith('"')) {
+        const close = /^"(?:[^"\\]|\\.)*"/.exec(head);
+        from = close === null ? head.length : close[0].length;
+    } else if (head.startsWith("'")) {
+        const close = /^'(?:[^']|'')*'/.exec(head);
+        from = close === null ? head.length : close[0].length;
+    }
+    const at = head.slice(from).search(/[ \t]#/);
+    if (at < 0) return { value: head, comment: '' };
+    return { value: head.slice(0, from + at).trimEnd(), comment: head.slice(from + at) };
 }
 
 function unquoted(value) {
@@ -118,13 +134,15 @@ export function setFrontmatterField(source, key, value, format) {
         if (fields === null) return source;
         if (value) fields[key] = value;
         else delete fields[key];
-        return `${JSON.stringify(fields, null, 2)}${source.endsWith('\n') ? '\n' : ''}`;
+        // Written in the source's own indent.
+        const indent = /\n([ \t]+)"/.exec(source)?.[1] ?? 2;
+        return `${JSON.stringify(fields, null, indent)}${source.endsWith('\n') ? '\n' : ''}`;
     }
     const line = format === 'toml' ? `${key} = ${JSON.stringify(value)}` : `${key}: ${yamlScalar(value)}`;
     const range = fieldRange(source, key, format);
     if (range !== null) {
         const end = source[range.end] === '\n' ? range.end + 1 : range.end;
-        return `${source.slice(0, range.start)}${value ? `${line}\n` : ''}${source.slice(end)}`;
+        return `${source.slice(0, range.start)}${value ? `${line}${range.comment}\n` : ''}${source.slice(end)}`;
     }
     if (!value) return source;
     if (format === 'toml') {
