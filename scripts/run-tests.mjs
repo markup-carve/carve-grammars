@@ -55,6 +55,7 @@ for (const file of [
     'tests/tiptap-reserved-mapping-test.js',
     'tests/tiptap-editing-commands-test.js',
     'tests/tiptap-html-cycle-test.js',
+    'tests/tiptap-html-whitespace-test.js',
     'tests/tiptap-panel-bar-test.js',
     'tests/tiptap-frontmatter-fields-test.js',
 ]) {

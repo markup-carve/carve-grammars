@@ -81,6 +81,45 @@ export const CarveAttributes = Extension.create({
 
 // The kit's own HTML is parsed above the stock rules (priority 50), which claim every <p>, <pre>, <del>, <sup>.
 const OWN = 60;
+// Stock textblock rules that keep spaces when the HTML is the kit's own: above the stock rule, below OWN.
+const KIT_TEXT = 55;
+
+const KIT_MARKUP = '[data-carve], [data-carve-type], [data-carve-soft-break]';
+const kitRoots = new WeakMap();
+
+/** Whether `element` was parsed from HTML that carries the kit's markup, which keeps text whitespace as the tree has it. */
+function inKitHtml(element) {
+    let root = element;
+    while (root.parentNode) root = root.parentNode;
+    let kit = kitRoots.get(root);
+    if (kit === undefined) {
+        kit = typeof root.querySelector === 'function' && root.querySelector(KIT_MARKUP) !== null;
+        // A live document changes; a parsed HTML string does not.
+        if (root.nodeType !== 9) kitRoots.set(root, kit);
+    }
+    return kit;
+}
+
+/**
+ * `extension` with a copy of each parse rule that keeps the text of the kit's own HTML as written (#1039).
+ * HTML from elsewhere still collapses its source indentation.
+ */
+function withKitWhitespace(extension) {
+    return extension.extend({
+        parseHTML() {
+            const rules = this.parent?.() ?? [];
+            return [
+                ...rules.map((rule) => ({
+                    ...rule,
+                    priority: KIT_TEXT,
+                    preserveWhitespace: 'full',
+                    getAttrs: (element) => (inKitHtml(element) ? (rule.getAttrs ? rule.getAttrs(element) : rule.attrs ?? null) : false),
+                })),
+                ...rules,
+            ];
+        },
+    });
+}
 
 function carveAttributes(extra = {}) {
     return () => ({ carve: carveAttribute, ...extra });
@@ -117,7 +156,7 @@ function textblockNode(name, treeType, { group = 'block', tag = 'p' } = {}) {
         ...(group ? { group } : {}),
         content: 'inline*',
         addAttributes: carveAttributes(),
-        parseHTML: () => [{ tag: `${tag}[data-carve-type="${treeType}"]`, priority: OWN }],
+        parseHTML: () => [{ tag: `${tag}[data-carve-type="${treeType}"]`, preserveWhitespace: 'full', priority: OWN }],
         renderHTML: ({ HTMLAttributes }) => [tag, { ...HTMLAttributes, 'data-carve-type': treeType }, 0],
     });
 }
@@ -315,7 +354,10 @@ const CarveStarterKit = StarterKit.extend({
         return this.parent?.() ?? {};
     },
     addExtensions() {
-        return (this.parent?.() ?? []).map(withoutMarkdownRules);
+        return (this.parent?.() ?? []).map((extension) => {
+            const kept = withoutMarkdownRules(extension);
+            return extension.name === 'paragraph' || extension.name === 'heading' ? withKitWhitespace(kept) : kept;
+        });
     },
 });
 
