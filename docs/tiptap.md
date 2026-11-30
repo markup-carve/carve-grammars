@@ -81,7 +81,7 @@ A field descriptor has `key` and optional `label`, `placeholder`, `multiline` an
 
 `CarveKit.configure({ starterKit: { code: false } })` leaves the `code` mark out of the schema; such an editor cannot load a document with a code span. An object instead configures the kit's code mark, for example `{ code: { HTMLAttributes: { class: 'c' } } }`.
 
-The HTML the editor writes (`getHTML()`) reads back through `setContent()` as the same nodes: a raw block, a comment and frontmatter stay themselves, and a link or image without a destination (an unresolved reference, a denied URL) keeps its mark or node.
+The HTML the editor writes (`getHTML()`) reads back through `setContent()` as the same nodes: a raw block, a comment and frontmatter stay themselves, and a link or image without a destination (an unresolved reference, a denied URL) keeps its mark or node. Text keeps its runs of spaces, in code spans, line block lines and plain text alike, and a code span keeps its line ends. HTML from elsewhere, such as a pasted web page, still collapses its source indentation as a browser shows it.
 
 ## Content from a stock Tiptap editor
 
