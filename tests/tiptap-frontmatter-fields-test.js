@@ -81,6 +81,15 @@ check(() => {
 })
 
 check(() => {
+    // A block scalar is read and replaced whole.
+    const source = '---\ntitle: x\ndescription: |\n  line one\n  line two\nlang: en\n---\n'
+    const view = mount(undefined, source)
+    assert.equal(view.control('description').value, 'line one\nline two')
+    change(view.control('description'), 'Short')
+    assert.equal(view.carve(), '---\ntitle: x\ndescription: Short\nlang: en\n---\n')
+})
+
+check(() => {
     // A configured key is data, not a pattern.
     const view = mount({ fields: [{ key: 'a.b' }] }, '---\naxb: wrong\na.b: right\n---\n')
     assert.equal(view.control('a.b').value, 'right')

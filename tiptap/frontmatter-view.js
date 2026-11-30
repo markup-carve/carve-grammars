@@ -44,15 +44,23 @@ function parseJson(source) {
     }
 }
 
-export function frontmatterField(source, key, format) {
-    if (format === 'json') {
-        const value = parseJson(source)?.[key];
-        return typeof value === 'string' ? value : '';
-    }
+/** The field's `key: value` line and the indented lines that continue it (a block scalar, a folded value). */
+function fieldRange(source, key, format) {
     const separator = format === 'toml' ? '=' : ':';
-    const match = source.match(new RegExp(`^${escapeKey(key)}[ \\t]*${separator}[ \\t]*(.*?)[ \\t]*$`, 'm'));
-    if (!match) return '';
-    const value = match[1];
+    const match = new RegExp(`^${escapeKey(key)}[ \\t]*${separator}[ \\t]*(.*?)[ \\t]*$`, 'm').exec(source);
+    if (!match) return null;
+    const lines = [];
+    let end = match.index + match[0].length;
+    for (const continued of source.slice(end).matchAll(/\n([^\n]*)/g)) {
+        if (!/^[ \t]/.test(continued[1]) && continued[1] !== '') break;
+        lines.push(continued[1]);
+    }
+    while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+    for (const line of lines) end += line.length + 1;
+    return { start: match.index, end, head: match[1], lines };
+}
+
+function unquoted(value) {
     if (value.startsWith('"') && value.endsWith('"') && value.length > 1) {
         try {
             return JSON.parse(value);
@@ -62,6 +70,21 @@ export function frontmatterField(source, key, format) {
     }
     if (value.startsWith("'") && value.endsWith("'") && value.length > 1) return value.slice(1, -1).replace(/''/g, "'");
     return value;
+}
+
+export function frontmatterField(source, key, format) {
+    if (format === 'json') {
+        const value = parseJson(source)?.[key];
+        return typeof value === 'string' ? value : '';
+    }
+    const range = fieldRange(source, key, format);
+    if (range === null) return '';
+    if (range.lines.length === 0) return unquoted(range.head);
+    const indent = Math.min(...range.lines.filter((line) => line.trim() !== '').map((line) => line.match(/^[ \t]*/)[0].length));
+    const body = range.lines.map((line) => line.slice(indent));
+    if (/^\|/.test(range.head)) return body.join('\n');
+    if (/^>/.test(range.head)) return body.join(' ');
+    return [range.head, ...body].join(' ').trim();
 }
 
 // A YAML plain scalar that reads back as the same string; anything else is written quoted.
@@ -81,10 +104,12 @@ export function setFrontmatterField(source, key, value, format) {
         else delete fields[key];
         return `${JSON.stringify(fields, null, 2)}${source.endsWith('\n') ? '\n' : ''}`;
     }
-    const separator = format === 'toml' ? '=' : ':';
     const line = format === 'toml' ? `${key} = ${JSON.stringify(value)}` : `${key}: ${yamlScalar(value)}`;
-    const pattern = new RegExp(`^${escapeKey(key)}[ \\t]*${separator}.*(?:\\n|$)`, 'm');
-    if (pattern.test(source)) return source.replace(pattern, value ? `${line}\n` : '');
+    const range = fieldRange(source, key, format);
+    if (range !== null) {
+        const end = source[range.end] === '\n' ? range.end + 1 : range.end;
+        return `${source.slice(0, range.start)}${value ? `${line}\n` : ''}${source.slice(end)}`;
+    }
     if (!value) return source;
     if (format === 'toml') {
         const table = source.search(/^\s*\[/m);
