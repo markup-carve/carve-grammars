@@ -101,7 +101,7 @@ check([
     ['> ::: -x\n> x\n> :::\n', 'divName', '-x'],
     ['> ::: *\n> x\n> :::\n', 'furtherWords', '*'],
     ['> ::: "T" [L]\n> x\n> :::\n', 'fence', '::: "T" [L]:::'],
-    ['> :::x\n', 'fence', ''],
+    ['> :::x\n', 'fence', ':::x'], // C2-B-119, as ruled in carve#7271: a div name may be glued.
     ['- > ::: note junk\n  > x\n  > :::\n', 'divName', 'note', ['textmate']],
     ['- > ::: note junk\n  > x\n  > :::\n', 'furtherWords', 'junk', ['textmate']],
 ]);

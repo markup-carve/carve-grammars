@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import Prism from 'prismjs';
+import hljs from 'highlight.js';
+import carve from '../highlightjs/carve.mjs';
+import { covered, textmateLineTokenizer } from './lib/textmate-lines.js';
+
+globalThis.Prism = Prism;
+await import('../prism/carve.js');
+hljs.registerLanguage('carve', carve);
+const tokenize = await textmateLineTokenizer('textmate/carve.tmLanguage.json');
+
+function prismLeaves(source) {
+    const leaves = [];
+    function visit(node, path = []) {
+        if (typeof node === 'string') leaves.push({ text: node, path });
+        else if (Array.isArray(node)) node.forEach((child) => visit(child, path));
+        else visit(node.content, [...path, node.type]);
+    }
+    visit(Prism.tokenize(source, Prism.languages.carve));
+    return leaves;
+}
+function prismCovered(source, scope) {
+    return prismLeaves(source).filter(({ path }) => path.includes(scope)).map(({ text }) => text).join('');
+}
+function hljsCovered(source, scope) {
+    const html = hljs.highlight(source, { language: 'carve' }).value;
+    const fragments = html.matchAll(/<span class="([^"]*)">|<\/span>|([^<]+)/g);
+    const stack = [];
+    let out = '';
+    for (const [, open, text] of fragments) {
+        if (open !== undefined) stack.push(open);
+        else if (text === undefined) stack.pop();
+        else if (stack.some((name) => name.split(' ').includes(`hljs-${scope}`))) {
+            out += text.replaceAll('&quot;', '"').replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>');
+        }
+    }
+    return out;
+}
+const textmate = (source, scope) => covered(tokenize, source, scope);
+
+// C2-B-238 and C2-B-239: the label ends after the matching bracket, including
+// brackets inside code spans, and the same line owns its glued attributes.
+for (const [source, label] of [
+    ['::youtube[dQw4w9WgXcQ]{title="Intro" width=640}\n', 'dQw4w9WgXcQ'],
+    ['::embed[`a]b`]\n', '`a]b`'],
+    ['::embed[``a]b``]\n', '``a]b``'],
+    ['::_embed[a [b] c]{.wide}\n', 'a [b] c'],
+    ['::x[]\n', ''],
+]) {
+    const line = source.trimEnd();
+    assert.equal(prismCovered(source, 'leaf-extension'), line, `Prism ${JSON.stringify(source)}`);
+    assert.equal(hljsCovered(source, 'function'), line.match(/^.*?\](?=\{|$)/)?.[0], `highlight.js ${JSON.stringify(source)}`);
+    assert.equal(textmate(source, 'entity.name.function.extension.carve').length > 0, true, `TextMate name ${JSON.stringify(source)}`);
+    assert.equal(textmate(source, 'string.unquoted.extension.carve'), label, `TextMate label ${JSON.stringify(source)}`);
+}
+for (const source of ['::a-[x]\n', '::a_[x]\n', '::x[y] trailing\n']) {
+    assert.equal(prismCovered(source, 'leaf-extension'), '', `Prism refuses ${JSON.stringify(source)}`);
+    assert.equal(textmate(source, 'meta.leaf-extension.carve'), '', `TextMate refuses ${JSON.stringify(source)}`);
+}
+
+// C2-B-119: a div name may be glued to the fence, also on a marker line.
+const gluedDiv = ':::note\nBody.\n:::\n';
+assert.equal(prismCovered(gluedDiv, 'class-name'), 'note');
+assert.equal(hljsCovered(gluedDiv, 'keyword'), ':::note:::');
+assert.equal(textmate(gluedDiv, 'entity.name.tag.admonition.carve'), 'note');
+assert.equal(textmate('> :::note\n> Body.\n> :::\n', 'entity.name.tag.admonition.carve'), 'note');
+assert.equal(textmate('- :::note\n  Body.\n  :::\n', 'entity.name.tag.admonition.carve'), 'note');
+
+// C2-I-129, C2-I-094 and C2-I-040: an unescaped colon before a colon
+// refuses an inline extension; an escaped colon frees the following colon.
+const inline = 'std::vec[0] and \\::name[x] and :a-[x] and :kbd[Ctrl]{}\n';
+assert.equal(prismCovered(inline, 'extension'), ':name[x]:kbd[Ctrl]');
+assert.equal(hljsCovered(inline, 'function'), ':name[x]:kbd[Ctrl]');
+assert.equal(textmate(inline, 'entity.name.function.extension.carve'), 'namekbd');
+assert.equal(textmate(inline, 'meta.attributes.carve'), '');
+assert.equal(hljsCovered(inline, 'attr'), '');
+for (const source of [':a_[x]\n', ':a-[x]\n', 'std::vec[0]\n']) {
+    assert.equal(prismCovered(source, 'extension'), '', `Prism refuses ${JSON.stringify(source)}`);
+    assert.equal(hljsCovered(source, 'function'), '', `highlight.js refuses ${JSON.stringify(source)}`);
+    assert.equal(textmate(source, 'entity.name.function.extension.carve'), '', `TextMate refuses ${JSON.stringify(source)}`);
+}
+console.log('Leaf extension, glued div, and inline name scopes: ticket shapes passed');

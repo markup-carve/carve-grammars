@@ -1200,6 +1200,13 @@ function isolateResumeMatchers(mode) {
         className: 'attr',
         // Valid only glued to a preceding `]` (`[x]{}`); a bare `{}` is literal.
         begin: /(?<=\])\{\s*\}/,
+        'on:begin': (m) => {
+            // The empty run after an extension is literal text (C2-I-040).
+            const before = m.input.slice(lineStartBefore(m.input, m.index), m.index);
+            const extension = new RegExp('(?:(?<!:)|(?<=\\\\:)):'
+                + '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])\\[[^\\r\\n]*\\]$');
+            m.rule.scope = extension.test(before) ? undefined : 'attr';
+        },
         relevance: 5,
     };
     // A delimited comment joins no attribute run (carve#2932), so a glued block
@@ -3536,7 +3543,7 @@ function isolateResumeMatchers(mode) {
 
     const DIV_BLOCK = {
         beginScope: 'keyword',
-        begin: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*(:{3,})(?: +(?:\||\\|>)[^\r\n]*| +[-0-9A-Za-z_]+[^\r\n]*| +"(?:\\.|[^"\\\n])*"[^\r\n]*| +\[[^\]\n]*\]| +\S[^\r\n]*)[ \t]*$(?![^\r\n])/,
+        begin: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*(:{3,})(?: +(?:\||\\|>)[^\r\n]*| *[-0-9A-Za-z_]+[^\r\n]*| +"(?:\\.|[^"\\\n])*"[^\r\n]*| +\[[^\]\n]*\]| +\S[^\r\n]*)[ \t]*$(?![^\r\n])/,
         'on:begin': openColonFence,
         endScope: 'keyword',
         end: /^(?<![^\r\n])[ \t]*(:{3,})[ \t]*$(?![^\r\n])/,
@@ -3726,7 +3733,7 @@ function isolateResumeMatchers(mode) {
     // comment whether the opener holds or folds into the item as text.
     const MARKER_LINE_TAIL_COMMENT = '[ \\t]+%%|[ \\t]*\\{%';
     const DIV_ON_MARKER_LINE_OPENER =
-        '(?: +(?:\\||\\\\|>)[^\\r\\n]*| +[-0-9A-Za-z_]+(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +"(?:\\\\.|[^"\\\\\\n])*"(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +\\[[^\\]\\n]*\\]| +(?!' + MARKER_LINE_TAIL_COMMENT + ')\\S(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*)?'
+        '(?: +(?:\\||\\\\|>)[^\\r\\n]*| *[-0-9A-Za-z_]+(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +"(?:\\\\.|[^"\\\\\\n])*"(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +\\[[^\\]\\n]*\\]| +(?!' + MARKER_LINE_TAIL_COMMENT + ')\\S(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*)?'
         + '(?=(?:' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n]*$(?![^\\r\\n])|[ \\t]*$(?![^\\r\\n]))';
     const [DIV_ON_MARKER_LINE, DIV_MARKER_LINE_CLOSER] = markerLineContainer('keyword', DIV_ON_MARKER_LINE_OPENER);
     // Inside a group, like DIV_BLOCK_IN_GROUP: its body must not offer a group.
@@ -4249,11 +4256,19 @@ function isolateResumeMatchers(mode) {
     // may itself contain braces (`:kbd[x]{k="{y}"}`), so a `\{[^}]*\}` tail
     // stops at the inner `}` and swallows half the block. ATTRIBUTE already
     // matches it correctly as its own scope.
+    const EXTENSION_NAME = '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])';
     const INLINE_EXTENSION = {
         className: 'function',
-        begin: /:[A-Za-z][\w-]*\[(?=[^\]\n]*\])/,
+        begin: RegExp('(?:(?<!:)|(?<=(?<!\\\\)\\\\:)):' + EXTENSION_NAME + '\\[(?=[^\\]\\n]*\\])'),
         end: /\]/,
         relevance: 5,
+    };
+    const LEAF_EXTENSION = {
+        className: 'function',
+        begin: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*::' + EXTENSION_NAME
+            + '\\[(?=[^\\r\\n]*\\](?:\\{[^{}\\r\\n]*\\})*[ \\t]*$(?![^\\r\\n]))'),
+        end: /\](?=(?:\{[^{}\r\n]*\})*[ \t]*$(?![^\r\n]))/,
+        relevance: 10,
     };
 
     // Symbol shortcodes (e.g. emoji): :name: (parser shape - name starts
@@ -4362,6 +4377,7 @@ function isolateResumeMatchers(mode) {
     for (const mode of [LINK, REFERENCE_LINK, SPAN, INLINE_FOOTNOTE]) mode.contains = LABEL_CONTENT;
     // An extension's content closes at its first `]` (`:foo[a [b] c]`).
     INLINE_EXTENSION.contains = LABEL_CONTENT.filter((mode) => mode !== BRACKET_PAIR);
+    LEAF_EXTENSION.contains = LABEL_CONTENT;
     // A definition term is a one-line inline run like a title.
     DEFINITION_TERM.contains = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, LINE_COMMENT, ...LINE_INLINE];
     // A quoted div fence line scopes as an unquoted one, further words included (C2-B-122).
@@ -4623,6 +4639,7 @@ function isolateResumeMatchers(mode) {
         UNCLOSED_CODE_BLOCK,  // an unpaired fence at column 0: to the end of the document
         CONTAINER_FENCE,   // an unclosed fence in a container: to the end of it
         LONE_CODE_FENCE,   // a fence line neither of those paired: the line only
+        LEAF_EXTENSION,
         LINE_BLOCK,        // Must be before DIV_BLOCK (both match `::: |`)
         FIGURE_GROUP_BLOCK,  // Must be before DIV_BLOCK (both match `::: figure`)
         DIV_BLOCK,
