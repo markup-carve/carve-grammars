@@ -4263,11 +4263,14 @@ function isolateResumeMatchers(mode) {
     const LEAF_TAIL = '(?:' + LEAF_ATTR_BLOCK + ')*[ \\t]*$(?![^\\r\\n])';
     let leafGroup = 0;
     const leafLabel = (depth) => {
-        const name = `leafTicks${leafGroup++}`;
-        const code = '(?<!`)(?<' + name + '>`+)(?!`)(?:(?!(?<!`)\\k<' + name
-            + '>(?!`))[^\\r\\n])*(?<!`)\\k<' + name + '>(?!`)';
+        const group = leafGroup++;
+        const codeName = `leafTicks${group}`;
+        const literalName = `leafLiteral${group}`;
+        const code = '(?<!`)(?<' + codeName + '>`+)(?!`)(?:(?!(?<!`)\\k<' + codeName
+            + '>(?!`))[^\\r\\n])*(?<!`)\\k<' + codeName + '>(?!`)';
+        const literal = '(?<!`)(?<' + literalName + '>`+)(?!`)(?![^\\r\\n]*(?<!`)\\k<' + literalName + '>(?!`))';
         const nested = depth ? '|\\[' + leafLabel(depth - 1) + '\\]' : '';
-        return '(?:' + code + '|\\\\[^\\r\\n]|[^\\[\\]\\\\\\r\\n]' + nested + '){0,512}';
+        return '(?:' + code + '|' + literal + '|\\\\[^\\r\\n]|[^\\[\\]\\\\`\\r\\n]' + nested + '){0,512}';
     };
     const LEAF_LABEL = leafLabel(3);
     const INLINE_EXTENSION = {

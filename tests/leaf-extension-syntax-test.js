@@ -91,6 +91,15 @@ for (const name of ['x', '_embed', 'video-player', 'a1']) {
     }
 }
 assert.equal(leafVariants, 1408);
+for (const source of ['::x[a`b]\n', '::x[`a]b`]\n']) {
+    assert.ok(prismCovered(source, 'leaf-extension').includes('::x['), `Prism backticks ${JSON.stringify(source)}`);
+    assert.ok(hljsCovered(source, 'function').startsWith('::x['), `highlight.js backticks ${JSON.stringify(source)}`);
+}
+for (const count of [30, 60, 120]) {
+    const source = `::x[${'`a`'.repeat(count)}] trailing\n`;
+    assert.equal(prismCovered(source, 'leaf-extension'), '', `Prism malformed ticks ${count}`);
+    assert.equal(hljsCovered(source, 'function').startsWith('::'), false, `highlight.js malformed ticks ${count}`);
+}
 const quotedBrace = '::x[y]{k="a}b"}\n';
 assert.equal(prismCovered(quotedBrace, 'attributes'), '{k="a}b"}');
 assert.equal(hljsCovered(quotedBrace, 'attr'), '{k="a}b"}');

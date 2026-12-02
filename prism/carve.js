@@ -165,9 +165,13 @@
     var leafCodeGroup = 0;
     function leafLabel(depth) {
         var group = ++leafCodeGroup;
-        var code = '(?<!`)(`+)(?!`)(?:(?!(?<!`)\\' + group + '(?!`))[^\\r\\n])*(?<!`)\\' + group + '(?!`)';
+        var codeName = `leafCode${group}`;
+        var literalName = `leafLiteral${group}`;
+        var code = '(?<!`)(?<' + codeName + '>`+)(?!`)(?:(?!(?<!`)\\k<' + codeName
+            + '>(?!`))[^\\r\\n])*(?<!`)\\k<' + codeName + '>(?!`)';
+        var literal = '(?<!`)(?<' + literalName + '>`+)(?!`)(?![^\\r\\n]*(?<!`)\\k<' + literalName + '>(?!`))';
         var nested = depth ? '|\\[' + leafLabel(depth - 1) + '\\]' : '';
-        return '(?:' + code + '|\\\\[^\\r\\n]|[^\\[\\]\\\\\\r\\n]' + nested + '){0,512}';
+        return '(?:' + code + '|' + literal + '|\\\\[^\\r\\n]|[^\\[\\]\\\\`\\r\\n]' + nested + '){0,512}';
     }
     var leafBody = leafLabel(3);
     // Attribute values can quote a brace; the tail still belongs to the leaf.
