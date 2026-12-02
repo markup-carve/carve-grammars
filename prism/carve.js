@@ -3117,7 +3117,7 @@
                 + '\\[' + leafBody + '\\](?:' + leafAttrBlock + ')*[ \\t]*$(?![^\\r\\n])', 'm'),
             alias: 'function',
             inside: {
-                'function': new RegExp('^::' + extensionName + '(?=\\[)'),
+                'function': new RegExp('(?<=^[ \\t]*)::' + extensionName + '(?=\\[)'),
                 'attributes': attributes,
                 'punctuation': /\[|\]/,
             },

@@ -96,6 +96,7 @@ assert.equal(prismCovered(quotedBrace, 'attributes'), '{k="a}b"}');
 assert.equal(hljsCovered(quotedBrace, 'attr'), '{k="a}b"}');
 assert.equal(textmate(quotedBrace, 'meta.attributes.carve'), '{k="a}b"}');
 assert.equal(prismCovered('::x[*hi*]{k="a}b"}\n', 'extension-content'), '*hi*');
+assert.equal(prismCovered('  ::x[y]\n', 'function'), '::x');
 assert.equal(hljsCovered(':kbd[y]{} [z]{}\n', 'attr'), '{}');
 const nestedQuotedBrace = '::x[a [b] c]{k="a}b"}\n';
 assert.equal(prismCovered(nestedQuotedBrace, 'extension-content'), 'a [b] c');
