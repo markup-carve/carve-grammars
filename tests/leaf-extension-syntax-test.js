@@ -113,6 +113,8 @@ for (const source of ['- ::x[y]{}\n', '> ::x[y]{}\n', '- > ::x[y]{}\n']) {
     assert.equal(hljsCovered(source, 'attr'), '', `highlight.js empty leaf block ${JSON.stringify(source)}`);
 }
 assert.equal(hljsCovered('text ::x[y]{}\n', 'attr'), '{}');
+assert.equal(hljsCovered('::x[y]\r\n', 'function'), '::x[y]');
+assert.equal(hljsCovered('::x[y]{}\r\n', 'attr'), '');
 assert.equal(prismCovered('::x[*hi*]{k="a}b"}\n', 'extension-content'), '*hi*');
 assert.equal(prismCovered('  ::x[y]\n', 'function'), '::x');
 assert.equal(hljsCovered(':kbd[y]{} [z]{}\n', 'attr'), '{}');

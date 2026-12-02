@@ -1209,7 +1209,8 @@ function isolateResumeMatchers(mode) {
             const leafName = /::(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])$/.test(before);
             const lineEnd = m.input.indexOf('\n', m.index);
             const line = m.input.slice(lineStartBefore(m.input, m.index), lineEnd < 0 ? undefined : lineEnd);
-            const leaf = leafName && (LEAF_EXTENSION.begin.test(line) || LEAF_EXTENSION_ON_MARKER_LINE.begin.test(line));
+            const leaf = leafName && (LEAF_EXTENSION.begin.test(line) || LEAF_EXTENSION_ON_MARKER_LINE.begin.test(line))
+                && LEAF_LABEL_LINE.test(m.input.slice(open + 1, lineEnd < 0 ? undefined : lineEnd));
             m.rule.scope = extension.test(before) || leaf ? undefined : 'attr';
         },
         relevance: 5,
@@ -4264,7 +4265,7 @@ function isolateResumeMatchers(mode) {
     const EXTENSION_NAME = '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])';
     const ESCAPED_COLON = /(?<=(?<!\\)(?:\\\\){0,32}\\:)/.source;
     const LEAF_ATTR_BLOCK = /\{(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^{}"'\r\n])*\}/.source;
-    const LEAF_TAIL = '(?:' + LEAF_ATTR_BLOCK + ')*[ \\t]*$(?![^\\r\\n])';
+    const LEAF_TAIL = '(?:' + LEAF_ATTR_BLOCK + ')*[ \\t]*\\r?$(?![^\\r\\n])';
     let leafGroup = 0;
     const leafLabel = (depth) => {
         const group = leafGroup++;
@@ -4277,6 +4278,10 @@ function isolateResumeMatchers(mode) {
         return '(?:' + code + '|' + literal + '|\\\\[^\\r\\n]|[^\\[\\]\\\\`\\r\\n]' + nested + '){0,512}';
     };
     const LEAF_LABEL = leafLabel(3);
+    // Keep named code-span captures out of highlight.js's combined matcher:
+    // Node 22 rejects duplicate capture names across its alternatives.
+    const LEAF_LABEL_LINE = RegExp('^' + LEAF_LABEL + '\\]' + LEAF_TAIL);
+    const LEAF_CANDIDATE = '\\[(?=[^\\r\\n]*\\]' + LEAF_TAIL + ')';
     const INLINE_EXTENSION = {
         className: 'function',
         begin: RegExp('(?:(?<!:)|' + ESCAPED_COLON + '):' + EXTENSION_NAME + '\\[(?=[^\\]\\n]*\\])'),
@@ -4286,7 +4291,7 @@ function isolateResumeMatchers(mode) {
     const LEAF_EXTENSION = {
         className: 'function',
         begin: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*::' + EXTENSION_NAME
-            + '\\[(?=' + LEAF_LABEL + '\\]' + LEAF_TAIL + ')'),
+            + LEAF_CANDIDATE),
         end: RegExp('\\](?=' + LEAF_TAIL + ')'),
         relevance: 10,
     };
@@ -4294,7 +4299,7 @@ function isolateResumeMatchers(mode) {
         className: 'function',
         begin: RegExp('(?=::)(?<=' + LIST_MARKER_BEFORE_BLOCK
             + '|^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?>(?: >)* +)::' + EXTENSION_NAME
-            + '\\[(?=' + LEAF_LABEL + '\\]' + LEAF_TAIL + ')'),
+            + LEAF_CANDIDATE),
         end: LEAF_EXTENSION.end,
         relevance: 0,
     };
@@ -4950,8 +4955,16 @@ function isolateResumeMatchers(mode) {
             quoteBegin(m, resp);
             if (lazy(m.input, m.index)) m.rule.scope = undefined;
         };
-        LEAF_EXTENSION['on:begin'] = (m) => {
+        const validLeafLabel = (m) => {
+            const lineEnd = m.input.indexOf('\n', m.index);
+            return LEAF_LABEL_LINE.test(m.input.slice(m.index + m[0].length, lineEnd < 0 ? undefined : lineEnd));
+        };
+        LEAF_EXTENSION['on:begin'] = (m, resp) => {
+            if (!validLeafLabel(m)) { resp.ignoreMatch(); return; }
             m.rule.scope = lazy(m.input, m.index) ? undefined : 'function';
+        };
+        LEAF_EXTENSION_ON_MARKER_LINE['on:begin'] = (m, resp) => {
+            if (!validLeafLabel(m)) resp.ignoreMatch();
         };
         const ATTRIBUTE_LINE = CONTAINS.find((mode) => mode.className === 'attr' && mode.begin?.source?.startsWith('(?:(?=\\{)(?<=(?:^(?<![^\\r\\n])|\\n))'));
         const LOOSE_DESCRIPTION = CONTAINS.find((mode) => mode.className === 'punctuation' && mode.begin?.source === '^(?<![^\\r\\n])([ \\t]*)(?=:):(?= +(?![ \\t]*$(?![^\\r\\n])))');
