@@ -169,6 +169,8 @@
         return '(?:' + code + '|\\\\[^\\r\\n]|[^\\[\\]\\\\\\r\\n]' + nested + '){0,512}';
     }
     var leafBody = leafLabel(3);
+    // Attribute values can quote a brace; the tail still belongs to the leaf.
+    var leafAttrBlock = /\{(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^{}"'\r\n])*\}/.source;
     // An escaped opener is text: `\[x](u)` is not a link (carve-grammars#460).
     // The lookbehind sits after the opener, so it only runs where one matched.
     var unescaped = function (opener) {
@@ -3111,7 +3113,7 @@
         // A complete leaf extension line takes the inline extension scopes.
         'leaf-extension': {
             pattern: new RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*::' + extensionName
-                + '\\[' + leafBody + '\\](?:\\{[^{}\\r\\n]*\\})*[ \\t]*$(?![^\\r\\n])', 'm'),
+                + '\\[' + leafBody + '\\](?:' + leafAttrBlock + ')*[ \\t]*$(?![^\\r\\n])', 'm'),
             alias: 'function',
             inside: {
                 'function': new RegExp('^::' + extensionName + '(?=\\[)'),

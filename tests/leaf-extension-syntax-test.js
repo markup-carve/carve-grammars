@@ -78,7 +78,7 @@ let leafVariants = 0;
 for (const name of ['x', '_embed', 'video-player', 'a1']) {
     for (const label of ['a', '', 'a [b] c', '`a]b`', '``a]b``', '````a]b````', 'a\\]b', 'a [b [c]] d']) {
         for (const prefix of ['', '- ', '> ', '::: note\n']) {
-            for (const attrs of ['', '{}', '{.wide}', '{#id}', '{k=v}', '{title="hi"}', '{.wide}{#id}', '{k="a]b"}']) {
+            for (const attrs of ['', '{}', '{.wide}', '{#id}', '{k=v}', '{title="hi"}', '{.wide}{#id}', '{k="a]b"}', '{k="a}b"}', "{k='a}b'}", '{k="a\\"}b"}']) {
                 const leaf = `::${name}[${label}]${attrs}`;
                 const source = `${prefix}${leaf}\n${prefix === '::: note\n' ? ':::\n' : ''}`;
                 assert.ok(prismCovered(source, 'leaf-extension').includes(leaf), `Prism variant ${JSON.stringify(source)}`);
@@ -89,7 +89,7 @@ for (const name of ['x', '_embed', 'video-player', 'a1']) {
         }
     }
 }
-assert.equal(leafVariants, 1024);
+assert.equal(leafVariants, 1408);
 
 // C2-B-119: a div name may be glued to the fence, also on a marker line.
 const gluedDiv = ':::note\nBody.\n:::\n';

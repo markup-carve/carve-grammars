@@ -4257,6 +4257,8 @@ function isolateResumeMatchers(mode) {
     // stops at the inner `}` and swallows half the block. ATTRIBUTE already
     // matches it correctly as its own scope.
     const EXTENSION_NAME = '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])';
+    const LEAF_ATTR_BLOCK = /\{(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^{}"'\r\n])*\}/.source;
+    const LEAF_TAIL = '(?:' + LEAF_ATTR_BLOCK + ')*[ \\t]*$(?![^\\r\\n])';
     const INLINE_EXTENSION = {
         className: 'function',
         begin: RegExp('(?:(?<!:)|(?<=(?<!\\\\)\\\\:)):' + EXTENSION_NAME + '\\[(?=[^\\]\\n]*\\])'),
@@ -4266,15 +4268,15 @@ function isolateResumeMatchers(mode) {
     const LEAF_EXTENSION = {
         className: 'function',
         begin: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*::' + EXTENSION_NAME
-            + '\\[(?=[^\\r\\n]*\\](?:\\{[^{}\\r\\n]*\\})*[ \\t]*$(?![^\\r\\n]))'),
-        end: /\](?=(?:\{[^{}\r\n]*\})*[ \t]*$(?![^\r\n]))/,
+            + '\\[(?=[^\\r\\n]*\\]' + LEAF_TAIL + ')'),
+        end: RegExp('\\](?=' + LEAF_TAIL + ')'),
         relevance: 10,
     };
     const LEAF_EXTENSION_ON_MARKER_LINE = {
         className: 'function',
         begin: RegExp('(?=::)(?<=' + LIST_MARKER_BEFORE_BLOCK
             + '|^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?>(?: >)* +)::' + EXTENSION_NAME
-            + '\\[(?=[^\\r\\n]*\\](?:\\{[^{}\\r\\n]*\\})*[ \\t]*$(?![^\\r\\n]))'),
+            + '\\[(?=[^\\r\\n]*\\]' + LEAF_TAIL + ')'),
         end: LEAF_EXTENSION.end,
         relevance: 0,
     };
