@@ -158,6 +158,7 @@
     // reference, for the two span rules that guarded against it before.
     var bracketTextSpan = '(?![\\]^])' + bracketText;
     var extensionName = '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])';
+    var escapedColon = /(?<=(?<!\\)(?:\\\\){0,32}\\:)/.source;
     // Code spans of any tick width are opaque to the bracket count (C2-B-238).
     // Each unrolled level has its own capture, so its closer uses that level's
     // backreference rather than the code run of a different nested bracket.
@@ -3408,7 +3409,7 @@
         // Extension calls precede the empty span rule, which otherwise takes
         // the bracket and empty braces of `:kbd[Ctrl]{}` as a span.
         'extension': {
-            pattern: new RegExp('(?:(?<!:)|(?<=(?<!\\\\)\\\\:))' + notEscaped + ':' + extensionName + '\\[' + bracketText + '\\]'),
+            pattern: new RegExp('(?:(?<!:)|' + escapedColon + ')' + notEscaped + ':' + extensionName + '\\[' + bracketText + '\\]'),
             alias: 'function',
             inside: {
                 'function': new RegExp(':' + extensionName + '(?=\\[)'),

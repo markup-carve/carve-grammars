@@ -4258,18 +4258,28 @@ function isolateResumeMatchers(mode) {
     // stops at the inner `}` and swallows half the block. ATTRIBUTE already
     // matches it correctly as its own scope.
     const EXTENSION_NAME = '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])';
+    const ESCAPED_COLON = /(?<=(?<!\\)(?:\\\\){0,32}\\:)/.source;
     const LEAF_ATTR_BLOCK = /\{(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^{}"'\r\n])*\}/.source;
     const LEAF_TAIL = '(?:' + LEAF_ATTR_BLOCK + ')*[ \\t]*$(?![^\\r\\n])';
+    let leafGroup = 0;
+    const leafLabel = (depth) => {
+        const name = `leafTicks${leafGroup++}`;
+        const code = '(?<!`)(?<' + name + '>`+)(?!`)(?:(?!(?<!`)\\k<' + name
+            + '>(?!`))[^\\r\\n])*(?<!`)\\k<' + name + '>(?!`)';
+        const nested = depth ? '|\\[' + leafLabel(depth - 1) + '\\]' : '';
+        return '(?:' + code + '|\\\\[^\\r\\n]|[^\\[\\]\\\\\\r\\n]' + nested + '){0,512}';
+    };
+    const LEAF_LABEL = leafLabel(3);
     const INLINE_EXTENSION = {
         className: 'function',
-        begin: RegExp('(?:(?<!:)|(?<=(?<!\\\\)\\\\:)):' + EXTENSION_NAME + '\\[(?=[^\\]\\n]*\\])'),
+        begin: RegExp('(?:(?<!:)|' + ESCAPED_COLON + '):' + EXTENSION_NAME + '\\[(?=[^\\]\\n]*\\])'),
         end: /\]/,
         relevance: 5,
     };
     const LEAF_EXTENSION = {
         className: 'function',
         begin: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*::' + EXTENSION_NAME
-            + '\\[(?=[^\\r\\n]*\\]' + LEAF_TAIL + ')'),
+            + '\\[(?=' + LEAF_LABEL + '\\]' + LEAF_TAIL + ')'),
         end: RegExp('\\](?=' + LEAF_TAIL + ')'),
         relevance: 10,
     };
@@ -4277,7 +4287,7 @@ function isolateResumeMatchers(mode) {
         className: 'function',
         begin: RegExp('(?=::)(?<=' + LIST_MARKER_BEFORE_BLOCK
             + '|^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?>(?: >)* +)::' + EXTENSION_NAME
-            + '\\[(?=[^\\r\\n]*\\]' + LEAF_TAIL + ')'),
+            + '\\[(?=' + LEAF_LABEL + '\\]' + LEAF_TAIL + ')'),
         end: LEAF_EXTENSION.end,
         relevance: 0,
     };

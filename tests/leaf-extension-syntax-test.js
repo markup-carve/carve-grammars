@@ -55,9 +55,10 @@ for (const [source, label] of [
     assert.equal(textmate(source, 'entity.name.function.extension.carve').length > 0, true, `TextMate name ${JSON.stringify(source)}`);
     assert.equal(textmate(source, 'string.unquoted.extension.carve'), label, `TextMate label ${JSON.stringify(source)}`);
 }
-for (const source of ['::a-[x]\n', '::a_[x]\n', '::x[y] trailing\n']) {
+for (const source of ['::a-[x]\n', '::a_[x]\n', '::x[y] trailing\n', '::x[a]b]\n']) {
     assert.equal(prismCovered(source, 'leaf-extension'), '', `Prism refuses ${JSON.stringify(source)}`);
     assert.equal(textmate(source, 'meta.leaf-extension.carve'), '', `TextMate refuses ${JSON.stringify(source)}`);
+    assert.equal(hljsCovered(source, 'function').startsWith('::'), false, `highlight.js refuses leaf ${JSON.stringify(source)}`);
 }
 // The leaf is a block at a container's content column and on its marker line.
 for (const source of [
@@ -96,6 +97,18 @@ assert.equal(hljsCovered(quotedBrace, 'attr'), '{k="a}b"}');
 assert.equal(textmate(quotedBrace, 'meta.attributes.carve'), '{k="a}b"}');
 assert.equal(prismCovered('::x[*hi*]{k="a}b"}\n', 'extension-content'), '*hi*');
 assert.equal(hljsCovered(':kbd[y]{} [z]{}\n', 'attr'), '{}');
+for (const run of [1, 3, 5, 65]) {
+    const source = `${'\\'.repeat(run)}::x[y]\n`;
+    assert.equal(prismCovered(source, 'extension'), ':x[y]', `Prism odd escape ${run}`);
+    assert.equal(hljsCovered(source, 'function'), ':x[y]', `highlight.js odd escape ${run}`);
+    assert.equal(textmate(source, 'entity.name.function.extension.carve'), 'x', `TextMate odd escape ${run}`);
+}
+for (const run of [2, 4, 6, 66]) {
+    const source = `${'\\'.repeat(run)}::x[y]\n`;
+    assert.equal(prismCovered(source, 'extension'), '', `Prism even escape ${run}`);
+    assert.equal(hljsCovered(source, 'function'), '', `highlight.js even escape ${run}`);
+    assert.equal(textmate(source, 'entity.name.function.extension.carve'), '', `TextMate even escape ${run}`);
+}
 
 // C2-B-119: a div name may be glued to the fence, also on a marker line.
 const gluedDiv = ':::note\nBody.\n:::\n';
