@@ -1201,12 +1201,16 @@ function isolateResumeMatchers(mode) {
         // Valid only glued to a preceding `]` (`[x]{}`); a bare `{}` is literal.
         begin: /(?<=\])\{\s*\}/,
         'on:begin': (m) => {
-            // The empty run after an extension is literal text (C2-I-040).
+            // An empty run adds no attributes to an extension (C2-I-040).
             const open = bracketOpener(m.input, m.index);
             const before = open < 0 ? '' : m.input.slice(lineStartBefore(m.input, open), open);
             const extension = new RegExp('(?:(?<!:)|(?<=\\\\:)):'
                 + '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])$');
-            m.rule.scope = extension.test(before) ? undefined : 'attr';
+            const leafName = /::(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])$/.test(before);
+            const lineEnd = m.input.indexOf('\n', m.index);
+            const line = m.input.slice(lineStartBefore(m.input, m.index), lineEnd < 0 ? undefined : lineEnd);
+            const leaf = leafName && (LEAF_EXTENSION.begin.test(line) || LEAF_EXTENSION_ON_MARKER_LINE.begin.test(line));
+            m.rule.scope = extension.test(before) || leaf ? undefined : 'attr';
         },
         relevance: 5,
     };

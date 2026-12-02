@@ -104,6 +104,15 @@ const quotedBrace = '::x[y]{k="a}b"}\n';
 assert.equal(prismCovered(quotedBrace, 'attributes'), '{k="a}b"}');
 assert.equal(hljsCovered(quotedBrace, 'attr'), '{k="a}b"}');
 assert.equal(textmate(quotedBrace, 'meta.attributes.carve'), '{k="a}b"}');
+// C2-B-238 and C2-I-040: an empty glued block belongs to the leaf and adds no attributes.
+const emptyLeafBlock = '::x[y]{}\n';
+assert.equal(prismCovered(emptyLeafBlock, 'attributes'), '');
+assert.equal(hljsCovered(emptyLeafBlock, 'attr'), '');
+assert.equal(textmate(emptyLeafBlock, 'meta.attributes.carve'), '');
+for (const source of ['- ::x[y]{}\n', '> ::x[y]{}\n', '- > ::x[y]{}\n']) {
+    assert.equal(hljsCovered(source, 'attr'), '', `highlight.js empty leaf block ${JSON.stringify(source)}`);
+}
+assert.equal(hljsCovered('text ::x[y]{}\n', 'attr'), '{}');
 assert.equal(prismCovered('::x[*hi*]{k="a}b"}\n', 'extension-content'), '*hi*');
 assert.equal(prismCovered('  ::x[y]\n', 'function'), '::x');
 assert.equal(hljsCovered(':kbd[y]{} [z]{}\n', 'attr'), '{}');
