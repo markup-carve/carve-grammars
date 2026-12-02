@@ -157,6 +157,25 @@
     // ... and additionally not opening on the `^` that marks a footnote
     // reference, for the two span rules that guarded against it before.
     var bracketTextSpan = '(?![\\]^])' + bracketText;
+    var extensionName = '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])';
+    var escapedColon = /(?<=(?<!\\)(?:\\\\){0,32}\\:)/.source;
+    // Code spans of any tick width are opaque to the bracket count (C2-B-238).
+    // Each unrolled level has its own capture, so its closer uses that level's
+    // backreference rather than the code run of a different nested bracket.
+    var leafCodeGroup = 0;
+    function leafLabel(depth) {
+        var group = ++leafCodeGroup;
+        var codeName = `leafCode${group}`;
+        var literalName = `leafLiteral${group}`;
+        var code = '(?<!`)(?<' + codeName + '>`+)(?!`)(?:(?!(?<!`)\\k<' + codeName
+            + '>(?!`))[^\\r\\n])*(?<!`)\\k<' + codeName + '>(?!`)';
+        var literal = '(?<!`)(?<' + literalName + '>`+)(?!`)(?![^\\r\\n]*(?<!`)\\k<' + literalName + '>(?!`))';
+        var nested = depth ? '|\\[' + leafLabel(depth - 1) + '\\]' : '';
+        return '(?:' + code + '|' + literal + '|\\\\[^\\r\\n]|[^\\[\\]\\\\`\\r\\n]' + nested + '){0,512}';
+    }
+    var leafBody = leafLabel(3);
+    // Attribute values can quote a brace; the tail still belongs to the leaf.
+    var leafAttrBlock = /\{(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^{}"'\r\n])*\}/.source;
     // An escaped opener is text: `\[x](u)` is not a link (carve-grammars#460).
     // The lookbehind sits after the opener, so it only runs where one matched.
     var unescaped = function (opener) {
@@ -555,7 +574,7 @@
         + captionNl + '(?:[ \\t]*' + captionNl + ')*)';
 
     var namedContainerRanges = { source: null, ranges: [] };
-    var namedContainerPrefix = ':{3,} +[-0-9A-Za-z_]+';
+    var namedContainerPrefix = ':{3,} *[-0-9A-Za-z_]+';
     var namedContainerLine = RegExp('^(?<![^\\r\\n])\\uFEFF?[ \\t]*' + namedContainerPrefix);
     var markerNamedContainerLine = RegExp('^\\uFEFF?' + listMarkerBeforeBlock + namedContainerPrefix);
 
@@ -592,7 +611,7 @@
      * quadratic on a line of many `%%` runs; here the prefix is read once per
      * line. A line holding a bare `\r` keeps the exact per-candidate test.
      */
-    var BLOCK_OPENER_PREFIX = '[ \\t]*(?:> )*(?:(?::{3,}(?: +[-0-9A-Za-z_]+)?|#{1,6}|[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. ))|\\||\\^)';
+    var BLOCK_OPENER_PREFIX = '[ \\t]*(?:> )*(?:(?::{3,}(?: *[-0-9A-Za-z_]+)?|#{1,6}|[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. ))|\\||\\^)';
     // The fallback comment rule uses skipQuotedLines; those lines belong to
     // the quote grammar, including when an item marker precedes the quote.
     function toLineEndOutsideBlockOpeners(head, skipQuotedLines) {
@@ -2146,7 +2165,7 @@
                 // the run - so the tab form is untouched.
                 pattern: outsideContainerMetadata(RegExp(
                     commentAfterPrefix
-                    + '(?<!^(?<![^\\r\\n])[ \\t]*(?::{3,}(?: +[-0-9A-Za-z_]+)?|#{1,6}|[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )) %%)'
+                    + '(?<!^(?<![^\\r\\n])[ \\t]*(?::{3,}(?: *[-0-9A-Za-z_]+)?|#{1,6}|[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )) %%)'
                     + '[^\\r\\n]*$(?![^\\r\\n])',
                     'm',
                 )),
@@ -2171,7 +2190,7 @@
                  * `> # a` behind the same marker opens a block.
                  */
                 pattern: outsideContainerMetadata(toLineEndOutsideBlockOpeners(RegExp(
-                    '((?<!^(?<![^\\r\\n])[ \\t]*(?::{3,}(?: +[-0-9A-Za-z_]+)?|#{1,6}|[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. ))) |\\t)%%(?!%)',
+                    '((?<!^(?<![^\\r\\n])[ \\t]*(?::{3,}(?: *[-0-9A-Za-z_]+)?|#{1,6}|[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. ))) |\\t)%%(?!%)',
                     'm',
                 ), true)),
                 lookbehind: true,
@@ -2497,7 +2516,7 @@
         // while suppressing only the one construct this fix targets.
         'div': {
             pattern: containerPattern(
-                '(?: +(?:\\||\\\\|>)[^\\r\\n]*| +[-0-9A-Za-z_]+[^\\r\\n]*| +"(?:\\\\.|[^"\\\\\\r\\n])*"[^\\r\\n]*| +\\[[^\\]\\r\\n]*\\]| +\\S[^\\r\\n]*)?[ \\t]*$(?![^\\r\\n])',
+                '(?: +(?:\\||\\\\|>)[^\\r\\n]*| *[-0-9A-Za-z_]+[^\\r\\n]*| +"(?:\\\\.|[^"\\\\\\r\\n])*"[^\\r\\n]*| +\\[[^\\]\\r\\n]*\\]| +\\S[^\\r\\n]*)?[ \\t]*$(?![^\\r\\n])',
             ),
             lookbehind: true,
             inside: {
@@ -2517,7 +2536,7 @@
                 // line closes that gap.
                 'div-delimiter': [
                     {
-                        pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*:{3,}(?: +(?:\||\\|>)[^\r\n]*| +[-0-9A-Za-z_]+(?: +"[^"\r\n]*")?(?: +\[[^\]\r\n]*\])?| +"(?:\\.|[^"\\\r\n])*"(?: +\[[^\]\r\n]*\])?| +\[[^\]\r\n]*\])?[ \t]*$(?![^\r\n])/m,
+                        pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*:{3,}(?: +(?:\||\\|>)[^\r\n]*| *[-0-9A-Za-z_]+(?: +"[^"\r\n]*")?(?: +\[[^\]\r\n]*\])?| +"(?:\\.|[^"\\\r\n])*"(?: +\[[^\]\r\n]*\])?| +\[[^\]\r\n]*\])?[ \t]*$(?![^\r\n])/m,
                         inside: {
                             'punctuation': /:{3,}/,
                             'string': /"(?:\\.|[^"\\\r\n])*"/,
@@ -2526,10 +2545,10 @@
                         },
                     },
                     {
-                        pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*:{3,} +[-0-9A-Za-z_]+[^\r\n]*$(?![^\r\n])/m,
+                        pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*:{3,} *[-0-9A-Za-z_]+[^\r\n]*$(?![^\r\n])/m,
                         inside: {
                             'invalid-metadata': {
-                                pattern: /(^(?<![^\r\n])\uFEFF?[ \t]*:{3,} +[-0-9A-Za-z_]+)(?![-0-9A-Za-z_])[^\r\n]+/,
+                                pattern: /(^(?<![^\r\n])\uFEFF?[ \t]*:{3,} *[-0-9A-Za-z_]+)(?![-0-9A-Za-z_])[^\r\n]+/,
                                 lookbehind: true,
                                 alias: 'error',
                             },
@@ -3096,6 +3115,18 @@
             alias: 'deleted',
         },
 
+        // A complete leaf extension line takes the inline extension scopes.
+        'leaf-extension': {
+            pattern: new RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*::' + extensionName
+                + '\\[' + leafBody + '\\](?:' + leafAttrBlock + ')*[ \\t]*$(?![^\\r\\n])', 'm'),
+            alias: 'function',
+            inside: {
+                'function': new RegExp('(?<=^[ \\t]*)::' + extensionName + '(?=\\[)'),
+                'attributes': attributes,
+                'punctuation': /\[|\]/,
+            },
+        },
+
         'code': [
             {
                 /*
@@ -3379,26 +3410,19 @@
             inside: { 'escape': /\\\[/, 'bold': inline.bold, 'italic': inline.italic, 'code': /(?<!`)(`{1,2})(?!`)[^`\r\n]+\1(?!`)/ },
         },
 
-        'span-empty-attrs': spanEmptyAttrs,
-
-        // Bracketed span with attributes: [text]{.class}
-        // Extension inline call: :name[content]. Must precede `span`: that rule
-        // matches any `[x]` followed by `{`, so an extension call carrying an
-        // attribute block (`:kbd[Ctrl]{.k}`) was scoped as a span with its
-        // `:kbd` left as prose.
-        //
-        // The trailing `{...}` is left to `attributes`. An attribute value may
-        // itself contain braces (`:kbd[x]{k="{y}"}`), so a `\{[^}]*\}` tail here
-        // would stop at the inner `}` and split the block in half.
+        // Extension calls precede the empty span rule, which otherwise takes
+        // the bracket and empty braces of `:kbd[Ctrl]{}` as a span.
         'extension': {
-            pattern: /:[a-zA-Z][\w-]*\[[^\]]*\]/,
+            pattern: new RegExp('(?:(?<!:)|' + escapedColon + ')' + notEscaped + ':' + extensionName + '\\[' + bracketText + '\\]'),
             alias: 'function',
             inside: {
-                'function': /:[a-zA-Z][\w-]*/,
+                'function': new RegExp(':' + extensionName + '(?=\\[)'),
                 'attributes': attributes,
                 'punctuation': /\[|\]/,
             },
         },
+
+        'span-empty-attrs': spanEmptyAttrs,
 
         'span': {
             pattern: new RegExp(unescaped('\\[') + bracketTextSpan + '\\](?=\\{)'),
@@ -3701,6 +3725,10 @@
         { 'extension-content': runBetween('\\[', '\\]$') },
         Prism.languages.carve['extension'].inside
     );
+    Prism.languages.carve['leaf-extension'].inside = Object.assign(
+        { 'extension-content': runBetween('\\[', '\\](?:' + leafAttrBlock + ')*[ \\t]*$') },
+        Prism.languages.carve['leaf-extension'].inside
+    );
     definitionTerm.inside = Object.assign({
         // A comment-only line among the term's lines.
         'comment': { pattern: /([\r\n][ \t]*)%%(?!%)[^\r\n]*/, lookbehind: true, greedy: true },
@@ -3840,6 +3868,7 @@
         // What a quoted item's marker leaves: a quote opened on it, a term.
         const head = {
             'punctuation': own.punctuation, 'title': own.title, 'list': own.list, 'continuation-marker': own['continuation-marker'],
+            'leaf-extension': Prism.languages.carve['leaf-extension'],
             'definition-term': {
                 pattern: /^(?<![^\r\n])::(?= +[^ \t\r\n])[^\r\n]*/m,
                 alias: 'title',
@@ -3858,9 +3887,9 @@
                 inside: Prism.languages.carve.table.inside,
             },
         }, own);
-        const fenceLine = '(?: +(?:\\||\\\\|>)[^\\r\\n]*| +[-0-9A-Za-z_]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?| +"(?:\\\\.|[^"\\\\\\r\\n])*"(?: +\\[[^\\]\\r\\n]*\\])?| +\\[[^\\]\\r\\n]*\\])?[ \\t]*';
+        const fenceLine = '(?: +(?:\\||\\\\|>)[^\\r\\n]*| *[-0-9A-Za-z_]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?| +"(?:\\\\.|[^"\\\\\\r\\n])*"(?: +\\[[^\\]\\r\\n]*\\])?| +\\[[^\\]\\r\\n]*\\])?[ \\t]*';
         // Further words after a name or a title (C2-B-122), as the top-level div reads them.
-        const fenceWords = [' +[-0-9A-Za-z_]+[^\\r\\n]*', ' +"(?:\\\\.|[^"\\\\\\r\\n])*"[^\\r\\n]*', ' +\\S[^\\r\\n]*'];
+        const fenceWords = [' *[-0-9A-Za-z_]+[^\\r\\n]*', ' +"(?:\\\\.|[^"\\\\\\r\\n])*"[^\\r\\n]*', ' +\\S[^\\r\\n]*'];
         const fenceOpener = '(?:' + fenceLine + '|' + fenceWords.join('|') + ')';
         Prism.languages.carve.blockquote.splice(1, 0, {
             pattern: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?([ \\t]*(?:> )*>) (:{3,})' + fenceOpener + '$(?![^\\r\\n])'

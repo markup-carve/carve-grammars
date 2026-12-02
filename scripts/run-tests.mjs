@@ -33,6 +33,7 @@ for (const file of [
     'tests/titled-div-braced-comment-test.js',
     'tests/word-characters-and-div-openers-test.js',
     'tests/div-names-and-quoted-fences-test.js',
+    'tests/leaf-extension-syntax-test.js',
     'tests/continuation-labels-test.js',
     'tests/label-column-continuation-test.js',
     'tests/metadata-and-tag-names-test.js',

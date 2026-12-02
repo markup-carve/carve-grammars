@@ -1200,6 +1200,19 @@ function isolateResumeMatchers(mode) {
         className: 'attr',
         // Valid only glued to a preceding `]` (`[x]{}`); a bare `{}` is literal.
         begin: /(?<=\])\{\s*\}/,
+        'on:begin': (m) => {
+            // An empty run adds no attributes to an extension (C2-I-040).
+            const open = bracketOpener(m.input, m.index);
+            const before = open < 0 ? '' : m.input.slice(lineStartBefore(m.input, open), open);
+            const extension = new RegExp('(?:(?<!:)|(?<=\\\\:)):'
+                + '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])$');
+            const leafName = /::(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])$/.test(before);
+            const lineEnd = m.input.indexOf('\n', m.index);
+            const line = m.input.slice(lineStartBefore(m.input, m.index), lineEnd < 0 ? undefined : lineEnd);
+            const leaf = leafName && (LEAF_EXTENSION.begin.test(line) || LEAF_EXTENSION_ON_MARKER_LINE.begin.test(line))
+                && LEAF_LABEL_LINE.test(m.input.slice(open + 1, lineEnd < 0 ? undefined : lineEnd));
+            m.rule.scope = extension.test(before) || leaf ? undefined : 'attr';
+        },
         relevance: 5,
     };
     // A delimited comment joins no attribute run (carve#2932), so a glued block
@@ -3536,7 +3549,7 @@ function isolateResumeMatchers(mode) {
 
     const DIV_BLOCK = {
         beginScope: 'keyword',
-        begin: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*(:{3,})(?: +(?:\||\\|>)[^\r\n]*| +[-0-9A-Za-z_]+[^\r\n]*| +"(?:\\.|[^"\\\n])*"[^\r\n]*| +\[[^\]\n]*\]| +\S[^\r\n]*)[ \t]*$(?![^\r\n])/,
+        begin: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*(:{3,})(?: +(?:\||\\|>)[^\r\n]*| *[-0-9A-Za-z_]+[^\r\n]*| +"(?:\\.|[^"\\\n])*"[^\r\n]*| +\[[^\]\n]*\]| +\S[^\r\n]*)[ \t]*$(?![^\r\n])/,
         'on:begin': openColonFence,
         endScope: 'keyword',
         end: /^(?<![^\r\n])[ \t]*(:{3,})[ \t]*$(?![^\r\n])/,
@@ -3726,7 +3739,7 @@ function isolateResumeMatchers(mode) {
     // comment whether the opener holds or folds into the item as text.
     const MARKER_LINE_TAIL_COMMENT = '[ \\t]+%%|[ \\t]*\\{%';
     const DIV_ON_MARKER_LINE_OPENER =
-        '(?: +(?:\\||\\\\|>)[^\\r\\n]*| +[-0-9A-Za-z_]+(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +"(?:\\\\.|[^"\\\\\\n])*"(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +\\[[^\\]\\n]*\\]| +(?!' + MARKER_LINE_TAIL_COMMENT + ')\\S(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*)?'
+        '(?: +(?:\\||\\\\|>)[^\\r\\n]*| *[-0-9A-Za-z_]+(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +"(?:\\\\.|[^"\\\\\\n])*"(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +\\[[^\\]\\n]*\\]| +(?!' + MARKER_LINE_TAIL_COMMENT + ')\\S(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*)?'
         + '(?=(?:' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n]*$(?![^\\r\\n])|[ \\t]*$(?![^\\r\\n]))';
     const [DIV_ON_MARKER_LINE, DIV_MARKER_LINE_CLOSER] = markerLineContainer('keyword', DIV_ON_MARKER_LINE_OPENER);
     // Inside a group, like DIV_BLOCK_IN_GROUP: its body must not offer a group.
@@ -4249,11 +4262,46 @@ function isolateResumeMatchers(mode) {
     // may itself contain braces (`:kbd[x]{k="{y}"}`), so a `\{[^}]*\}` tail
     // stops at the inner `}` and swallows half the block. ATTRIBUTE already
     // matches it correctly as its own scope.
+    const EXTENSION_NAME = '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])';
+    const ESCAPED_COLON = /(?<=(?<!\\)(?:\\\\){0,32}\\:)/.source;
+    const LEAF_ATTR_BLOCK = /\{(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^{}"'\r\n])*\}/.source;
+    const LEAF_TAIL = '(?:' + LEAF_ATTR_BLOCK + ')*[ \\t]*\\r?$(?![^\\r\\n])';
+    let leafGroup = 0;
+    const leafLabel = (depth) => {
+        const group = leafGroup++;
+        const codeName = `leafTicks${group}`;
+        const literalName = `leafLiteral${group}`;
+        const code = '(?<!`)(?<' + codeName + '>`+)(?!`)(?:(?!(?<!`)\\k<' + codeName
+            + '>(?!`))[^\\r\\n])*(?<!`)\\k<' + codeName + '>(?!`)';
+        const literal = '(?<!`)(?<' + literalName + '>`+)(?!`)(?![^\\r\\n]*(?<!`)\\k<' + literalName + '>(?!`))';
+        const nested = depth ? '|\\[' + leafLabel(depth - 1) + '\\]' : '';
+        return '(?:' + code + '|' + literal + '|\\\\[^\\r\\n]|[^\\[\\]\\\\`\\r\\n]' + nested + '){0,512}';
+    };
+    const LEAF_LABEL = leafLabel(3);
+    // Keep named code-span captures out of highlight.js's combined matcher:
+    // Node 22 rejects duplicate capture names across its alternatives.
+    const LEAF_LABEL_LINE = RegExp('^' + LEAF_LABEL + '\\]' + LEAF_TAIL);
+    const LEAF_CANDIDATE = '\\[(?=[^\\r\\n]*\\]' + LEAF_TAIL + ')';
     const INLINE_EXTENSION = {
         className: 'function',
-        begin: /:[A-Za-z][\w-]*\[(?=[^\]\n]*\])/,
+        begin: RegExp('(?:(?<!:)|' + ESCAPED_COLON + '):' + EXTENSION_NAME + '\\[(?=[^\\]\\n]*\\])'),
         end: /\]/,
         relevance: 5,
+    };
+    const LEAF_EXTENSION = {
+        className: 'function',
+        begin: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*::' + EXTENSION_NAME
+            + LEAF_CANDIDATE),
+        end: RegExp('\\](?=' + LEAF_TAIL + ')'),
+        relevance: 10,
+    };
+    const LEAF_EXTENSION_ON_MARKER_LINE = {
+        className: 'function',
+        begin: RegExp('(?=::)(?<=' + LIST_MARKER_BEFORE_BLOCK
+            + '|^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?>(?: >)* +)::' + EXTENSION_NAME
+            + LEAF_CANDIDATE),
+        end: LEAF_EXTENSION.end,
+        relevance: 0,
     };
 
     // Symbol shortcodes (e.g. emoji): :name: (parser shape - name starts
@@ -4362,6 +4410,9 @@ function isolateResumeMatchers(mode) {
     for (const mode of [LINK, REFERENCE_LINK, SPAN, INLINE_FOOTNOTE]) mode.contains = LABEL_CONTENT;
     // An extension's content closes at its first `]` (`:foo[a [b] c]`).
     INLINE_EXTENSION.contains = LABEL_CONTENT.filter((mode) => mode !== BRACKET_PAIR);
+    LEAF_EXTENSION.contains = LABEL_CONTENT;
+    LEAF_EXTENSION_ON_MARKER_LINE.contains = LABEL_CONTENT;
+    BLOCKQUOTE.contains.unshift(LEAF_EXTENSION_ON_MARKER_LINE);
     // A definition term is a one-line inline run like a title.
     DEFINITION_TERM.contains = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, LINE_COMMENT, ...LINE_INLINE];
     // A quoted div fence line scopes as an unquoted one, further words included (C2-B-122).
@@ -4623,6 +4674,8 @@ function isolateResumeMatchers(mode) {
         UNCLOSED_CODE_BLOCK,  // an unpaired fence at column 0: to the end of the document
         CONTAINER_FENCE,   // an unclosed fence in a container: to the end of it
         LONE_CODE_FENCE,   // a fence line neither of those paired: the line only
+        LEAF_EXTENSION,
+        LEAF_EXTENSION_ON_MARKER_LINE,
         LINE_BLOCK,        // Must be before DIV_BLOCK (both match `::: |`)
         FIGURE_GROUP_BLOCK,  // Must be before DIV_BLOCK (both match `::: figure`)
         DIV_BLOCK,
@@ -4901,6 +4954,17 @@ function isolateResumeMatchers(mode) {
         BLOCKQUOTE['on:begin'] = (m, resp) => {
             quoteBegin(m, resp);
             if (lazy(m.input, m.index)) m.rule.scope = undefined;
+        };
+        const validLeafLabel = (m) => {
+            const lineEnd = m.input.indexOf('\n', m.index);
+            return LEAF_LABEL_LINE.test(m.input.slice(m.index + m[0].length, lineEnd < 0 ? undefined : lineEnd));
+        };
+        LEAF_EXTENSION['on:begin'] = (m, resp) => {
+            if (!validLeafLabel(m)) { resp.ignoreMatch(); return; }
+            m.rule.scope = lazy(m.input, m.index) ? undefined : 'function';
+        };
+        LEAF_EXTENSION_ON_MARKER_LINE['on:begin'] = (m, resp) => {
+            if (!validLeafLabel(m)) resp.ignoreMatch();
         };
         const ATTRIBUTE_LINE = CONTAINS.find((mode) => mode.className === 'attr' && mode.begin?.source?.startsWith('(?:(?=\\{)(?<=(?:^(?<![^\\r\\n])|\\n))'));
         const LOOSE_DESCRIPTION = CONTAINS.find((mode) => mode.className === 'punctuation' && mode.begin?.source === '^(?<![^\\r\\n])([ \\t]*)(?=:):(?= +(?![ \\t]*$(?![^\\r\\n])))');

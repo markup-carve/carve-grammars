@@ -23,7 +23,8 @@ for (const host of hosts) for (const attr of attrs) for (const prefix of prefixe
     count++;
 }
 assert.equal(count, 1000);
-assert.equal(digest.digest('hex'), 'b4aeba81a9656e91a86e6cd04b5f73ab5337adec7b555888b399e1776a7efa12');
+// carve#7385 adds the extension scope to :x[a] in each of the five prefix contexts.
+assert.equal(digest.digest('hex'), '9f8e0b7d7f8e15e6c259f32e70685e180312d2b05ee1ec138b5233a23a3a9a73');
 const sample = tokenize('*b*{.c} [a](u){#i}\n');
 assert.equal(sample.filter(({ scope }) => scope.includes('meta.attributes.carve') && scope.includes('punctuation.definition.attributes.carve')).length, 4);
 const quotedHeader = tokenize('> |={colspan=2} H |\n> | a | b |');
@@ -47,4 +48,4 @@ for (const source of [
 ]) {
     assert.equal(tokenize(source).filter(({ scope }) => scope.includes('meta.attributes.carve')).map(({ text }) => text).join(''), '{.x}', source);
 }
-console.log(`TextMate Phiki attributes: ${count} host variants match prior scopes`);
+console.log(`TextMate Phiki attributes: ${count} host variants match the current scopes`);
