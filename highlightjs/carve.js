@@ -1202,9 +1202,10 @@ function isolateResumeMatchers(mode) {
         begin: /(?<=\])\{\s*\}/,
         'on:begin': (m) => {
             // The empty run after an extension is literal text (C2-I-040).
-            const before = m.input.slice(lineStartBefore(m.input, m.index), m.index);
+            const open = bracketOpener(m.input, m.index);
+            const before = open < 0 ? '' : m.input.slice(lineStartBefore(m.input, open), open);
             const extension = new RegExp('(?:(?<!:)|(?<=\\\\:)):'
-                + '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])\\[[^\\r\\n]*\\]$');
+                + '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])$');
             m.rule.scope = extension.test(before) ? undefined : 'attr';
         },
         relevance: 5,

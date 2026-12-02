@@ -94,6 +94,8 @@ const quotedBrace = '::x[y]{k="a}b"}\n';
 assert.equal(prismCovered(quotedBrace, 'attributes'), '{k="a}b"}');
 assert.equal(hljsCovered(quotedBrace, 'attr'), '{k="a}b"}');
 assert.equal(textmate(quotedBrace, 'meta.attributes.carve'), '{k="a}b"}');
+assert.equal(prismCovered('::x[*hi*]{k="a}b"}\n', 'extension-content'), '*hi*');
+assert.equal(hljsCovered(':kbd[y]{} [z]{}\n', 'attr'), '{}');
 
 // C2-B-119: a div name may be glued to the fence, also on a marker line.
 const gluedDiv = ':::note\nBody.\n:::\n';

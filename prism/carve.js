@@ -3721,7 +3721,7 @@
         Prism.languages.carve['extension'].inside
     );
     Prism.languages.carve['leaf-extension'].inside = Object.assign(
-        { 'extension-content': runBetween('\\[', '\\](?:\\{[^{}]*\\})*[ \\t]*$') },
+        { 'extension-content': runBetween('\\[', '\\](?:' + leafAttrBlock + ')*[ \\t]*$') },
         Prism.languages.carve['leaf-extension'].inside
     );
     definitionTerm.inside = Object.assign({
