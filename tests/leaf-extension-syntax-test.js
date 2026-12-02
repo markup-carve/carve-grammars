@@ -90,6 +90,10 @@ for (const name of ['x', '_embed', 'video-player', 'a1']) {
     }
 }
 assert.equal(leafVariants, 1408);
+const quotedBrace = '::x[y]{k="a}b"}\n';
+assert.equal(prismCovered(quotedBrace, 'attributes'), '{k="a}b"}');
+assert.equal(hljsCovered(quotedBrace, 'attr'), '{k="a}b"}');
+assert.equal(textmate(quotedBrace, 'meta.attributes.carve'), '{k="a}b"}');
 
 // C2-B-119: a div name may be glued to the fence, also on a marker line.
 const gluedDiv = ':::note\nBody.\n:::\n';
