@@ -97,6 +97,10 @@ assert.equal(hljsCovered(quotedBrace, 'attr'), '{k="a}b"}');
 assert.equal(textmate(quotedBrace, 'meta.attributes.carve'), '{k="a}b"}');
 assert.equal(prismCovered('::x[*hi*]{k="a}b"}\n', 'extension-content'), '*hi*');
 assert.equal(hljsCovered(':kbd[y]{} [z]{}\n', 'attr'), '{}');
+const nestedQuotedBrace = '::x[a [b] c]{k="a}b"}\n';
+assert.equal(prismCovered(nestedQuotedBrace, 'extension-content'), 'a [b] c');
+assert.equal(hljsCovered(nestedQuotedBrace, 'function'), '::x[a [b] c]');
+assert.equal(textmate(nestedQuotedBrace, 'string.unquoted.extension.carve'), 'a [b] c');
 for (const run of [1, 3, 5, 65]) {
     const source = `${'\\'.repeat(run)}::x[y]\n`;
     assert.equal(prismCovered(source, 'extension'), ':x[y]', `Prism odd escape ${run}`);
