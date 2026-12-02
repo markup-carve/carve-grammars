@@ -4270,6 +4270,14 @@ function isolateResumeMatchers(mode) {
         end: /\](?=(?:\{[^{}\r\n]*\})*[ \t]*$(?![^\r\n]))/,
         relevance: 10,
     };
+    const LEAF_EXTENSION_ON_MARKER_LINE = {
+        className: 'function',
+        begin: RegExp('(?=::)(?<=' + LIST_MARKER_BEFORE_BLOCK
+            + '|^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?>(?: >)* +)::' + EXTENSION_NAME
+            + '\\[(?=[^\\r\\n]*\\](?:\\{[^{}\\r\\n]*\\})*[ \\t]*$(?![^\\r\\n]))'),
+        end: LEAF_EXTENSION.end,
+        relevance: 0,
+    };
 
     // Symbol shortcodes (e.g. emoji): :name: (parser shape - name starts
     // alphanumeric, then word chars, `+` or `-`; no whitespace, so
@@ -4378,6 +4386,8 @@ function isolateResumeMatchers(mode) {
     // An extension's content closes at its first `]` (`:foo[a [b] c]`).
     INLINE_EXTENSION.contains = LABEL_CONTENT.filter((mode) => mode !== BRACKET_PAIR);
     LEAF_EXTENSION.contains = LABEL_CONTENT;
+    LEAF_EXTENSION_ON_MARKER_LINE.contains = LABEL_CONTENT;
+    BLOCKQUOTE.contains.unshift(LEAF_EXTENSION_ON_MARKER_LINE);
     // A definition term is a one-line inline run like a title.
     DEFINITION_TERM.contains = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, LINE_COMMENT, ...LINE_INLINE];
     // A quoted div fence line scopes as an unquoted one, further words included (C2-B-122).
@@ -4640,6 +4650,7 @@ function isolateResumeMatchers(mode) {
         CONTAINER_FENCE,   // an unclosed fence in a container: to the end of it
         LONE_CODE_FENCE,   // a fence line neither of those paired: the line only
         LEAF_EXTENSION,
+        LEAF_EXTENSION_ON_MARKER_LINE,
         LINE_BLOCK,        // Must be before DIV_BLOCK (both match `::: |`)
         FIGURE_GROUP_BLOCK,  // Must be before DIV_BLOCK (both match `::: figure`)
         DIV_BLOCK,
@@ -4918,6 +4929,9 @@ function isolateResumeMatchers(mode) {
         BLOCKQUOTE['on:begin'] = (m, resp) => {
             quoteBegin(m, resp);
             if (lazy(m.input, m.index)) m.rule.scope = undefined;
+        };
+        LEAF_EXTENSION['on:begin'] = (m) => {
+            m.rule.scope = lazy(m.input, m.index) ? undefined : 'function';
         };
         const ATTRIBUTE_LINE = CONTAINS.find((mode) => mode.className === 'attr' && mode.begin?.source?.startsWith('(?:(?=\\{)(?<=(?:^(?<![^\\r\\n])|\\n))'));
         const LOOSE_DESCRIPTION = CONTAINS.find((mode) => mode.className === 'punctuation' && mode.begin?.source === '^(?<![^\\r\\n])([ \\t]*)(?=:):(?= +(?![ \\t]*$(?![^\\r\\n])))');

@@ -59,6 +59,37 @@ for (const source of ['::a-[x]\n', '::a_[x]\n', '::x[y] trailing\n']) {
     assert.equal(prismCovered(source, 'leaf-extension'), '', `Prism refuses ${JSON.stringify(source)}`);
     assert.equal(textmate(source, 'meta.leaf-extension.carve'), '', `TextMate refuses ${JSON.stringify(source)}`);
 }
+// The leaf is a block at a container's content column and on its marker line.
+for (const source of [
+    '- ::x[y]\n', '> ::x[y]\n', '> > ::x[y]\n', '- > ::x[y]\n',
+    '1. > ::x[y]\n', '- item\n\n  ::x[y]\n', '::: note\n::x[y]\n:::\n',
+]) {
+    assert.ok(prismCovered(source, 'leaf-extension').includes('::x[y]'), `Prism container ${JSON.stringify(source)}`);
+    assert.ok(hljsCovered(source, 'function').includes('::x[y]'), `highlight.js container ${JSON.stringify(source)}`);
+    assert.equal(textmate(source, 'entity.name.function.extension.carve'), 'x', `TextMate container ${JSON.stringify(source)}`);
+}
+for (const source of ['text ::x[y]\n', 'text\n::x[y]\n', '- item\n  ::x[y]\n']) {
+    assert.equal(prismCovered(source, 'leaf-extension'), '', `Prism line boundary ${JSON.stringify(source)}`);
+    assert.equal(hljsCovered(source, 'function'), '', `highlight.js line boundary ${JSON.stringify(source)}`);
+    assert.equal(textmate(source, 'meta.leaf-extension.carve'), '', `TextMate line boundary ${JSON.stringify(source)}`);
+}
+// Name, label, container, and attribute variants exercise the same line rule.
+let leafVariants = 0;
+for (const name of ['x', '_embed', 'video-player', 'a1']) {
+    for (const label of ['a', '', 'a [b] c', '`a]b`', '``a]b``', '````a]b````', 'a\\]b', 'a [b [c]] d']) {
+        for (const prefix of ['', '- ', '> ', '::: note\n']) {
+            for (const attrs of ['', '{}', '{.wide}', '{#id}', '{k=v}', '{title="hi"}', '{.wide}{#id}', '{k="a]b"}']) {
+                const leaf = `::${name}[${label}]${attrs}`;
+                const source = `${prefix}${leaf}\n${prefix === '::: note\n' ? ':::\n' : ''}`;
+                assert.ok(prismCovered(source, 'leaf-extension').includes(leaf), `Prism variant ${JSON.stringify(source)}`);
+                assert.ok(hljsCovered(source, 'function').includes(`::${name}[`), `highlight.js variant ${JSON.stringify(source)}`);
+                assert.equal(textmate(source, 'entity.name.function.extension.carve'), name, `TextMate variant ${JSON.stringify(source)}`);
+                leafVariants++;
+            }
+        }
+    }
+}
+assert.equal(leafVariants, 1024);
 
 // C2-B-119: a div name may be glued to the fence, also on a marker line.
 const gluedDiv = ':::note\nBody.\n:::\n';
@@ -81,4 +112,4 @@ for (const source of [':a_[x]\n', ':a-[x]\n', 'std::vec[0]\n']) {
     assert.equal(hljsCovered(source, 'function'), '', `highlight.js refuses ${JSON.stringify(source)}`);
     assert.equal(textmate(source, 'entity.name.function.extension.carve'), '', `TextMate refuses ${JSON.stringify(source)}`);
 }
-console.log('Leaf extension, glued div, and inline name scopes: ticket shapes passed');
+console.log(`Leaf extension, glued div, and inline name scopes: ticket shapes and ${leafVariants} variants passed`);

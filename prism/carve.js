@@ -3861,6 +3861,7 @@
         // What a quoted item's marker leaves: a quote opened on it, a term.
         const head = {
             'punctuation': own.punctuation, 'title': own.title, 'list': own.list, 'continuation-marker': own['continuation-marker'],
+            'leaf-extension': Prism.languages.carve['leaf-extension'],
             'definition-term': {
                 pattern: /^(?<![^\r\n])::(?= +[^ \t\r\n])[^\r\n]*/m,
                 alias: 'title',
