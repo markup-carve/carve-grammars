@@ -158,13 +158,17 @@
     // reference, for the two span rules that guarded against it before.
     var bracketTextSpan = '(?![\\]^])' + bracketText;
     var extensionName = '(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])';
-    // A code span is opaque to the bracket count in a leaf label (C2-B-238).
-    var leafCode = '(?:```(?:[^`\\r\\n]|`(?!``))*```|``(?:[^`\\r\\n]|`(?!`))*``|`[^`\\r\\n]*`)';
-    var leafChar = '(?:' + leafCode + '|\\\\[^\\r\\n]|[^\\[\\]\\\\\\r\\n])';
-    var leafBody = leafChar + '{0,512}';
-    for (var leafDepth = 0; leafDepth < 3; leafDepth++) {
-        leafBody = '(?:' + leafChar + '|\\[' + leafBody + '\\]){0,512}';
+    // Code spans of any tick width are opaque to the bracket count (C2-B-238).
+    // Each unrolled level has its own capture, so its closer uses that level's
+    // backreference rather than the code run of a different nested bracket.
+    var leafCodeGroup = 0;
+    function leafLabel(depth) {
+        var group = ++leafCodeGroup;
+        var code = '(?<!`)(`+)(?!`)(?:(?!(?<!`)\\' + group + '(?!`))[^\\r\\n])*(?<!`)\\' + group + '(?!`)';
+        var nested = depth ? '|\\[' + leafLabel(depth - 1) + '\\]' : '';
+        return '(?:' + code + '|\\\\[^\\r\\n]|[^\\[\\]\\\\\\r\\n]' + nested + '){0,512}';
     }
+    var leafBody = leafLabel(3);
     // An escaped opener is text: `\[x](u)` is not a link (carve-grammars#460).
     // The lookbehind sits after the opener, so it only runs where one matched.
     var unescaped = function (opener) {

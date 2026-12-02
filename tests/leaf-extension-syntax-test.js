@@ -44,6 +44,8 @@ for (const [source, label] of [
     ['::youtube[dQw4w9WgXcQ]{title="Intro" width=640}\n', 'dQw4w9WgXcQ'],
     ['::embed[`a]b`]\n', '`a]b`'],
     ['::embed[``a]b``]\n', '``a]b``'],
+    ['::embed[````a]b````]\n', '````a]b````'],
+    ['::embed[````````a]b````````]\n', '````````a]b````````'],
     ['::_embed[a [b] c]{.wide}\n', 'a [b] c'],
     ['::x[]\n', ''],
 ]) {
