@@ -790,7 +790,7 @@
               ]
             },
             {
-              "begin": "^(?=(\\s*)(`{3,})(?![^\\n]*`))",
+              "begin": "^(?=(\\s*)(`{3,})(?![^\\n]*`) ?(?i:js|javascript|mjs|cjs|node|jsx|ts|typescript|mts|cts|tsx|json|json5|jsonc|jsonl|yaml|yml|toml|csv|tsv|html|htm|xhtml|xml|svg|xsd|xsl|xslt|css|scss|less|php|python|py|py3|ruby|rb|rust|rs|go|golang|java|kotlin|kt|kts|swift|dart|c|h|cpp|c\\+\\+|cxx|cc|hpp|cuda|cu|cs|csharp|c#|fsharp|fs|f#|vb|vbnet|razor|cshtml|objc|objectivec|objective-c|objcpp|objective-cpp|sh|bash|shell|zsh|powershell|ps1|pwsh|bat|batch|cmd|dosbatch|dotenv|env|sql|lua|perl|pl|raku|r|julia|jl|clojure|clj|cljs|edn|coffeescript|coffee|groovy|gradle|hlsl|shaderlab|wat|markdown|md|rst|restructuredtext|latex|tex|bibtex|bib|pug|jade|handlebars|hbs|diff|patch|dockerfile|docker|makefile|make|ini|cfg|log|blade|twig|vue|svelte|graphql|gql)(?![#+\\-./\\w]))",
               "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
               "endCaptures": {
                 "0": {
@@ -806,6 +806,76 @@
                       "include": "#fenced_code_diff_bodies"
                     }
                   ]
+                }
+              ]
+            },
+            {
+              "begin": "^(\\s*)(`{3,})(?![^\\n]*`) ?()(?![#+\\-./\\w=])(?:(?:(?<=[#+\\-./\\w])[ ]+|(?<=`|` ))(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?:(?:(?<=[#+\\-./\\w\"])[ ]+|(?<=`|` ))(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+              "beginCaptures": {
+                "2": {
+                  "name": "punctuation.definition.fenced.carve"
+                },
+                "3": {
+                  "name": "fenced_code.block.language.carve"
+                },
+                "4": {
+                  "name": "string.quoted.double.fenced.title.carve"
+                },
+                "5": {
+                  "name": "constant.other.label.fenced.carve"
+                }
+              },
+              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.definition.fenced.carve"
+                }
+              },
+              "name": "markup.fenced_code.block.carve",
+              "contentName": "markup.raw.code.carve",
+              "patterns": [
+                {
+                  "begin": "\\G",
+                  "while": "(^|\\G)(?![ \\t]*`{3,}[ \\t]*$)",
+                  "contentName": "meta.embedded.block.diff",
+                  "patterns": [
+                    {
+                      "include": "#callout_marker"
+                    },
+                    {
+                      "include": "source.diff"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "begin": "^(\\s*)(`{3,})(?![^\\n]*`) ?([#+\\-./\\w]*)(?![#+\\-./\\w])(?:(?:(?<=[#+\\-./\\w])[ ]+|(?<=`|` ))(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?:(?:(?<=[#+\\-./\\w\"])[ ]+|(?<=`|` ))(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+              "beginCaptures": {
+                "2": {
+                  "name": "punctuation.definition.fenced.carve"
+                },
+                "3": {
+                  "name": "fenced_code.block.language.carve"
+                },
+                "4": {
+                  "name": "string.quoted.double.fenced.title.carve"
+                },
+                "5": {
+                  "name": "constant.other.label.fenced.carve"
+                }
+              },
+              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.definition.fenced.carve"
+                }
+              },
+              "name": "markup.fenced_code.block.carve",
+              "contentName": "markup.raw.code.carve meta.diff.carve",
+              "patterns": [
+                {
+                  "include": "#callout_marker"
                 }
               ]
             }
@@ -862,7 +932,7 @@
               ]
             },
             {
-              "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)(`{3,})(?![^\\n]*`))",
+              "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)(`{3,})(?![^\\n]*`) ?(?i:js|javascript|mjs|cjs|node|jsx|ts|typescript|mts|cts|tsx|json|json5|jsonc|jsonl|yaml|yml|toml|csv|tsv|html|htm|xhtml|xml|svg|xsd|xsl|xslt|css|scss|less|php|python|py|py3|ruby|rb|rust|rs|go|golang|java|kotlin|kt|kts|swift|dart|c|h|cpp|c\\+\\+|cxx|cc|hpp|cuda|cu|cs|csharp|c#|fsharp|fs|f#|vb|vbnet|razor|cshtml|objc|objectivec|objective-c|objcpp|objective-cpp|sh|bash|shell|zsh|powershell|ps1|pwsh|bat|batch|cmd|dosbatch|dotenv|env|sql|lua|perl|pl|raku|r|julia|jl|clojure|clj|cljs|edn|coffeescript|coffee|groovy|gradle|hlsl|shaderlab|wat|markdown|md|rst|restructuredtext|latex|tex|bibtex|bib|pug|jade|handlebars|hbs|diff|patch|dockerfile|docker|makefile|make|ini|cfg|log|blade|twig|vue|svelte|graphql|gql)(?![#+\\-./\\w]))",
               "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
               "endCaptures": {
                 "0": {
@@ -878,6 +948,76 @@
                       "include": "#fenced_code_diff_bodies"
                     }
                   ]
+                }
+              ]
+            },
+            {
+              "begin": "^(?:\\A\\x{FEFF})?([ \\t]*)(`{3,})(?![^\\n]*`) ?()(?![#+\\-./\\w=])(?:(?:(?<=[#+\\-./\\w])[ ]+|(?<=`|` ))(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?:(?:(?<=[#+\\-./\\w\"])[ ]+|(?<=`|` ))(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+              "beginCaptures": {
+                "2": {
+                  "name": "punctuation.definition.fenced.carve"
+                },
+                "3": {
+                  "name": "fenced_code.block.language.carve"
+                },
+                "4": {
+                  "name": "string.quoted.double.fenced.title.carve"
+                },
+                "5": {
+                  "name": "constant.other.label.fenced.carve"
+                }
+              },
+              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.definition.fenced.carve"
+                }
+              },
+              "name": "markup.fenced_code.block.carve",
+              "contentName": "markup.raw.code.carve",
+              "patterns": [
+                {
+                  "begin": "\\G",
+                  "while": "(^|\\G)(?![ \\t]*`{3,}[ \\t]*$)",
+                  "contentName": "meta.embedded.block.diff",
+                  "patterns": [
+                    {
+                      "include": "#callout_marker"
+                    },
+                    {
+                      "include": "source.diff"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "begin": "^(?:\\A\\x{FEFF})?([ \\t]*)(`{3,})(?![^\\n]*`) ?([#+\\-./\\w]*)(?![#+\\-./\\w])(?:(?:(?<=[#+\\-./\\w])[ ]+|(?<=`|` ))(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?:(?:(?<=[#+\\-./\\w\"])[ ]+|(?<=`|` ))(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+              "beginCaptures": {
+                "2": {
+                  "name": "punctuation.definition.fenced.carve"
+                },
+                "3": {
+                  "name": "fenced_code.block.language.carve"
+                },
+                "4": {
+                  "name": "string.quoted.double.fenced.title.carve"
+                },
+                "5": {
+                  "name": "constant.other.label.fenced.carve"
+                }
+              },
+              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.definition.fenced.carve"
+                }
+              },
+              "name": "markup.fenced_code.block.carve",
+              "contentName": "markup.raw.code.carve meta.diff.carve",
+              "patterns": [
+                {
+                  "include": "#callout_marker"
                 }
               ]
             }
@@ -17135,7 +17275,7 @@
     "fenced_code_language_bodies": {
       "patterns": [
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:js|javascript|mjs|cjs|node))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:js|javascript|mjs|cjs|node))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17163,7 +17303,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:jsx))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:jsx))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17191,7 +17331,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:ts|typescript|mts|cts))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:ts|typescript|mts|cts))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17219,7 +17359,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:tsx))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:tsx))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17247,7 +17387,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:json|json5))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:json|json5))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17275,7 +17415,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:jsonc))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:jsonc))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17303,7 +17443,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:jsonl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:jsonl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17331,7 +17471,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:yaml|yml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:yaml|yml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17359,7 +17499,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:toml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:toml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17387,7 +17527,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:csv))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:csv))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17415,7 +17555,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:tsv))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:tsv))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17443,7 +17583,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:html|htm|xhtml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:html|htm|xhtml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17471,7 +17611,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:xml|svg|xsd))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:xml|svg|xsd))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17499,7 +17639,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:xsl|xslt))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:xsl|xslt))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17527,7 +17667,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:css))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:css))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17555,7 +17695,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:scss))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:scss))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17583,7 +17723,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:less))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:less))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17611,7 +17751,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:php))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:php))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17642,7 +17782,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:python|py|py3))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:python|py|py3))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17670,7 +17810,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:ruby|rb))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:ruby|rb))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17698,7 +17838,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:rust|rs))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:rust|rs))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17726,7 +17866,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:go|golang))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:go|golang))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17754,7 +17894,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:java))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:java))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17782,7 +17922,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:kotlin|kt|kts))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:kotlin|kt|kts))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17810,7 +17950,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:swift))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:swift))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17838,7 +17978,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:dart))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:dart))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17866,7 +18006,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:c|h))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:c|h))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17894,7 +18034,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:cpp|c\\+\\+|cxx|cc|hpp))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:cpp|c\\+\\+|cxx|cc|hpp))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17922,7 +18062,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:cuda|cu))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:cuda|cu))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17950,7 +18090,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:cs|csharp|c#))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:cs|csharp|c#))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -17978,7 +18118,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:fsharp|fs|f#))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:fsharp|fs|f#))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18006,7 +18146,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:vb|vbnet))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:vb|vbnet))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18034,7 +18174,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:razor|cshtml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:razor|cshtml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18062,7 +18202,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:objc|objectivec|objective-c))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:objc|objectivec|objective-c))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18090,7 +18230,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:objcpp|objective-cpp))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:objcpp|objective-cpp))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18118,7 +18258,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:sh|bash|shell|zsh))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:sh|bash|shell|zsh))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18146,7 +18286,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:powershell|ps1|pwsh))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:powershell|ps1|pwsh))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18174,7 +18314,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:bat|batch|cmd|dosbatch))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:bat|batch|cmd|dosbatch))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18202,7 +18342,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:dotenv|env))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:dotenv|env))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18230,7 +18370,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:sql))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:sql))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18258,7 +18398,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:lua))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:lua))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18286,7 +18426,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:perl|pl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:perl|pl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18314,7 +18454,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:raku))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:raku))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18342,7 +18482,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:r))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:r))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18370,7 +18510,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:julia|jl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:julia|jl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18398,7 +18538,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:clojure|clj|cljs|edn))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:clojure|clj|cljs|edn))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18426,7 +18566,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:coffeescript|coffee))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:coffeescript|coffee))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18454,7 +18594,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:groovy|gradle))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:groovy|gradle))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18482,7 +18622,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:hlsl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:hlsl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18510,7 +18650,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:shaderlab))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:shaderlab))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18538,7 +18678,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:wat))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:wat))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18566,7 +18706,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:markdown|md))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:markdown|md))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18594,7 +18734,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:rst|restructuredtext))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:rst|restructuredtext))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18622,7 +18762,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:latex|tex))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:latex|tex))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18650,7 +18790,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:bibtex|bib))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:bibtex|bib))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18678,7 +18818,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:pug|jade))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:pug|jade))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18706,7 +18846,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:handlebars|hbs))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:handlebars|hbs))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18734,7 +18874,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:diff|patch))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:diff|patch))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18762,7 +18902,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:dockerfile|docker))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:dockerfile|docker))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18790,7 +18930,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:makefile|make))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:makefile|make))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18818,7 +18958,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:ini|cfg))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:ini|cfg))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18846,7 +18986,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:log))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:log))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18874,7 +19014,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:blade))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:blade))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18902,7 +19042,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:twig))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:twig))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18930,7 +19070,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:vue))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:vue))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18958,7 +19098,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:svelte))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:svelte))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -18986,7 +19126,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:graphql|gql))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:graphql|gql))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19014,7 +19154,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?(=(?i:html))(?![\\w-])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?(=(?i:html))(?![\\w-])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19042,7 +19182,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?(=(?i:latex|tex))(?![\\w-])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?(=(?i:latex|tex))(?![\\w-])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19074,7 +19214,7 @@
     "fenced_code_diff_bodies": {
       "patterns": [
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:js|javascript|mjs|cjs|node))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:js|javascript|mjs|cjs|node))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19102,7 +19242,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:jsx))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:jsx))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19130,7 +19270,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:ts|typescript|mts|cts))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:ts|typescript|mts|cts))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19158,7 +19298,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:tsx))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:tsx))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19186,7 +19326,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:json|json5))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:json|json5))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19214,7 +19354,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:jsonc))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:jsonc))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19242,7 +19382,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:jsonl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:jsonl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19270,7 +19410,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:yaml|yml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:yaml|yml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19298,7 +19438,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:toml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:toml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19326,7 +19466,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:csv))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:csv))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19354,7 +19494,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:tsv))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:tsv))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19382,7 +19522,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:html|htm|xhtml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:html|htm|xhtml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19410,7 +19550,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:xml|svg|xsd))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:xml|svg|xsd))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19438,7 +19578,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:xsl|xslt))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:xsl|xslt))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19466,7 +19606,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:css))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:css))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19494,7 +19634,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:scss))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:scss))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19522,7 +19662,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:less))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:less))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19550,7 +19690,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:php))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:php))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19581,7 +19721,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:python|py|py3))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:python|py|py3))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19609,7 +19749,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:ruby|rb))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:ruby|rb))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19637,7 +19777,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:rust|rs))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:rust|rs))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19665,7 +19805,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:go|golang))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:go|golang))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19693,7 +19833,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:java))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:java))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19721,7 +19861,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:kotlin|kt|kts))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:kotlin|kt|kts))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19749,7 +19889,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:swift))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:swift))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19777,7 +19917,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:dart))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:dart))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19805,7 +19945,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:c|h))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:c|h))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19833,7 +19973,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:cpp|c\\+\\+|cxx|cc|hpp))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:cpp|c\\+\\+|cxx|cc|hpp))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19861,7 +20001,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:cuda|cu))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:cuda|cu))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19889,7 +20029,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:cs|csharp|c#))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:cs|csharp|c#))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19917,7 +20057,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:fsharp|fs|f#))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:fsharp|fs|f#))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19945,7 +20085,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:vb|vbnet))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:vb|vbnet))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -19973,7 +20113,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:razor|cshtml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:razor|cshtml))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20001,7 +20141,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:objc|objectivec|objective-c))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:objc|objectivec|objective-c))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20029,7 +20169,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:objcpp|objective-cpp))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:objcpp|objective-cpp))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20057,7 +20197,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:sh|bash|shell|zsh))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:sh|bash|shell|zsh))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20085,7 +20225,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:powershell|ps1|pwsh))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:powershell|ps1|pwsh))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20113,7 +20253,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:bat|batch|cmd|dosbatch))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:bat|batch|cmd|dosbatch))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20141,7 +20281,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:dotenv|env))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:dotenv|env))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20169,7 +20309,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:sql))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:sql))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20197,7 +20337,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:lua))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:lua))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20225,7 +20365,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:perl|pl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:perl|pl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20253,7 +20393,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:raku))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:raku))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20281,7 +20421,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:r))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:r))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20309,7 +20449,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:julia|jl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:julia|jl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20337,7 +20477,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:clojure|clj|cljs|edn))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:clojure|clj|cljs|edn))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20365,7 +20505,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:coffeescript|coffee))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:coffeescript|coffee))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20393,7 +20533,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:groovy|gradle))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:groovy|gradle))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20421,7 +20561,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:hlsl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:hlsl))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20449,7 +20589,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:shaderlab))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:shaderlab))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20477,7 +20617,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:wat))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:wat))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20505,7 +20645,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:markdown|md))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:markdown|md))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20533,7 +20673,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:rst|restructuredtext))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:rst|restructuredtext))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20561,7 +20701,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:latex|tex))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:latex|tex))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20589,7 +20729,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:bibtex|bib))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:bibtex|bib))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20617,7 +20757,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:pug|jade))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:pug|jade))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20645,7 +20785,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:handlebars|hbs))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:handlebars|hbs))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20673,7 +20813,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:diff|patch))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:diff|patch))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20701,7 +20841,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:dockerfile|docker))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:dockerfile|docker))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20729,7 +20869,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:makefile|make))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:makefile|make))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20757,7 +20897,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:ini|cfg))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:ini|cfg))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20785,7 +20925,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:log))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:log))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20813,7 +20953,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:blade))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:blade))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20841,7 +20981,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:twig))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:twig))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20869,7 +21009,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:vue))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:vue))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20897,7 +21037,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:svelte))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:svelte))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20925,7 +21065,7 @@
           ]
         },
         {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?((?i:graphql|gql))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
+          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,})(?![^\\n]*`) ?((?i:graphql|gql))(?![#+\\-./\\w])(?: +(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?: +(\\[[^\\]\\n]*\\]))?[^\\n]*$",
           "beginCaptures": {
             "1": {
               "name": "punctuation.definition.fenced.carve"
@@ -20949,59 +21089,6 @@
             },
             {
               "include": "source.graphql"
-            }
-          ]
-        },
-        {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?()(?![#+\\-./\\w=])(?:(?:(?<=[#+\\-./\\w])[ ]+|(?<=`|` ))(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?:(?:(?<=[#+\\-./\\w\"])[ ]+|(?<=`|` ))(\\[[^\\]\\n]*\\]))?[^\\n]*$",
-          "beginCaptures": {
-            "1": {
-              "name": "punctuation.definition.fenced.carve"
-            },
-            "2": {
-              "name": "fenced_code.block.language.carve"
-            },
-            "3": {
-              "name": "string.quoted.double.fenced.title.carve"
-            },
-            "4": {
-              "name": "constant.other.label.fenced.carve"
-            }
-          },
-          "end": "(?!)",
-          "name": "markup.fenced_code.block.carve",
-          "contentName": "markup.raw.code.carve meta.embedded.block.diff",
-          "patterns": [
-            {
-              "include": "#callout_marker"
-            },
-            {
-              "include": "source.diff"
-            }
-          ]
-        },
-        {
-          "begin": "\\G(?:\\A\\x{FEFF})?\\s*(`{3,}) ?([#+\\-./\\w]*)(?![#+\\-./\\w])(?:(?:(?<=[#+\\-./\\w])[ ]+|(?<=`|` ))(\"(?:\\\\.|[^\"\\\\\\n])*\"))?(?:(?:(?<=[#+\\-./\\w\"])[ ]+|(?<=`|` ))(\\[[^\\]\\n]*\\]))?[^\\n]*$",
-          "beginCaptures": {
-            "1": {
-              "name": "punctuation.definition.fenced.carve"
-            },
-            "2": {
-              "name": "fenced_code.block.language.carve"
-            },
-            "3": {
-              "name": "string.quoted.double.fenced.title.carve"
-            },
-            "4": {
-              "name": "constant.other.label.fenced.carve"
-            }
-          },
-          "end": "(?!)",
-          "name": "markup.fenced_code.block.carve",
-          "contentName": "markup.raw.code.carve meta.diff.carve",
-          "patterns": [
-            {
-              "include": "#callout_marker"
             }
           ]
         }

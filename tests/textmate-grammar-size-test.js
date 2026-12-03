@@ -34,6 +34,14 @@ for (const [name, source] of [
 // A shorter fence line is code and does not end the embedded language.
 assert.match(scopeOf('````js\na\n```\nBODY\n````\n', 'BODY'), /meta\.embedded\.block\.javascript/);
 
+// A diff fence with no known language keeps its own opener and closer.
+for (const opener of ['```', '````', '````foo', '```` js', '``` "t"']) {
+    const ticks = opener.match(/`+/)[0];
+    const source = `{.diff}\n${opener}\n+BODY\n${ticks}\nafter`;
+    assert.match(scopeOf(source, 'BODY'), /markup\.raw\.code\.carve/, `${opener}: body`);
+    assert.doesNotMatch(scopeOf(source, 'after'), /fenced_code/, `${opener}: closer`);
+}
+
 // A bare colon line at the cap closes its div, or is text when it closes nothing.
 const open = (indent, count) => `${indent}::: note\n`.repeat(count);
 for (const [name, lead, indent] of [['top level', '', ''], ['in a list item', '- x\n', '  ']]) {
