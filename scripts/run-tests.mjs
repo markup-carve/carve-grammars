@@ -10,6 +10,7 @@ for (const file of [
     'tests/textmate-inline-brackets-test.js',
     'tests/textmate-nested-div-time-test.js',
     'tests/textmate-div-depth-cap-test.js',
+    'tests/textmate-grammar-size-test.js',
     'tests/textmate-diff-scopes-test.js',
     'tests/textmate-oniguruma-compile-test.js',
     'tests/textmate-phiki-attributes-test.js',
