@@ -22,6 +22,7 @@ The grammars and the Tiptap kit read Carve 0.2. Prism, highlight.js, TextMate an
 - TextMate keeps its scopes on marker-line fences, continued labels and lazy definitions, nested brackets in notes and extensions, attributes in Phiki, and quoted or heading continuations (#999, #1008, #1012, #1018, #1019, #1027).
 - TextMate highlights at most 64 nested divs (#1023). Prism keeps quoted comments inside blockquotes (#1017).
 - The Tiptap kit restores the 0.1 editing behavior, keeps whitespace and line feeds through the HTML cycle, and keeps surrounding marks off mapped atoms unless the mapping sets `marks: true` (#1037, #1038, #1040, #1042).
+- The Tiptap kit splits a marked span at a soft break in a line block, and keeps an unchanged paragraph at the nesting limit when another block is edited.
 - The Tiptap kit refuses a ProseMirror mapping that declares the reserved attributes `id` or `class` (#1028).
 
 ### Improvements

@@ -39,7 +39,7 @@ for (const id of ['CC-430', 'CC-1294']) {
 }
 
 // A cell's plain text keeps the line feed as a data table does; a span in a cell, a title and code
-// the writer cannot spell over two lines read it as a space; a line block line splits.
+// the writer cannot spell over two lines read it as a space; a line block splits at any inline depth.
 for (const [source, cycled] of [
     ['| a\rb |\n', '{table header-rows=0}\n```csv\n"a\nb"\n```\n'],
     ['| *a\rb* |\n', '| *a b* |\n'],
@@ -48,7 +48,10 @@ for (const [source, cycled] of [
     ['x `a\r%% b` c\n', 'x `a %% b` c\n'],
     ['::: note "T\rx"\nbody\n:::\n', '::: note "T x"\nbody\n:::\n'],
     ['::: |\na\rb\n:::\n', '::: |\na\nb\n:::\n'],
-    ['::: |\na *b\rc*\n:::\n', '::: |\na *b c*\n:::\n'],
+    ['::: |\na *b\rc*\n:::\n', '::: |\na *b*\n*c*\n:::\n'],
+    ['::: |\n[a\rb](/u)\n:::\n', '::: |\n[a](/u)\n[b](/u)\n:::\n'],
+    ['::: |\n[a\rb]{#x}\n:::\n', '::: |\n[a]{#x}\n[b]{}\n:::\n'],
+    ['::: |\n*a\r\rb*\n:::\n', '::: |\n*a*\n*b*\n:::\n'],
     ['a `x\ry` b\n', 'a `x\ny` b\n'],
     ['\ra \r\r b\r\n', 'a\nb\n'],
 ]) {
