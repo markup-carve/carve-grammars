@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- The first Carve code block no longer fails with `Cannot read properties of undefined (reading 'startIndex')` in Shiki on a slow machine.
+
 ## [0.2.0] - 2026-12-04
 
 The grammars and the Tiptap kit read Carve 0.2. Prism, highlight.js, TextMate and Shiki keep their `carve` and `crv` names and now highlight the 0.2 syntax; the Tiptap kit maps the 0.2 document tree.
