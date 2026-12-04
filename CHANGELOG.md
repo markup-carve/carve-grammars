@@ -4,7 +4,7 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-11-27
+## [0.2.0] - 2026-12-04
 
 The grammars and the Tiptap kit read Carve 0.2. Prism, highlight.js, TextMate and Shiki keep their `carve` and `crv` names and now highlight the 0.2 syntax; the Tiptap kit maps the 0.2 document tree.
 
@@ -30,6 +30,7 @@ The grammars and the Tiptap kit read Carve 0.2. Prism, highlight.js, TextMate an
 
 ### Improvements
 
+- The TextMate grammar shrank from 9.49 MB to 1.38 MB while retaining its highlighting behavior (#1050).
 - Prism, highlight.js and TextMate follow the 0.2 block and inline readings: definitions, item breaks and uppercase markers (#899), star breaks behind a quote prefix and nested footnote definitions (#901, #902), later typed metadata blocks, tag names, caption caret lines and heading continuation (#932, #958), unpartnered runs, front matter format words and unattached attribute blocks as text (#937, #939), unquoted attribute values without a pipe or backslash (#940), continuation lines of definitions, captions, terms and labels (#942, #961), blocks on quoted, attribute-glued and nested marker lines and headings on list marker lines (#946, #948, #962, #963), a heading that ends at an indented fence or block comment (#944), a bare dot before a spaced dot (#950), titled, anonymous and quoted div openers, Unicode word characters, dashes and comments in quotes (#973, #974, #975), and the gaps a differential against the 0.2 tree found (#966, #967, #968, #971).
 - TextMate scopes snippet definitions (`{$name}: value`) and uses (`{{ $name }}`); a use no longer reads as an include path (#983).
 - The Tiptap kit reads stock Tiptap spans, header rows, block images and foreign attributes (#926), loads a soft break as an editable `carveSoftBreak` leaf (#929), keeps code newlines (#928), shows a footnote reference as a superscript label (#921), keeps denied link and image destinations out of live attributes (#919), reports the doc node's own ignored attributes (#927), maps application nodes through a table with editor pointers for findings (#930), and keeps a mapped host block's place in the source (#931).

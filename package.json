@@ -203,7 +203,7 @@
     }
   },
   "devDependencies": {
-    "@markup-carve/carve": "github:markup-carve/carve-js#c09f4250a541ad80d8aff0028860c839b2504006",
+    "@markup-carve/carve": "0.2.0",
     "@shikijs/types": "^4.4.3",
     "@tiptap/core": "^3.34.0",
     "@tiptap/extension-bullet-list": "^3.34.0",

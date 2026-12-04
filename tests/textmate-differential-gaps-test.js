@@ -1,5 +1,5 @@
 /**
- * TextMate: gaps a character-level differential against the carve-js next2
+ * TextMate: gaps a character-level differential against the carve-js 0.2.0
  * tree found, one group per class.
  *
  * - A code fence opens with further words, a glued brace block or a wide
