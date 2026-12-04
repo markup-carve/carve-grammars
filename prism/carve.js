@@ -3289,18 +3289,18 @@
         // BEFORE 'url' for that reason, and after 'image', which needs a `](`
         // and so cannot claim either of these.
         //
-        // ONE RULE FOR BOTH FORMS: the reference label is `[^\]\n]{0,512}`, whose
-        // `{0,512}` accepts the EMPTY label - the same fold vim-carve and
+        // ONE RULE FOR BOTH FORMS: the reference label permits soft breaks and
+        // its `{0,512}` bound accepts the EMPTY label - the same fold vim-carve and
         // sublime-carve make for the collapsed reference link
         // (carve-grammars#318), and the one 'url' already makes here. The alt
         // text may be empty too, so it uses `bracketText` rather than the
         // non-empty body: `![][r]` is an image, where `[][r]` is not a link.
         'reference-image': {
-            pattern: new RegExp(unescaped('!') + '\\[' + bracketText + '\\]\\[(?![ \\t]+\\]|\\^)[^\\]\\r\\n]{0,512}\\]'),
+            pattern: new RegExp(unescaped('!') + '\\[' + bracketText + '\\]\\[(?![ \\t]+\\]|\\^|@)(?:[^\\] \\t\\r\\n]|[ \\t](?!%%)|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:(?:\\r\\n?|\\n)|$))(?![ \\t]*(?:`{3,}|:{3,}|%{3,}|%%|\\*{3,}[ \\t]*(?:\\r?\\n|$)|\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+%%[^\\r\\n]*)?[ \\t]*(?:\\r?\\n|$)))){0,512}\\]'),
             greedy: true,
             alias: 'url',
             inside: {
-                'constant': /(?<=\]\[)[^\]\r\n]+(?=\]$(?![^\r\n]))/,
+                'constant': /(?<=\]\[)[^\]]+(?=\]$(?![^\r\n]))/,
                 'punctuation': /!\[|\]\[|\]/,
             },
         },
@@ -3387,7 +3387,7 @@
                 },
             },
             {
-                pattern: new RegExp(unescaped('\\[') + bracketTextNonEmpty + '\\]\\[(?![ \\t\\r\\n]+\\]|\\^)[^\\]]{0,512}\\]'),
+                pattern: new RegExp(unescaped('\\[') + bracketTextNonEmpty + '\\]\\[(?![ \\t\\r\\n]+\\]|\\^|@)(?:[^\\] \\t\\r\\n]|[ \\t](?!%%)|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:(?:\\r\\n?|\\n)|$))(?![ \\t]*(?:`{3,}|:{3,}|%{3,}|%%|\\*{3,}[ \\t]*(?:\\r?\\n|$)|\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+%%[^\\r\\n]*)?[ \\t]*(?:\\r?\\n|$)))){0,512}\\]'),
                 greedy: true,
                 inside: {
                     'punctuation': /\[|\]\[|\]/,
