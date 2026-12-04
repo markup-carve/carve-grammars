@@ -4,9 +4,18 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-04
+
+Carve highlighting gains a smaller TextMate option for hosts with a grammar size limit, and reference links with a lone CR keep their link scope.
+
 ### Fixes
 
-- The first Carve code block no longer fails with `Cannot read properties of undefined (reading 'startIndex')` in Shiki on a slow machine.
+- The first Carve code block no longer fails with `Cannot read properties of undefined (reading 'startIndex')` in Shiki on a slow machine (#1055).
+- highlight.js scopes reference link and image labels containing a lone CR as it does LF and CRLF (#1054).
+
+### Improvements
+
+- A compact TextMate grammar is available below 1 MiB for hosts with size limits. It uses coarser handling for quoted list items and diff fences while keeping the same scope names (#1047).
 
 ## [0.2.0] - 2026-12-04
 
