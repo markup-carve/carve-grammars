@@ -142,6 +142,7 @@ function mappingOf(mapping) {
 
 function mappingEntry(kind, name, entry) {
     if (entry?.carve !== undefined && typeof entry.carve !== 'boolean') throw new TypeError(`mapping: "carve" of "${name}" must be a boolean`);
+    if (entry?.marks !== undefined && typeof entry.marks !== 'boolean') throw new TypeError(`mapping: "marks" of "${name}" must be a boolean`);
     if (typeof entry?.toTree === 'function' || typeof entry?.fromTree === 'function') return entry;
     const allowed = kind === 'marks' ? ['span'] : ['span', 'div'];
     const attributes = entry?.attributes ?? [];
@@ -150,8 +151,13 @@ function mappingEntry(kind, name, entry) {
         (entry.content !== undefined && typeof entry.content !== 'boolean')) {
         throw new TypeError(`mapping: the ${kind === 'marks' ? 'mark' : 'node'} "${name}" needs "as" (${allowed.join(' or ')}), a "class" and string "attributes", or "toTree" and "fromTree"`);
     }
+    for (const attribute of attributes) {
+        if (/^(?:id|class)$/i.test(attribute)) {
+            throw new TypeError(`mapping: the ${kind === 'marks' ? 'mark' : 'node'} "${name}" cannot keep the attribute "${attribute}": Carve folds a key named id or class into the node's id and classes (C2-A-034). Map it with toTree and fromTree, for example as data-id.`);
+        }
+    }
     // A declared node is an atom unless it has `content: true`.
-    return { as: entry.as, class: entry.class, attributes, content: entry.content === true, carve: entry.carve === true };
+    return { as: entry.as, class: entry.class, attributes, content: entry.content === true, carve: entry.carve === true, marks: entry.marks === true };
 }
 
 /** The Carve attributes of a declared node or mark: its class, and each declared attribute with a value as a key/value pair. */
@@ -181,7 +187,7 @@ function declaredAttrs(node) {
 }
 
 /** The host node a tree node loads as, or undefined. */
-function loadMapped(node, position, state) {
+function loadMapped(node, position, state, marks = []) {
     for (const [name, entry] of state.mapping.nodes) {
         if (entry.as === undefined) {
             const pm = entry.fromTree?.(node, {
@@ -189,7 +195,7 @@ function loadMapped(node, position, state) {
                 blocks: (children) => loadBlocks(children ?? [], state),
                 inlines: (children) => loadInlines(children ?? [], state),
             });
-            if (pm !== null && pm !== undefined) return pm;
+            if (pm !== null && pm !== undefined) return mappedMarks(pm, entry, position, marks);
             continue;
         }
         if (!declared(entry, node, position === 'block' ? 'div' : 'span', !entry.content)) continue;
@@ -198,9 +204,16 @@ function loadMapped(node, position, state) {
         if (attrs !== undefined) pm.attrs = attrs;
         const children = node.children ?? [];
         if (children.length > 0) pm.content = position === 'block' ? loadBlocks(children, state) : loadInlines(children, state);
-        return pm;
+        return mappedMarks(pm, entry, position, marks);
     }
     return undefined;
+}
+
+function mappedMarks(pm, entry, position, marks) {
+    if (position === 'inline' && !Object.hasOwn(pm, 'marks') && (entry.marks === true || entry.content === true || Object.hasOwn(pm, 'content'))) {
+        return withMarks(pm, marks);
+    }
+    return pm;
 }
 
 /** The host mark an inline container loads as, or undefined. */
@@ -484,9 +497,9 @@ function pushInlines(children, marks, open, out, state) {
             pushInlines(child.children, [...marks, hostMark], inner, out, state);
             continue;
         }
-        const hostNode = loadMapped(child, 'inline', state);
+        const hostNode = loadMapped(child, 'inline', state, marks);
         if (hostNode !== undefined) {
-            out.push(withMarks(hostNode, marks));
+            out.push(hostNode);
             continue;
         }
         const spec = MARK_OF_TREE.get(child.type);
@@ -575,7 +588,7 @@ export function proseMirrorToTree(doc, options = {}) {
  */
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
-    const ctx = { mapping: mappingOf(options.mapping), from: new WeakMap() };
+    const ctx = { mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -725,12 +738,57 @@ function saveBlockOf(pm, ctx, ptr) {
         case 'orderedList':
         case 'taskList': return saveList(pm, ctx, ptr);
         case 'carveDefinitionList': return { type: 'definition_list', ...treeFields(carve), children: saveBlocks(pm.content ?? [], ctx, ptr) };
-        case 'carveLineBlock': return { type: 'line_block', ...treeFields(carve), children: saveBlocks(pm.content ?? [], ctx, ptr) };
+        case 'carveLineBlock': return { type: 'line_block', ...treeFields(carve), children: saveBlocks(pm.content ?? [], ctx, ptr).flatMap((line) => (ctx.fed ? splitLine(line, ctx) : [line])) };
         case 'table': return saveTable(pm, ctx, ptr);
         // A block image, as Tiptap's Image extension makes by default, is an image paragraph (C2-A-136, C2-H-020).
         case 'image': return { type: 'paragraph', role: 'image', children: [saveLeaf(pm, ctx, ptr)] };
         default: throw new TypeError(`proseMirrorToTree: no Carve node for the ProseMirror node "${pm.type}"`);
     }
+}
+
+/** `children` with each soft break read from a line feed (`withLineFeeds`) as a space: a cell or a title has one line. */
+function spaced(children, ctx) {
+    return children.map((node) => {
+        if (ctx.lineFeeds.has(node)) return { type: 'text', value: ' ' };
+        return Array.isArray(node.children) ? Object.assign(node, { children: spaced(node.children, ctx) }) : node;
+    });
+}
+
+/** Split a line at imported soft breaks, copying marks that cross each break. */
+function splitLine(line, ctx) {
+    if (line?.type !== 'line') return [line];
+    const lines = [{ ...line, children: [] }];
+    const visit = (nodes, ancestors = []) => {
+        for (const node of nodes) {
+            if (ctx.lineFeeds.has(node)) {
+                lines.push({ type: 'line', children: [] });
+                for (const ancestor of ancestors) ancestor.copy = null;
+                continue;
+            }
+            // Inline footnote content renders in the endnote section, outside the line block.
+            if (node.type !== 'inline_footnote' && Array.isArray(node.children) && node.children.length > 0) {
+                visit(node.children, [...ancestors, { node, copy: null, written: false }]);
+                continue;
+            }
+            let parent = lines[lines.length - 1];
+            for (const ancestor of ancestors) {
+                if (ancestor.copy === null) {
+                    ancestor.copy = { ...ancestor.node, children: [] };
+                    if (ancestor.written && ancestor.copy.attrs?.id !== undefined) {
+                        const { id: _id, ...attrs } = ancestor.copy.attrs;
+                        if (Object.keys(attrs).length > 0) ancestor.copy.attrs = attrs;
+                        else delete ancestor.copy.attrs;
+                    }
+                    parent.children.push(ancestor.copy);
+                    ancestor.written = true;
+                }
+                parent = ancestor.copy;
+            }
+            parent.children.push(node);
+        }
+    };
+    visit(line.children);
+    return lines;
 }
 
 function textOf(pm) {
@@ -753,7 +811,8 @@ function saveContainer(pm, ctx, ptr) {
     let content = pm.content ?? [];
     let offset = 0;
     if (content[0]?.type === 'carveTitle') {
-        const title = saveInlines(content[0].content ?? [], ctx, `${ptr}/content/0`);
+        const saved = saveInlines(content[0].content ?? [], ctx, `${ptr}/content/0`);
+        const title = ctx.fed ? spaced(saved, ctx) : saved;
         if (title.length > 0) node.title = title;
         content = content.slice(1);
         offset = 1;
@@ -925,12 +984,16 @@ function saveCell(pm, ctx, ptr) {
     const children = [];
     for (const [at, child] of content.entries()) {
         if (isPlaceholder(child)) continue;
+        const outer = ctx.cell;
+        ctx.cell = true;
         const node = saveBlock(child, ctx, `${ptr}/content/${at}`);
+        ctx.cell = outer;
         if (node === null) continue;
         if ((child.type === 'paragraph' || child.type === 'image') && carveOf(child).$type === undefined && single) {
             node.type = 'cell_paragraph';
             delete node.role;
         }
+        if (node.type === 'cell_paragraph' && ctx.fed) node.children = spaced(node.children, ctx);
         children.push(node);
     }
     // A cell the editor created empty still needs content; an empty cell reads as one empty cell paragraph.
@@ -945,8 +1008,44 @@ function markKey(mark) {
     return id !== undefined ? `#${id}` : `${mark.type}:${JSON.stringify(mark.attrs ?? {})}`;
 }
 
+/** Whitespace around a line feed in text, which one soft break replaces. */
+const LINE_FEED = /[ \t]*\n[ \t\n]*/;
+
+/**
+ * `content` with each line feed in plain text read as a soft break, as the HTML importer reads it.
+ * Only the HTML input stream puts one there: it turns a lone CR, which is text (C2-B-010), into a
+ * line feed (C2-H-195 row 1). A break at either end of the textblock is dropped. Null when no text holds one.
+ */
+function withLineFeeds(content, ctx) {
+    if (!content.some((pm) => pm?.type === 'text' && pm.text?.includes('\n'))) return null;
+    const out = [];
+    for (const [at, pm] of content.entries()) {
+        // Code keeps its line feeds; so does a cell's plain text, which the writer spells as a data table (C2-B-180).
+        const marks = pm?.marks ?? [];
+        if (pm?.type !== 'text' || !pm.text?.includes('\n') || marks.some((mark) => mark.type === 'code') || (ctx.cell && marks.length === 0)) {
+            out.push({ pm, at });
+            continue;
+        }
+        for (const [index, part] of pm.text.split(LINE_FEED).entries()) {
+            if (index > 0) {
+                const soft = { type: 'carveSoftBreak', ...(pm.marks ? { marks: pm.marks } : {}) };
+                ctx.lineFeeds.add(soft);
+                ctx.fed = true;
+                out.push({ pm: soft, at });
+            }
+            if (part !== '') out.push({ pm: { ...pm, text: part }, at });
+        }
+    }
+    const fed = (entry) => entry !== undefined && ctx.lineFeeds.has(entry.pm);
+    while (fed(out[0])) out.shift();
+    while (fed(out[out.length - 1])) out.pop();
+    return out.filter((entry, index) => !(fed(entry) && out[index - 1]?.pm.type === 'carveSoftBreak'));
+}
+
 function saveInlines(content, ctx, base) {
-    const leaves = content.map((pm, at) => {
+    const fed = withLineFeeds(content, ctx);
+    const leaves = (fed ?? content).map((entry, index) => {
+        const { pm, at } = fed === null ? { pm: entry, at: index } : entry;
         const ptr = `${base}/content/${at}`;
         const kept = [...(pm.marks ?? []).entries()].filter(([, mark]) => mark.type !== 'code');
         const marks = kept.map(([, mark]) => mark);
@@ -975,7 +1074,9 @@ function saveInlines(content, ctx, base) {
             (stack[stack.length - 1]?.node ?? root).children.push(node);
             stack.push({ key: entry.key, node });
         }
-        (stack[stack.length - 1]?.node ?? root).children.push(saveLeaf(leaf.pm, ctx, leaf.ptr));
+        const node = saveLeaf(leaf.pm, ctx, leaf.ptr);
+        if (fed !== null && ctx.lineFeeds.has(leaf.pm)) ctx.lineFeeds.add(node);
+        (stack[stack.length - 1]?.node ?? root).children.push(node);
     }
     return root.children;
 }

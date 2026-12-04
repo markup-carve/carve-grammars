@@ -17,6 +17,10 @@ import TaskItem from '@tiptap/extension-task-item';
 import BulletList from '@tiptap/extension-bullet-list';
 import OrderedList from '@tiptap/extension-ordered-list';
 import ListItem from '@tiptap/extension-list-item';
+import { CarveMarkRules, withoutMarkdownRules } from './mark-rules.js';
+import { withCarveToggle } from './list-toggle.js';
+import { carveDivView } from './panel-bar.js';
+import { DEFAULT_FRONTMATTER_FIELDS, frontmatterView } from './frontmatter-view.js';
 
 // Tiptap 3 exports Table by name only, Tiptap 2 only as the default.
 const Table = TableModule.Table ?? Reflect.get(TableModule, 'default');
@@ -75,6 +79,48 @@ export const CarveAttributes = Extension.create({
     },
 });
 
+// The kit's own HTML is parsed above the stock rules (priority 50), which claim every <p>, <pre>, <del>, <sup>.
+const OWN = 60;
+// Stock textblock rules that keep spaces when the HTML is the kit's own: above the stock rule, below OWN.
+const KIT_TEXT = 55;
+
+const KIT_MARKUP = '[data-carve], [data-carve-type], [data-carve-soft-break]';
+const kitRoots = new WeakMap();
+
+/** Whether `element` was parsed from HTML that carries the kit's markup, which keeps text whitespace as the tree has it. */
+function inKitHtml(element) {
+    let root = element;
+    while (root.parentNode) root = root.parentNode;
+    let kit = kitRoots.get(root);
+    if (kit === undefined) {
+        kit = typeof root.querySelector === 'function' && root.querySelector(KIT_MARKUP) !== null;
+        // A live document changes; a parsed HTML string does not.
+        if (root.nodeType !== 9) kitRoots.set(root, kit);
+    }
+    return kit;
+}
+
+/**
+ * `extension` with a copy of each parse rule that keeps the text of the kit's own HTML as written (#1039).
+ * HTML from elsewhere still collapses its source indentation.
+ */
+function withKitWhitespace(extension) {
+    return extension.extend({
+        parseHTML() {
+            const rules = this.parent?.() ?? [];
+            return [
+                ...rules.map((rule) => ({
+                    ...rule,
+                    priority: KIT_TEXT,
+                    preserveWhitespace: 'full',
+                    getAttrs: (element) => (inKitHtml(element) ? (rule.getAttrs ? rule.getAttrs(element) : rule.attrs ?? null) : false),
+                })),
+                ...rules,
+            ];
+        },
+    });
+}
+
 function carveAttributes(extra = {}) {
     return () => ({ carve: carveAttribute, ...extra });
 }
@@ -94,7 +140,7 @@ function containerNode(name, treeType, { content = 'block+', group = 'block', ta
         content,
         defining: true,
         addAttributes: carveAttributes(extra),
-        parseHTML: () => [{ tag: `${tag}[data-carve-type="${treeType}"]` }],
+        parseHTML: () => [{ tag: `${tag}[data-carve-type="${treeType}"]`, priority: OWN }],
         renderHTML: ({ HTMLAttributes, node }) => [tag, {
             ...HTMLAttributes,
             ...dataOf?.(node),
@@ -110,7 +156,7 @@ function textblockNode(name, treeType, { group = 'block', tag = 'p' } = {}) {
         ...(group ? { group } : {}),
         content: 'inline*',
         addAttributes: carveAttributes(),
-        parseHTML: () => [{ tag: `${tag}[data-carve-type="${treeType}"]` }],
+        parseHTML: () => [{ tag: `${tag}[data-carve-type="${treeType}"]`, preserveWhitespace: 'full', priority: OWN }],
         renderHTML: ({ HTMLAttributes }) => [tag, { ...HTMLAttributes, 'data-carve-type': treeType }, 0],
     });
 }
@@ -124,7 +170,7 @@ function codeNode(name, treeType) {
         code: true,
         defining: true,
         addAttributes: carveAttributes(),
-        parseHTML: () => [{ tag: `pre[data-carve-type="${treeType}"]`, preserveWhitespace: 'full' }],
+        parseHTML: () => [{ tag: `pre[data-carve-type="${treeType}"]`, preserveWhitespace: 'full', priority: OWN }],
         renderHTML: ({ HTMLAttributes }) => ['pre', { ...HTMLAttributes, 'data-carve-type': treeType, class: `carve-${treeType.replace(/_/g, '-')}` }, ['code', 0]],
     });
 }
@@ -133,7 +179,7 @@ function inlineMark(name, treeType, tag = 'span') {
     return Mark.create({
         name,
         addAttributes: carveAttributes(),
-        parseHTML: () => [{ tag: `${tag}[data-carve-type="${treeType}"]` }],
+        parseHTML: () => [{ tag: `${tag}[data-carve-type="${treeType}"]`, priority: OWN }],
         renderHTML: ({ HTMLAttributes }) => [tag, { ...HTMLAttributes, 'data-carve-type': treeType }, 0],
     });
 }
@@ -149,7 +195,9 @@ function atomLabel(node) {
     return node.type ?? '';
 }
 
-export const CarveDiv = containerNode('carveDiv', 'div', { content: 'carveTitle? block+' });
+export const CarveDiv = containerNode('carveDiv', 'div', { content: 'carveTitle? block+' }).extend({
+    addNodeView: () => carveDivView,
+});
 export const CarveAdmonition = containerNode('carveAdmonition', 'admonition', {
     content: 'carveTitle? block+',
     extra: { kind: plainAttribute('kind', 'note') },
@@ -177,7 +225,13 @@ export const CarveTitle = textblockNode('carveTitle', 'title', { group: '', tag:
 export const CarveCitationDefinition = textblockNode('carveCitationDefinition', 'citation_definition');
 export const CarveComment = codeNode('carveComment', 'comment');
 export const CarveRawBlock = codeNode('carveRawBlock', 'raw_block');
-export const CarveFrontmatter = codeNode('carveFrontmatter', 'frontmatter');
+/** Configured with `fields`: the quick fields shown above the frontmatter text (see frontmatter-view.js). */
+export const CarveFrontmatter = codeNode('carveFrontmatter', 'frontmatter').extend({
+    addOptions: () => ({ fields: DEFAULT_FRONTMATTER_FIELDS }),
+    addNodeView() {
+        return frontmatterView(this.options.fields);
+    },
+});
 
 /** Any block the kit has no editable node for, kept whole. */
 export const CarveBlock = Node.create({
@@ -186,7 +240,7 @@ export const CarveBlock = Node.create({
     atom: true,
     selectable: true,
     addAttributes: carveAttributes(),
-    parseHTML: () => [{ tag: 'div[data-carve-type="block"]' }],
+    parseHTML: () => [{ tag: 'div[data-carve-type="block"]', priority: OWN }],
     renderHTML: ({ HTMLAttributes, node }) => ['div', {
         ...HTMLAttributes,
         'data-carve-type': 'block',
@@ -202,7 +256,7 @@ export const CarveInline = Node.create({
     atom: true,
     selectable: true,
     addAttributes: carveAttributes(),
-    parseHTML: () => [{ tag: 'span[data-carve-type="inline"]' }],
+    parseHTML: () => [{ tag: 'span[data-carve-type="inline"]', priority: OWN }],
     renderHTML: ({ HTMLAttributes, node }) => ['span', {
         ...HTMLAttributes,
         'data-carve-type': 'inline',
@@ -224,7 +278,7 @@ export const CarveSoftBreak = Node.create({
     addAttributes: carveAttributes(),
     // `leafText` is what ProseMirror's own text paths (textContent, the clipboard's text/plain) use.
     extendNodeSchema: (extension) => (extension.name === 'carveSoftBreak' ? { leafText: () => ' ' } : {}),
-    parseHTML: () => [{ tag: 'span[data-carve-soft-break]' }],
+    parseHTML: () => [{ tag: 'span[data-carve-soft-break]', priority: OWN }],
     renderHTML: ({ HTMLAttributes }) => ['span', { ...HTMLAttributes, 'data-carve-soft-break': '' }, ' '],
     renderText: () => ' ',
 });
@@ -243,7 +297,7 @@ export const CarveMath = Node.create({
             renderHTML: (attributes) => ({ 'data-display': attributes.display ? 'true' : 'false' }),
         },
     }),
-    parseHTML: () => [{ tag: 'span[data-carve-type="math"]' }],
+    parseHTML: () => [{ tag: 'span[data-carve-type="math"]', priority: OWN }],
     renderHTML: ({ HTMLAttributes, node }) => ['span', { ...HTMLAttributes, 'data-carve-type': 'math', class: 'carve-math' }, node.attrs.value],
     renderText: ({ node }) => node.attrs.value,
 });
@@ -255,8 +309,7 @@ export const CarveFootnoteRef = Node.create({
     atom: true,
     selectable: true,
     addAttributes: carveAttributes({ key: plainAttribute('key', '') }),
-    // Above Superscript, which claims every <sup>.
-    parseHTML: () => [{ tag: 'sup[data-carve-type="footnote_ref"]', priority: 60 }],
+    parseHTML: () => [{ tag: 'sup[data-carve-type="footnote_ref"]', priority: OWN }],
     // Shown as the HTML target shows a reference, a superscript label; the source spelling is for renderText.
     renderHTML: ({ HTMLAttributes, node }) => ['sup', { ...HTMLAttributes, 'data-carve-type': 'footnote_ref', class: 'carve-footnote-ref', title: `[^${node.attrs.key}]` }, String(node.attrs.key)],
     renderText: ({ node }) => `[^${node.attrs.key}]`,
@@ -278,19 +331,50 @@ export const CARVE_NODES = [
 export const CARVE_MARKS = [CarveInsert, CarveDelete, CarveSmallCaps, CarveSpan, CarveInlineFootnote, CarveInlineExtension];
 
 /**
+ * A link or image with no destination (an unresolved reference, a denied URL) renders no href or src,
+ * which the stock rules do not parse.
+ */
+function withoutDestination(extension, tag, attribute) {
+    return extension.extend({
+        parseHTML() {
+            return [
+                ...(this.parent?.() ?? []),
+                { tag: `${tag}[data-carve]`, getAttrs: (element) => (element.getAttribute(attribute) ? false : { [attribute]: null }) },
+            ];
+        },
+    });
+}
+const CarveLink = withoutDestination(Link, 'a', 'href');
+const CarveImage = withoutDestination(Image, 'img', 'src');
+
+// StarterKit's Bold, Italic and Strike type Markdown spellings; the kit's own rules type Carve's.
+const CarveStarterKit = StarterKit.extend({
+    // Tiptap 2's StarterKit has no addOptions, and without one its extend() leaves options undefined.
+    addOptions() {
+        return this.parent?.() ?? {};
+    },
+    addExtensions() {
+        return (this.parent?.() ?? []).map((extension) => {
+            const kept = withoutMarkdownRules(extension);
+            return extension.name === 'paragraph' || extension.name === 'heading' ? withKitWhitespace(kept) : kept;
+        });
+    },
+});
+
+/**
  * The stock Tiptap extensions the kit maps to, set up for the Carve tree, plus the Carve nodes and marks.
- * `CarveKit.configure({ starterKit: {...} })` passes options to StarterKit; `link`, `image`, `table`,
- * `taskItem` and `codeBlock` pass options to those extensions.
+ * `CarveKit.configure({ starterKit: {...} })` passes options to StarterKit (`code: false` leaves the code mark
+ * out); `link`, `image`, `table`, `taskItem`, `codeBlock` and `carveFrontmatter` pass options to those extensions.
  */
 export const CarveKit = Extension.create({
     name: 'carveKit',
     addOptions() {
-        return { starterKit: {}, link: {}, image: {}, table: {}, taskItem: {}, codeBlock: {} };
+        return { starterKit: {}, link: {}, image: {}, table: {}, taskItem: {}, codeBlock: {}, carveFrontmatter: {} };
     },
     addExtensions() {
         const options = this.options;
         return [
-            StarterKit.configure({
+            CarveStarterKit.configure({
                 // Tiptap 3 folds these into StarterKit; Tiptap 2 ignores the keys.
                 underline: false,
                 link: false,
@@ -302,25 +386,26 @@ export const CarveKit = Extension.create({
                 orderedList: false,
                 listItem: false,
             }),
-            // Carve lets any inline wrap a code span.
-            Code.extend({ excludes: '' }),
+            // Carve lets any inline wrap a code span. `starterKit: { code: false }` leaves the mark out.
+            ...(options.starterKit?.code === false ? [] : [Code.extend({ excludes: '' }).configure(typeof options.starterKit?.code === 'object' ? options.starterKit.code ?? {} : {})]),
             CodeBlock.configure(options.codeBlock),
-            BulletList,
-            OrderedList,
+            withCarveToggle(BulletList, 'toggleBulletList'),
+            withCarveToggle(OrderedList, 'toggleOrderedList'),
             ListItem,
-            TaskList,
+            withCarveToggle(TaskList, 'toggleTaskList'),
             TaskItem.configure({ nested: true, ...options.taskItem }),
-            Underline,
-            Link.configure({ openOnClick: false, autolink: false, ...options.link }),
-            Highlight,
-            Subscript,
-            Superscript,
-            Image.configure({ inline: true, ...options.image }),
+            withoutMarkdownRules(Underline),
+            CarveLink.configure({ openOnClick: false, autolink: false, ...options.link }),
+            withoutMarkdownRules(Highlight),
+            withoutMarkdownRules(Subscript),
+            withoutMarkdownRules(Superscript),
+            CarveImage.configure({ inline: true, ...options.image }),
             Table.configure(options.table),
             TableRow,
             TableHeader,
             TableCell,
-            ...CARVE_NODES,
+            CarveMarkRules,
+            ...CARVE_NODES.map((node) => (node === CarveFrontmatter ? CarveFrontmatter.configure(options.carveFrontmatter) : node)),
             ...CARVE_MARKS,
             CarveAttributes,
         ];

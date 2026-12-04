@@ -56,6 +56,33 @@ A `soft_break`, the line end inside a wrapped paragraph, is the inline leaf `car
 
 Every node and mark has a `carve` attribute. It holds the tree fields the editor does not edit: attributes, list markers, task marks (`data-task-state` in the HTML), keys, captions' short forms. A task item keeps its mark (`[?]`, `[-]`) until its checkbox is toggled, which writes `[x]` or `[ ]`. Splitting a node does not copy `carve`, so a new paragraph does not inherit an id. A list item or caption the editor leaves empty (what Enter or a list toggle leaves behind) is not written, unless the loaded document had it empty.
 
+## Editing
+
+Typing and pasting use the Carve 0.2 spellings. `*x*` makes bold text and `/x/` italic text when the delimiters can open and close as Carve reads them, so `a/b/c`, `**x**` and a delimiter inside a code span stay text. Every other mark is typed braced: `{_x_}`, `{~x~}`, `{=x=}`, `{^x^}`, `{,x,}`, `{+x+}`, `{-x-}`. The stock Markdown rules (`**x**`, `_x_`, `~~x~~`, `==x==`) are off. A typed span converts when its closer is typed, so a word character typed right after it does not undo the conversion, although Carve would read `*a*b` as text.
+
+`toggleBulletList`, `toggleOrderedList` and `toggleTaskList` keep the document's structure. Over a selection that mixes lists with other blocks, each list converts in place with its nested lists, each paragraph becomes an item, and headings, code blocks and quotes stay where they are and split the list. When every list in the selection already has the target type, the toggle unwraps them one level. Inside a list of another type, the toggle converts that list instead of nesting a new one.
+
+A tab set (`::: tabs`) and a code group (`::: code-group`) show a bar of their panels. A tab's label is its title, and a code block's label is its `[label]`, or its language when it has none. Clicking a label shows that panel, and the arrow keys, Home and End move between labels; switching changes only the view (`data-active` on the `.carve-tabset` or `.carve-codegroup` wrapper), never the document. Double-clicking a label renames the panel, and the bar's buttons move the shown panel left or right, add a panel and remove the shown one. The last panel cannot be removed. The kit adds a style tag (`data-tiptap-style-carve-panels`) that hides the other panels; with Tiptap's `injectCSS: false` the host styles `.carve-tabset-panels > *` and `.carve-codegroup-panels > *` itself.
+
+Frontmatter shows a card above its text with a summary line (title and language) and, behind it, quick fields: by default `title`, `lang`, `author` and `description`. A field reads its key from the frontmatter and writes it back on change, quoting a YAML value only when it needs it. Other lines stay as they were written. The frontmatter text stays editable below the card.
+
+```js
+CarveKit.configure({
+  carveFrontmatter: {
+    fields: [
+      { key: 'title', label: 'Note title', inputAttributes: { required: true, maxlength: 120 } },
+      { key: 'summary', multiline: true, placeholder: 'One sentence' },
+    ],
+  },
+})
+```
+
+A field descriptor has `key` and optional `label`, `placeholder`, `multiline` and `inputAttributes`. `inputAttributes` accepts only `required`, `autocomplete`, `inputmode`, `minlength`, `maxlength`, `pattern` and `aria-describedby`; any other name, a key configured twice, a descriptor without a key or a `fields` value that is not an array throws when the editor is created. A value that fails its field's constraints is not written. `fields: []` shows no quick fields.
+
+`CarveKit.configure({ starterKit: { code: false } })` leaves the `code` mark out of the schema; such an editor cannot load a document with a code span. An object instead configures the kit's code mark, for example `{ code: { HTMLAttributes: { class: 'c' } } }`.
+
+The HTML the editor writes (`getHTML()`) reads back through `setContent()` as the same nodes: a raw block, a comment and frontmatter stay themselves, and a link or image without a destination (an unresolved reference, a denied URL) keeps its mark or node. Text keeps its runs of spaces, in code spans, line block lines and plain text alike, and a code span keeps its line ends. HTML from elsewhere, such as a pasted web page, still collapses its source indentation as a browser shows it. A lone carriage return in text is the one exception: HTML reads it as a line feed, so after the cycle it saves as the HTML importer reads it, a soft break in a paragraph, a new line in a line block, and a space in a title or a cell that no data table can spell.
+
 ## Content from a stock Tiptap editor
 
 The way back also reads what a Tiptap setup without the kit's own content makes:
@@ -85,6 +112,10 @@ const source = serializeToCarve(editor.getJSON(), { engine: carve, mapping })
 ```
 
 A declared entry saves the node or mark as a `span` (inline) or `div` (block) with its `class`. Each listed attribute that has a value becomes a key/value pair: a string as it is, any other value as JSON. On load it is a string. A declared node is an atom; give it `content: true` to keep its content (inlines in a span, blocks in a div). A mark is always a `span` around the text it covers. Only a span or div of exactly that shape loads back as the host type: one class, the listed keys and nothing else. Any other span or div stays a kit node, so nothing it carries is lost.
+
+A mapped inline atom has no surrounding source marks by default, as in 0.1. Set `marks: true` on its node mapping to inherit them. A `fromTree` callback can instead return a `marks` field on the ProseMirror node; those explicit marks are preserved.
+
+The `attributes` list cannot contain `id` or `class` in any letter case: Carve folds those names into its node id or classes (C2-A-034). Use a `toTree`/`fromTree` callback pair and a key such as `data-id` when the host needs to keep one.
 
 For anything else, an entry is a pair of callbacks. `toTree(pm, { position, blocks, inlines })` returns the tree node; `blocks(pm.content)` and `inlines(pm.content)` convert its content. `fromTree(node, { position, blocks, inlines })` returns the ProseMirror node, or `null` for a tree node that is not its own; there `blocks` and `inlines` load tree children. For a mark, `toTree(mark)` returns the inline container without `children`, and `fromTree(node)` returns the mark or `null`.
 

@@ -68,6 +68,10 @@
       "types": "./shiki/diff.d.ts",
       "default": "./shiki/diff.js"
     },
+    "./shiki/line-options": {
+      "types": "./shiki/line-options.d.ts",
+      "default": "./shiki/line-options.js"
+    },
     "./shiki/themes": {
       "types": "./shiki/themes.d.ts",
       "default": "./shiki/themes.js"
@@ -199,7 +203,7 @@
     }
   },
   "devDependencies": {
-    "@markup-carve/carve": "github:markup-carve/carve-js#a5a7bbd2c474873b82c3cc01bda2e6948adb3473",
+    "@markup-carve/carve": "github:markup-carve/carve-js#c09f4250a541ad80d8aff0028860c839b2504006",
     "@shikijs/types": "^4.4.3",
     "@tiptap/core": "^3.34.0",
     "@tiptap/extension-bullet-list": "^3.34.0",
