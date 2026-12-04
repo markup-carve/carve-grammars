@@ -180,6 +180,8 @@ export const carveStylingTransformer = {
     name: 'carve-extras',
     preprocess(_code, options) {
         options.includeExplanation = 'scopeName'
+        // Shiki throws when a line passes the limit with explanations on, and the first Carve line compiles the grammar.
+        options.tokenizeTimeLimit ??= 10_000
         // Keep plain directive padding outside the underlined include path.
         if (['carve', 'crv'].includes(options.lang?.toLowerCase()) && options.mergeWhitespaces === undefined) {
             options.mergeWhitespaces = false
