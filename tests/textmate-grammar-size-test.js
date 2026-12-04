@@ -4,13 +4,32 @@
  * injection) scope the shapes their per-context copies scoped.
  */
 import assert from 'node:assert/strict';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 
 import { textmateLineTokenizer } from './lib/textmate-lines.js';
 
 const path = 'textmate/carve.tmLanguage.json';
 const bytes = statSync(path).size;
 assert.ok(bytes < 1_600_000, `${path} is ${bytes} bytes; the limit is 1,600,000`);
+const compactPath = 'textmate/carve.compact.tmLanguage.json';
+const compactBytes = statSync(compactPath).size;
+assert.ok(compactBytes < 980_000, `${compactPath} is ${compactBytes} bytes; the limit is 980,000`);
+const fullGrammar = JSON.parse(readFileSync(path, 'utf8'));
+const compactGrammar = JSON.parse(readFileSync(compactPath, 'utf8'));
+assert.equal(compactGrammar.scopeName, fullGrammar.scopeName);
+const names = (value, found = new Set()) => {
+    if (value && typeof value === 'object') {
+        if (typeof value.name === 'string') found.add(value.name);
+        if (typeof value.contentName === 'string') found.add(value.contentName);
+        for (const child of Object.values(value)) names(child, found);
+    }
+    return found;
+};
+assert.deepEqual(names(compactGrammar), names(fullGrammar), 'the compact grammar keeps every scope name');
+const compactTokenize = await textmateLineTokenizer(compactPath);
+assert.ok(compactTokenize('# Heading\n\nSome *bold* text.').some((entry) => entry.scope.includes('markup.bold.carve')));
+assert.deepEqual(compactTokenize('>\n^ caption'), (await textmateLineTokenizer(path))('>\n^ caption'),
+    'an empty quote does not make the next caret line a caption');
 
 const tokenize = await textmateLineTokenizer(path);
 const scopeOf = (source, text) => {

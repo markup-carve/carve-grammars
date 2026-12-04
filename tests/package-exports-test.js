@@ -30,6 +30,7 @@ const files = {
     '/diff/carve-diff.css': 'diff/carve-diff.css',
     '/fence-languages.json': 'fence-languages/fence-languages.json',
     '/textmate/tsv.tmLanguage.json': 'textmate/tsv.tmLanguage.json',
+    '/textmate/carve.compact.tmLanguage.json': 'textmate/carve.compact.tmLanguage.json',
     '/highlightjs/carve.js': 'highlightjs/carve.js',
 }
 for (const [path, file] of Object.entries(files)) {

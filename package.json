@@ -86,6 +86,7 @@
     },
     "./diff/carve-diff.css": "./diff/carve-diff.css",
     "./textmate/carve.tmLanguage.json": "./textmate/carve.tmLanguage.json",
+    "./textmate/carve.compact.tmLanguage.json": "./textmate/carve.compact.tmLanguage.json",
     "./textmate/csv.tmLanguage.json": "./textmate/csv.tmLanguage.json",
     "./textmate/tsv.tmLanguage.json": "./textmate/tsv.tmLanguage.json",
     "./fence-languages.json": "./fence-languages/fence-languages.json",
