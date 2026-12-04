@@ -1,7 +1,7 @@
 // 0.2 continuation rules for link and abbreviation definitions, captions and
 // terms (carve-grammars#941, markup-carve/carve#6507, markup-carve/carve#6508):
 // only a paragraph takes unindented lines, every other block continues only on
-// lines indented past its marker. Each row was checked against carve-js next2.
+// lines indented past its marker. Each row was checked against carve-js 0.2.0.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 

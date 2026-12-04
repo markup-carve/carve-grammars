@@ -1,6 +1,6 @@
 // Later typed metadata blocks (C2-B-232, C2-B-233, carve-grammars#954) and
 // mention and tag names (C2-I-092, carve-grammars#955) in all three grammars.
-// Inputs are the spec's clause cases; each row was checked against carve-js next2.
+// Inputs are the spec's clause cases; each row was checked against carve-js 0.2.0.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 
