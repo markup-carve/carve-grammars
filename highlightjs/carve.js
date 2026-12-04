@@ -1860,7 +1860,7 @@ function isolateResumeMatchers(mode) {
      * alt text may be empty as well (`![][r]` is an image, where `[][r]` is not
      * a link), so it takes BRACKET_TEXT rather than the non-empty body.
      */
-    const REFERENCE_LABEL = '(?:[^\\] \\t\\r\\n]|[ \\t](?!%%)|\\r?\\n(?![ \\t]*(?:\\r?\\n|$|`{3,}|:{3,}|%{3,}|%%|\\*{3,}[ \\t]*(?:\\r?\\n|$)|\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+%%[^\\r\\n]*)?[ \\t]*(?:\\r?\\n|$)))){0,512}';
+    const REFERENCE_LABEL = '(?:[^\\] \\t\\r\\n]|[ \\t](?!%%)|(?:\\r\\n?|\\n)(?![ \\t]*(?:(?:\\r\\n?|\\n)|$|`{3,}|:{3,}|%{3,}|%%|\\*{3,}[ \\t]*(?:(?:\\r\\n?|\\n)|$)|\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+%%[^\\r\\n]*)?[ \\t]*(?:(?:\\r\\n?|\\n)|$)))){0,512}';
     const REFERENCE_IMAGE = {
         className: 'link',
         begin: new RegExp('!\\[' + BRACKET_TEXT + '\\]\\[(?![ \\t]+\\]|\\^|@)' + REFERENCE_LABEL + '\\](\\{[^}]+\\})?'),
