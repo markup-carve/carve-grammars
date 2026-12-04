@@ -3520,27 +3520,60 @@
     },
     "image_ref": {
       "comment": "THE OTHER TWO IMAGE SPELLINGS. The spec gives an image the same three forms a link has (grammar.ebnf `reference_image`, `collapsed_reference_image`) and says only the leading `!` and the `<img src>` output differ. This file had a rule for the inline form alone, so `![alt][ref]` and `![alt][]` fell through to `#link_ref`, which matched from the `[` and scoped them as a reference LINK with the `!` left as prose - the alt text carrying `string.other.link.title.carve`. That is worse than leaving them unscoped: a reader is told the document holds a link where it holds an image. Tried BEFORE `#link_ref` for that reason. The label body is the same four-level unroll `#link_ref` and `#image` carry, and the second bracket's star is what makes the collapsed form the same rule as the full one - the fold vim-carve and sublime-carve make for the link (carve-grammars#318). The alt text may be EMPTY, so it has no `(?!\\])` guard: `![][r]` is an image with no alt text, where `[][r]` is not a link.",
-      "match": "(!\\[)((?:(?:[^\\[\\]\\\\]|\\\\[\\s\\S])|\\[(?:(?:[^\\[\\]\\\\]|\\\\[\\s\\S])|\\[(?:(?:[^\\[\\]\\\\]|\\\\[\\s\\S])|\\[(?:[^\\[\\]\\\\]|\\\\[\\s\\S])*\\])*\\])*\\])*)(\\])(\\[)((?:\\\\.|(?![ \\t]%%)[^\\]\\\\\\n]){0,512})(\\])",
-      "captures": {
-        "1": {
-          "name": "punctuation.definition.image.carve"
+      "patterns": [
+        {
+          "match": "(!\\[)((?:(?:[^\\[\\]\\\\]|\\\\[\\s\\S])|\\[(?:(?:[^\\[\\]\\\\]|\\\\[\\s\\S])|\\[(?:(?:[^\\[\\]\\\\]|\\\\[\\s\\S])|\\[(?:[^\\[\\]\\\\]|\\\\[\\s\\S])*\\])*\\])*\\])*)(\\])(\\[)((?:\\\\.|(?![ \\t]%%)[^\\]\\\\\\n]){0,512})(\\])",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.image.carve"
+            },
+            "2": {
+              "name": "string.other.image.alt.carve"
+            },
+            "3": {
+              "name": "punctuation.definition.image.carve"
+            },
+            "4": {
+              "name": "punctuation.definition.link.carve"
+            },
+            "5": {
+              "name": "constant.other.reference.link.carve"
+            },
+            "6": {
+              "name": "punctuation.definition.link.carve"
+            }
+          }
         },
-        "2": {
-          "name": "string.other.image.alt.carve"
-        },
-        "3": {
-          "name": "punctuation.definition.image.carve"
-        },
-        "4": {
-          "name": "punctuation.definition.link.carve"
-        },
-        "5": {
-          "name": "constant.other.reference.link.carve"
-        },
-        "6": {
-          "name": "punctuation.definition.link.carve"
+        {
+          "begin": "(!\\[)((?:(?:[^\\[\\]\\\\]|\\\\[\\s\\S])|\\[(?:(?:[^\\[\\]\\\\]|\\\\[\\s\\S])|\\[(?:(?:[^\\[\\]\\\\]|\\\\[\\s\\S])|\\[(?:[^\\[\\]\\\\]|\\\\[\\s\\S])*\\])*\\])*\\])*)(\\])(\\[)(?!\\^|@)(?=(?:\\\\.|(?![ \\t]%%)[^\\]\\\\\\n]){0,512}$)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.image.carve"
+            },
+            "2": {
+              "name": "string.other.image.alt.carve"
+            },
+            "3": {
+              "name": "punctuation.definition.image.carve"
+            },
+            "4": {
+              "name": "punctuation.definition.link.carve"
+            }
+          },
+          "contentName": "constant.other.reference.link.carve",
+          "end": "(?=^[ \\t]*%%)|(?=[ \\t]%%)|(?=^[ \\t]*(?:> ?[ \\t]*)*(?:[ \\t]*$|(?:`{3,}|:{3,}|%{3,})|%%[ \\t]*#(?:region|endregion)\\b|\\*{3,}[ \\t]*$|\\|[^\\n]*\\|(?:\\{[^{}\\n]*\\})?(?:[ \\t]+%%[^\\n]*)?[ \\t]*$))|(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.link.carve"
+            }
+          },
+          "patterns": [
+            {
+              "match": "\\\\."
+            }
+          ]
         }
-      }
+      ]
     },
     "link_ref": {
       "patterns": [
@@ -3626,6 +3659,69 @@
               "name": "punctuation.definition.link.carve"
             }
           }
+        },
+        {
+          "begin": "(?=\\[(?!\\^|@)(?:[\\p{L}\\p{N}\\p{M} ,;?]|\\.(?!\\.))*\\]\\[)(\\[)((?!\\])(?>(?<!`)(?:```(?:[^`]|`(?!``))+```(?!`)|``(?:[^`]|`(?!`))+``(?!`)|`[^`]+`(?!`))|(?![ \\t]%%)[^\\[\\]\\\\]|\\\\[\\s\\S]|\\[(?>(?<!`)(?:```(?:[^`]|`(?!``))+```(?!`)|``(?:[^`]|`(?!`))+``(?!`)|`[^`]+`(?!`))|(?![ \\t]%%)[^\\[\\]\\\\]|\\\\[\\s\\S]|\\[(?>(?<!`)(?:```(?:[^`]|`(?!``))+```(?!`)|``(?:[^`]|`(?!`))+``(?!`)|`[^`]+`(?!`))|(?![ \\t]%%)[^\\[\\]\\\\]|\\\\[\\s\\S]|\\[(?>(?<!`)(?:```(?:[^`]|`(?!``))+```(?!`)|``(?:[^`]|`(?!`))+``(?!`)|`[^`]+`(?!`))|(?![ \\t]%%)[^\\[\\]\\\\]|\\\\[\\s\\S])*\\])*\\])*\\])*)(\\])(\\[)(?!\\^|@)(?=(?:\\\\.|(?![ \\t]%%)[^\\]\\\\\\n]){0,512}$)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.link.carve"
+            },
+            "2": {
+              "name": "string.other.link.title.carve"
+            },
+            "3": {
+              "name": "punctuation.definition.link.carve"
+            },
+            "4": {
+              "name": "punctuation.definition.link.carve"
+            }
+          },
+          "contentName": "constant.other.reference.link.carve",
+          "end": "(?=^[ \\t]*%%)|(?=[ \\t]%%)|(?=^[ \\t]*(?:> ?[ \\t]*)*(?:[ \\t]*$|(?:`{3,}|:{3,}|%{3,})|%%[ \\t]*#(?:region|endregion)\\b|\\*{3,}[ \\t]*$|\\|[^\\n]*\\|(?:\\{[^{}\\n]*\\})?(?:[ \\t]+%%[^\\n]*)?[ \\t]*$))|(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.link.carve"
+            }
+          },
+          "patterns": [
+            {
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "begin": "(\\[)((?!\\])(?>(?<!`)(?:```(?:[^`]|`(?!``))+```(?!`)|``(?:[^`]|`(?!`))+``(?!`)|`[^`]+`(?!`))|(?![ \\t]%%)[^\\[\\]\\\\]|\\\\[\\s\\S]|\\[(?>(?<!`)(?:```(?:[^`]|`(?!``))+```(?!`)|``(?:[^`]|`(?!`))+``(?!`)|`[^`]+`(?!`))|(?![ \\t]%%)[^\\[\\]\\\\]|\\\\[\\s\\S]|\\[(?>(?<!`)(?:```(?:[^`]|`(?!``))+```(?!`)|``(?:[^`]|`(?!`))+``(?!`)|`[^`]+`(?!`))|(?![ \\t]%%)[^\\[\\]\\\\]|\\\\[\\s\\S]|\\[(?>(?<!`)(?:```(?:[^`]|`(?!``))+```(?!`)|``(?:[^`]|`(?!`))+``(?!`)|`[^`]+`(?!`))|(?![ \\t]%%)[^\\[\\]\\\\]|\\\\[\\s\\S])*\\])*\\])*\\])*)(\\])(\\[)(?!\\^|@)(?=(?:\\\\.|(?![ \\t]%%)[^\\]\\\\\\n]){0,512}$)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.link.carve"
+            },
+            "2": {
+              "name": "string.other.link.title.carve",
+              "patterns": [
+                {
+                  "include": "#inline"
+                }
+              ]
+            },
+            "3": {
+              "name": "punctuation.definition.link.carve"
+            },
+            "4": {
+              "name": "punctuation.definition.link.carve"
+            }
+          },
+          "contentName": "constant.other.reference.link.carve",
+          "end": "(?=^[ \\t]*%%)|(?=[ \\t]%%)|(?=^[ \\t]*(?:> ?[ \\t]*)*(?:[ \\t]*$|(?:`{3,}|:{3,}|%{3,})|%%[ \\t]*#(?:region|endregion)\\b|\\*{3,}[ \\t]*$|\\|[^\\n]*\\|(?:\\{[^{}\\n]*\\})?(?:[ \\t]+%%[^\\n]*)?[ \\t]*$))|(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.link.carve"
+            }
+          },
+          "patterns": [
+            {
+              "match": "\\\\."
+            }
+          ]
         }
       ]
     },
@@ -4862,6 +4958,9 @@
     "line_bounded_openers": {
       "comment": "Openers in a one-line block whose closer is not on the line, consumed as text: a `*`, and a `{` that would open an attribute block, a `{#` or `{%` comment. A heading or caption takes no attribute block of its own; a valid one that attaches to nothing is consumed before this as one literal atom (C2-I-035). A `{` glued to an inline host is that host's attribute block, which a title takes (`# *a b*{.q}`, carve-grammars#882).",
       "patterns": [
+        {
+          "match": "!?\\[(?=[^\\n]*\\]\\[(?:(?![ \\t]%%)[^\\]\\n]|\\\\.)*$)"
+        },
         {
           "match": "(?<![\\p{L}\\p{N}*])\\*(?![\\s*}])(?!(?>\\s(?:\\{%(?:(?:[^%*\\n]|%+[^%}*\\n]|(?<=\\s)\\*|%*\\*(?=(?:\\{%(?:[^%\\n]|%(?!\\}))*+%\\})*+[\\p{L}\\p{N}])))*%+\\})+\\*|.)*?(?<=\\S)\\*(?!(?:\\{%(?:[^%\\n]|%(?!\\}))*+%\\})*+[\\p{L}\\p{N}]))"
         },
@@ -7667,7 +7766,7 @@
     },
     "quoted_prose_continuation": {
       "comment": "A quoted paragraph runs on over the lines that continue it, quoted at its depth or shallower or lazy, so the list-marker and caption lines among them are text: a list item does not interrupt a paragraph inside a quote either (carve-grammars#851). A blank line, a deeper quote or a line that opens a block ends it and is read again. A definition line, a term-shaped line and a comment-only line are lazy text of it, quoted or not (C2-B-024, C2-B-081, C2-B-137).",
-      "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)>(?= ) ((?:>(?= ) )*)[ \\t]*[^ \\t\\n>])(?!(?:\\A\\x{FEFF})?[ \\t]*>(?= ) (?:>(?= ) )*[ \\t]*(?:(?:[-*](?:[ \\t]|\\{|$)|(?:\\d+[.)]|(?:(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +)|(?:[A-Z]|[IVXLCDM]+)\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))(?:[ \\t]|\\{|$)|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?:[ \\t]|\\{|$))|(?:#{1,6}|={1,6})(?: |$)|`{3,}|:{3,}|%{3,}|(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$|\\||\\{[^{}\\n]*\\}[ \\t]*$|%%|\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:|::? |\\+[ \\t]*$|!\\[|\\$\\$`))(?:\\A\\x{FEFF})?[ \\t]*(>) ?((?:>(?= ) ?)*)",
+      "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)>(?= ) ((?:>(?= ) )*)[ \\t]*[^ \\t\\n>])(?!(?:\\A\\x{FEFF})?[ \\t]*>(?= ) (?:>(?= ) )*[ \\t]*(?:(?:[-*](?:[ \\t]|\\{|$)|(?:\\d+[.)]|(?:(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +)|(?:[A-Z]|[IVXLCDM]+)\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))(?:[ \\t]|\\{|$)|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?:[ \\t]|\\{|$))|(?:#{1,6}|={1,6})(?: |$)|`{3,}|:{3,}|%{3,}|(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$|\\||\\{[^{}\\n]*\\}[ \\t]*$|%%|\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:|::? |\\+[ \\t]*$|!\\[(?=[^\\n]*\\](?:\\(|\\[)[^\\n]*[\\)\\]][ \\t]*$)|\\$\\$`))(?:\\A\\x{FEFF})?[ \\t]*(>) ?((?:>(?= ) ?)*)",
       "beginCaptures": {
         "3": {
           "name": "punctuation.definition.quote.carve"
@@ -7712,7 +7811,7 @@
     },
     "quoted_prose_continuation_depth_3": {
       "comment": "The quoted paragraph at depth 3: its unpartnered verbatim spans end where it ends, at a deeper quote line too (carve-grammars#856).",
-      "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)>(?= ) (> > )[ \\t]*[^ \\t\\n>])(?!(?:\\A\\x{FEFF})?[ \\t]*>(?= ) (?:>(?= ) )*[ \\t]*(?:(?:[-*](?:[ \\t]|\\{|$)|(?:\\d+[.)]|(?:(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +)|(?:[A-Z]|[IVXLCDM]+)\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))(?:[ \\t]|\\{|$)|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?:[ \\t]|\\{|$))|(?:#{1,6}|={1,6})(?: |$)|`{3,}|:{3,}|%{3,}|(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$|\\||\\{[^{}\\n]*\\}[ \\t]*$|%%|\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:|::? |\\+[ \\t]*$|!\\[|\\$\\$`))(?:\\A\\x{FEFF})?[ \\t]*(>) ?((?:>(?= ) ?)*)",
+      "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)>(?= ) (> > )[ \\t]*[^ \\t\\n>])(?!(?:\\A\\x{FEFF})?[ \\t]*>(?= ) (?:>(?= ) )*[ \\t]*(?:(?:[-*](?:[ \\t]|\\{|$)|(?:\\d+[.)]|(?:(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +)|(?:[A-Z]|[IVXLCDM]+)\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))(?:[ \\t]|\\{|$)|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?:[ \\t]|\\{|$))|(?:#{1,6}|={1,6})(?: |$)|`{3,}|:{3,}|%{3,}|(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$|\\||\\{[^{}\\n]*\\}[ \\t]*$|%%|\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:|::? |\\+[ \\t]*$|!\\[(?=[^\\n]*\\](?:\\(|\\[)[^\\n]*[\\)\\]][ \\t]*$)|\\$\\$`))(?:\\A\\x{FEFF})?[ \\t]*(>) ?((?:>(?= ) ?)*)",
       "beginCaptures": {
         "3": {
           "name": "punctuation.definition.quote.carve"
@@ -7790,7 +7889,7 @@
     },
     "quoted_prose_continuation_depth_2": {
       "comment": "The quoted paragraph at depth 2: its unpartnered verbatim spans end where it ends, at a deeper quote line too (carve-grammars#856).",
-      "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)>(?= ) (> )[ \\t]*[^ \\t\\n>])(?!(?:\\A\\x{FEFF})?[ \\t]*>(?= ) (?:>(?= ) )*[ \\t]*(?:(?:[-*](?:[ \\t]|\\{|$)|(?:\\d+[.)]|(?:(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +)|(?:[A-Z]|[IVXLCDM]+)\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))(?:[ \\t]|\\{|$)|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?:[ \\t]|\\{|$))|(?:#{1,6}|={1,6})(?: |$)|`{3,}|:{3,}|%{3,}|(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$|\\||\\{[^{}\\n]*\\}[ \\t]*$|%%|\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:|::? |\\+[ \\t]*$|!\\[|\\$\\$`))(?:\\A\\x{FEFF})?[ \\t]*(>) ?((?:>(?= ) ?)*)",
+      "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)>(?= ) (> )[ \\t]*[^ \\t\\n>])(?!(?:\\A\\x{FEFF})?[ \\t]*>(?= ) (?:>(?= ) )*[ \\t]*(?:(?:[-*](?:[ \\t]|\\{|$)|(?:\\d+[.)]|(?:(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +)|(?:[A-Z]|[IVXLCDM]+)\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))(?:[ \\t]|\\{|$)|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?:[ \\t]|\\{|$))|(?:#{1,6}|={1,6})(?: |$)|`{3,}|:{3,}|%{3,}|(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$|\\||\\{[^{}\\n]*\\}[ \\t]*$|%%|\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:|::? |\\+[ \\t]*$|!\\[(?=[^\\n]*\\](?:\\(|\\[)[^\\n]*[\\)\\]][ \\t]*$)|\\$\\$`))(?:\\A\\x{FEFF})?[ \\t]*(>) ?((?:>(?= ) ?)*)",
       "beginCaptures": {
         "3": {
           "name": "punctuation.definition.quote.carve"
@@ -7868,7 +7967,7 @@
     },
     "quoted_prose_continuation_depth_1": {
       "comment": "The quoted paragraph at depth 1: its unpartnered verbatim spans end where it ends, at a deeper quote line too (carve-grammars#856).",
-      "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)>(?= ) ()[ \\t]*[^ \\t\\n>])(?!(?:\\A\\x{FEFF})?[ \\t]*>(?= ) (?:>(?= ) )*[ \\t]*(?:(?:[-*](?:[ \\t]|\\{|$)|(?:\\d+[.)]|(?:(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +)|(?:[A-Z]|[IVXLCDM]+)\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))(?:[ \\t]|\\{|$)|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?:[ \\t]|\\{|$))|(?:#{1,6}|={1,6})(?: |$)|`{3,}|:{3,}|%{3,}|(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$|\\||\\{[^{}\\n]*\\}[ \\t]*$|%%|\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:|::? |\\+[ \\t]*$|!\\[|\\$\\$`))(?:\\A\\x{FEFF})?[ \\t]*(>) ?((?:>(?= ) ?)*)",
+      "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)>(?= ) ()[ \\t]*[^ \\t\\n>])(?!(?:\\A\\x{FEFF})?[ \\t]*>(?= ) (?:>(?= ) )*[ \\t]*(?:(?:[-*](?:[ \\t]|\\{|$)|(?:\\d+[.)]|(?:(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +)|(?:[A-Z]|[IVXLCDM]+)\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))(?:[ \\t]|\\{|$)|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?:[ \\t]|\\{|$))|(?:#{1,6}|={1,6})(?: |$)|`{3,}|:{3,}|%{3,}|(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$|\\||\\{[^{}\\n]*\\}[ \\t]*$|%%|\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:|::? |\\+[ \\t]*$|!\\[(?=[^\\n]*\\](?:\\(|\\[)[^\\n]*[\\)\\]][ \\t]*$)|\\$\\$`))(?:\\A\\x{FEFF})?[ \\t]*(>) ?((?:>(?= ) ?)*)",
       "beginCaptures": {
         "3": {
           "name": "punctuation.definition.quote.carve"
@@ -12731,7 +12830,7 @@
     },
     "quoted_item_lazy_lines": {
       "comment": "A quoted list item whose open block is paragraph text takes a lazy definition line or comment-only line below it as text of that paragraph (C2-B-024, C2-B-081, C2-B-137); a single-line quoted rule keeps no state for that line, so this zero-width rule holds it.",
-      "begin": "^(?:\\A\\x{FEFF})?(?=[ \\t]*>(?= ) ?(?:>(?= ) ?)*[ \\t]*(?>(?:(?:[-*]|\\d{1,9}[.)]|(?:[a-zA-Z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.|(?:[A-Z]|[IVXLCDM]+)\\.(?= ))(?:[ \\t]+\\[[ xX\\-_>/!?]\\])?[ \\t]+)+)(?!(?:#{1,6}|={1,6})(?: |$)|::? |%%|\\{[^{}\\n]*\\}[ \\t]*$|`{3,}|:{3,}|%{3,}|(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$|\\||\\+[ \\t]*$|!\\[|\\$\\$`|>)[^ \\t\\n]|[ \\t]*>(?= ) ?(?:>(?= ) ?)*[ \\t]*(?:(?:[-*]|\\d{1,9}[.)]|(?:[a-zA-Z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.|(?:[A-Z]|[IVXLCDM]+)\\.(?= ))(?:[ \\t]+\\[[ xX\\-_>/!?]\\])?[ \\t]+)*(?:\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:))",
+      "begin": "^(?:\\A\\x{FEFF})?(?=[ \\t]*>(?= ) ?(?:>(?= ) ?)*[ \\t]*(?>(?:(?:[-*]|\\d{1,9}[.)]|(?:[a-zA-Z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.|(?:[A-Z]|[IVXLCDM]+)\\.(?= ))(?:[ \\t]+\\[[ xX\\-_>/!?]\\])?[ \\t]+)+)(?!(?:#{1,6}|={1,6})(?: |$)|::? |%%|\\{[^{}\\n]*\\}[ \\t]*$|`{3,}|:{3,}|%{3,}|(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$|\\||\\+[ \\t]*$|!\\[(?=[^\\n]*\\](?:\\(|\\[)[^\\n]*[\\)\\]][ \\t]*$)|\\$\\$`|>)[^ \\t\\n]|[ \\t]*>(?= ) ?(?:>(?= ) ?)*[ \\t]*(?:(?:[-*]|\\d{1,9}[.)]|(?:[a-zA-Z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[a-z]|[ivxlcdm]+)\\.|(?:[A-Z]|[IVXLCDM]+)\\.(?= ))(?:[ \\t]+\\[[ xX\\-_>/!?]\\])?[ \\t]+)*(?:\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:))",
       "end": "^(?!\\G)(?![ \\t]*(?:(?:\\[\\^?[^\\]\\n]+\\]:(?: |$)|\\*\\[[A-Za-z0-9]+\\]:)|%%(?!%)(?![ \\t]*#(?:region|endregion)\\b)|::? )|[ \\t]*>(?= ) ?(?:>(?= ) ?)*[ \\t]*(?:%%(?!%)(?![ \\t]*#(?:region|endregion)\\b)|::? ))",
       "patterns": [
         {
