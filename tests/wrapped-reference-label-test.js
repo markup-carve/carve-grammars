@@ -115,6 +115,13 @@ const image = '![alt][a long\nlabel]';
 assert.equal(prismCovered(image, 'reference-image'), image);
 assert.equal(prismCovered(image, 'constant'), 'a long\nlabel');
 assert.match(hljs.highlight(image, { language: 'carve' }).value, /<span class="hljs-link">!\[alt\]\[a long\nlabel\]<\/span>/);
+for (const newline of ['\n', '\r', '\r\n']) {
+    for (const prefix of ['[text]', '![alt]']) {
+        const source = `${prefix}[ref${newline}name]`;
+        assert.equal(hljs.highlight(source, { language: 'carve' }).value,
+            `<span class="hljs-link">${source}</span>`, JSON.stringify(source));
+    }
+}
 for (const source of ['![alt][foo %% note\nbar]', '[a][foo %% note\nbar]']) {
     assert.equal(prismCovered(source, 'reference-image'), '', source);
     assert.equal(prismCovered(source, 'url'), '', source);
