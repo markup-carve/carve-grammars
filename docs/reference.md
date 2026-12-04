@@ -9,6 +9,10 @@
 
 The package root exports the Shiki setup. `themes/carve-code.css` styles Prism and highlight.js output for both `carve` and `crv`.
 
+For highlight.js, import `@markup-carve/carve-grammars/highlightjs/carve.js` and register it as `carve`. For TextMate, load `textmate/carve.tmLanguage.json`. For Shiki, import `carveMarkdown` or `carveGrammar` from the package root or `@markup-carve/carve-grammars/shiki`.
+
+Hosts with a 1 MiB grammar limit can load `textmate/carve.compact.tmLanguage.json`. It keeps the full grammar's scope names but highlights quoted list items and diff fences less precisely: their specialized contexts fall back to ordinary quote and fence rules. Generate it from the full grammar with `node scripts/build-compact-textmate.mjs`.
+
 ## Diff presentation with an underlying language
 
 Carve keeps a code block's presentation hooks separate from its language. The
