@@ -754,14 +754,40 @@ function spaced(children, ctx) {
     });
 }
 
-/** A line split at each soft break read from a line feed, as the importer splits it; one inside a span reads as a space. */
+/** Split a line at imported soft breaks, copying marks that cross each break. */
 function splitLine(line, ctx) {
     if (line?.type !== 'line') return [line];
     const lines = [{ ...line, children: [] }];
-    for (const node of line.children) {
-        if (ctx.lineFeeds.has(node)) lines.push({ type: 'line', children: [] });
-        else lines[lines.length - 1].children.push(...spaced([node], ctx));
-    }
+    const visit = (nodes, ancestors = []) => {
+        for (const node of nodes) {
+            if (ctx.lineFeeds.has(node)) {
+                lines.push({ type: 'line', children: [] });
+                for (const ancestor of ancestors) ancestor.copy = null;
+                continue;
+            }
+            // Inline footnote content renders in the endnote section, outside the line block.
+            if (node.type !== 'inline_footnote' && Array.isArray(node.children) && node.children.length > 0) {
+                visit(node.children, [...ancestors, { node, copy: null, written: false }]);
+                continue;
+            }
+            let parent = lines[lines.length - 1];
+            for (const ancestor of ancestors) {
+                if (ancestor.copy === null) {
+                    ancestor.copy = { ...ancestor.node, children: [] };
+                    if (ancestor.written && ancestor.copy.attrs?.id !== undefined) {
+                        const { id: _id, ...attrs } = ancestor.copy.attrs;
+                        if (Object.keys(attrs).length > 0) ancestor.copy.attrs = attrs;
+                        else delete ancestor.copy.attrs;
+                    }
+                    parent.children.push(ancestor.copy);
+                    ancestor.written = true;
+                }
+                parent = ancestor.copy;
+            }
+            parent.children.push(node);
+        }
+    };
+    visit(line.children);
     return lines;
 }
 

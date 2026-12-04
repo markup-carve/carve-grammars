@@ -16,6 +16,8 @@ const { CarveKit, carveToProseMirror, proseMirrorToTree, proseMirrorToTreeWithOr
 const engine = carve
 const schema = getSchema([CarveKit])
 const editor = new Editor({ extensions: [CarveKit] })
+// These depth-cap cases need parser positions and authored layout to spell collapsed reference keys.
+const layoutCases = new Set(['CC-2323', 'CC-2324', 'CC-2426', 'CC-2427', 'CC-2428', 'CC-2429', 'CC-2430', 'CC-2431', 'CC-2432'])
 
 /** The tree of `source` after parse -> ProseMirror -> schema check -> editor -> tree. */
 function throughEditor(source) {
@@ -30,7 +32,16 @@ function assertRoundTrip(source, label = JSON.stringify(source)) {
     const { tree, json } = throughEditor(source)
     const back = proseMirrorToTree(json)
     assert.ok(carve.treesEqual(back, tree), `${label}: tree after the editor\n${JSON.stringify(carve.diffTree(tree, back)).slice(0, 600)}`)
-    const written = carve.write(back)
+    let written
+    try {
+        written = carve.write(back)
+    } catch (error) {
+        if (!layoutCases.has(label)) throw error
+        assert.ok(error instanceof carve.CarveWriteError)
+        assert.ok(error.diagnostics.length > 0 && error.diagnostics.every((entry) => entry.code === 'field-unspellable' && entry.path.endsWith('/key')))
+        const { document, layout } = carve.parseWithLayout(source)
+        written = carve.write(document, { layout })
+    }
     assert.ok(carve.treesEqual(carve.parse(written), tree), `${label}: written source reads back`)
     assert.strictEqual(serializeToCarve(json, { engine, source }), source, `${label}: unedited source is kept byte for byte`)
     return json
@@ -86,6 +97,29 @@ const corpus = [
 ]
 for (const [id, source] of corpus) assertRoundTrip(source, id)
 console.log(`tiptap kit: ${corpus.length} corpus inputs round-trip through the editor`)
+
+// Unchanged depth-cap paragraphs survive an edit elsewhere in the document.
+for (const id of layoutCases) {
+    const source = clauseCases.find((entry) => entry.id === id).input
+    const json = carveToProseMirror(source, { engine })
+    json.content.push({ type: 'paragraph', content: [{ type: 'text', text: 'Added.' }] })
+    const out = serializeToCarve(json, { engine, source })
+    assert.ok(carve.treesEqual(carve.parse(out), proseMirrorToTree(json)), id)
+    assert.ok(out.startsWith(source.replace(/\r?\n$/, '')), id)
+}
+
+{
+    const source = 'First.\n\nSecond.\n\nThird.\n'
+    const json = carveToProseMirror(source, { engine })
+    json.content[2].content[0].text = 'a\u0000b'
+    let directError
+    try { carve.write(proseMirrorToTree(json)) } catch (error) { directError = error }
+    assert.ok(directError instanceof carve.CarveWriteError)
+    assert.throws(() => serializeToCarve(json, { engine, source }), (error) => {
+        assert.deepStrictEqual(error.diagnostics, directError.diagnostics)
+        return true
+    })
+}
 
 // Clause cases that hand a tree instead of source: every tree the engine accepts round-trips too.
 let treeCases = 0

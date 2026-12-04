@@ -183,7 +183,19 @@ export function serializeToCarve(doc, options = {}) {
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
     const original = withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
-    const full = writeSpellable(engine, tree, options.write);
+    let full;
+    try {
+        full = writeSpellable(engine, tree, options.write);
+    } catch (error) {
+        if (!Array.isArray(error?.diagnostics)) throw error;
+        try {
+            const kept = splice(tree, origins, original, withLayout?.layout ?? null, options.source, host, options.write);
+            if (kept !== null && equal(engine.parse(kept, options.parse), tree)) return kept;
+        } catch {
+            throw error;
+        }
+        throw error;
+    }
     const spliced = splice(tree, origins, original, withLayout?.layout ?? null, options.source, host, options.write);
     if (spliced === null || spliced === full) return full;
     return equal(engine.parse(spliced, options.parse), engine.parse(full, options.parse)) ? spliced : full;
