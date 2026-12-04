@@ -16,7 +16,7 @@ The grammars and the Tiptap kit read Carve 0.2. Prism, highlight.js, TextMate an
 
 ### Fixes
 
-- TextMate and Shiki scope reference link and image labels that wrap across lines. Prism and highlight.js also recognize wrapped image labels.
+- TextMate and Shiki scope reference link and image labels that wrap across lines. Prism and highlight.js also recognize wrapped image labels (#1052).
 - The TextMate grammar compiles under Oniguruma 6.9.9 (PHP mbstring, as Phiki and Torchlight use it) again, so `*bold*` keeps its scope there (#980).
 - Long lines tokenize in linear time: a long attribute block in Prism (#952, #953), closed inline runs (#915), unclosed openers and comment-ended table rows (#912), long lines in Prism and highlight.js (#971), and links, spans and bracket runs with markup in TextMate (#968, #969).
 - Shiki keeps the blank lines between Carve blocks (#897).
