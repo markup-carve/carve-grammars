@@ -57,5 +57,23 @@ assert.equal(first[0].data['carve.identity'].id, 't-1', 'the first text fragment
 assert.equal(first[1].children[0].data, undefined, 'another fragment does not duplicate that id')
 assert.equal(split.children[1].children[0].children[0].data['carve.identity'].id, 't-2')
 
+const clearTree = {
+    ...tree,
+    children: [{ type: 'paragraph', children: [{ type: 'strong', children: [{ type: 'text', value: 'First.', data: identity('clear-1') }] }] }],
+}
+editor.commands.setCarveContent(treeToProseMirror(clearTree), { emitUpdate: false })
+editor.commands.setTextSelection({ from: 1, to: 7 })
+editor.commands.unsetAllMarks()
+assert.deepEqual(proseMirrorToTree(editor.getJSON()).children[0].children,
+    [{ type: 'text', data: identity('clear-1'), value: 'First.' }],
+    'clearing formatting keeps the text identity')
+
+const codeTree = { ...tree, children: [{ type: 'paragraph', children: [{ type: 'text', value: 'First.', data: identity('text-before-code') }] }] }
+editor.commands.setCarveContent(treeToProseMirror(codeTree), { emitUpdate: false })
+editor.commands.setTextSelection({ from: 1, to: 7 })
+editor.commands.toggleCode()
+assert.deepEqual(proseMirrorToTree(editor.getJSON()).children[0].children,
+    [{ type: 'code', value: 'First.' }], 'a code node replaces the text node and gets no old id')
+
 editor.destroy()
 console.log('tiptap identity: host ids survive projection, editor edits and HTML; split text keeps one id')
