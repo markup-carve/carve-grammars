@@ -65,6 +65,17 @@ export const CarveAttributes = Extension.create({
     },
     addCommands() {
         return {
+            // Tiptap 2 clears every mark; Tiptap 3 honors clearable: false. Keep tree metadata in both.
+            unsetAllMarks: (options = {}) => ({ tr, dispatch, editor }) => {
+                if (tr.selection.empty || !dispatch) return true;
+                const keep = new Set(options.ignoreClearable === true ? [] : [...(editor.extensionManager.nonClearableMarks ?? []), 'carveTextData']);
+                for (const range of tr.selection.ranges) {
+                    for (const mark of Object.values(editor.schema.marks)) {
+                        if (!keep.has(mark.name)) tr.removeMark(range.$from.pos, range.$to.pos, mark);
+                    }
+                }
+                return true;
+            },
             // `setContent` keeps the attributes of the current doc node, which hold the document's own fields.
             // Built on the transaction, since Tiptap 2 and 3 disagree on `setContent`'s second argument.
             setCarveContent: (content, options = {}) => ({ tr, dispatch, editor }) => {
@@ -322,13 +333,23 @@ export const CarveSpan = inlineMark('carveSpan', 'span');
 export const CarveInlineFootnote = inlineMark('carveInlineFootnote', 'inline_footnote');
 export const CarveInlineExtension = inlineMark('carveInlineExtension', 'inline_extension');
 
+/** Opaque fields of a text node, which ProseMirror text nodes cannot hold as attributes. */
+export const CarveTextData = Mark.create({
+    name: 'carveTextData',
+    inclusive: false,
+    clearable: false,
+    addAttributes: () => ({ carve: carveAttribute }),
+    parseHTML: () => [{ tag: 'span[data-carve-type="text-data"]', priority: OWN }],
+    renderHTML: ({ HTMLAttributes }) => ['span', { ...HTMLAttributes, 'data-carve-type': 'text-data' }, 0],
+});
+
 export const CARVE_NODES = [
     CarveDiv, CarveAdmonition, CarveDirective, CarveSection, CarveFigureGroup, CarveBlockExtension, CarveFootnote,
     CarveCaption, CarveCaptioned, CarveDefinitionList, CarveDefinitionTerm, CarveDefinitionDescription, CarveLineBlock,
     CarveLine, CarveTitle, CarveCitationDefinition, CarveComment, CarveRawBlock, CarveFrontmatter, CarveBlock,
     CarveInline, CarveSoftBreak, CarveMath, CarveFootnoteRef,
 ];
-export const CARVE_MARKS = [CarveInsert, CarveDelete, CarveSmallCaps, CarveSpan, CarveInlineFootnote, CarveInlineExtension];
+export const CARVE_MARKS = [CarveInsert, CarveDelete, CarveSmallCaps, CarveSpan, CarveInlineFootnote, CarveInlineExtension, CarveTextData];
 
 /**
  * A link or image with no destination (an unresolved reference, a denied URL) renders no href or src,

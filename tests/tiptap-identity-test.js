@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict'
+import { Window } from 'happy-dom'
+import { Node as PMNode } from '@tiptap/pm/model'
+
+const window = new Window()
+for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'ClipboardEvent']) {
+    if (globalThis[name] === undefined) {
+        Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name], configurable: true, writable: true })
+    }
+}
+const { Editor, getSchema } = await import('@tiptap/core')
+const { CarveKit, proseMirrorToTree, treeToProseMirror } = await import('@markup-carve/carve-grammars/tiptap')
+
+const identity = (id) => ({ 'carve.identity': { id } })
+const tree = {
+    type: 'document',
+    astVersion: '2.0',
+    extensions: [{ name: 'carve.identity', version: '1', required: false, slots: [] }],
+    children: [
+        { type: 'paragraph', data: identity('p-1'), children: [{ type: 'text', value: 'First.', data: identity('t-1') }] },
+        { type: 'paragraph', data: identity('p-2'), children: [{ type: 'strong', data: identity('strong-2'), children: [{ type: 'text', value: 'Second.', data: identity('t-2') }] }] },
+    ],
+}
+
+const json = treeToProseMirror(tree)
+const schema = getSchema([CarveKit])
+PMNode.fromJSON(schema, json).check()
+assert.deepEqual(proseMirrorToTree(json), tree, 'a declared identity on blocks, marks and text survives the projection')
+
+const future = structuredClone(tree)
+future.extensions[0].version = '2'
+future.children[0].children[0].data = { 'carve.identity': { opaque: 12 } }
+assert.deepEqual(proseMirrorToTree(treeToProseMirror(future)), future, 'an optional future version remains opaque')
+
+const editor = new Editor({ extensions: [CarveKit] })
+editor.commands.setCarveContent(json, { emitUpdate: false })
+assert.deepEqual(proseMirrorToTree(editor.getJSON()), tree, 'the Tiptap schema keeps the identities')
+
+const html = editor.getHTML()
+assert.match(html, /data-carve-type="text-data"/, 'the internal text metadata mark survives the HTML cycle')
+editor.commands.setContent(html, { emitUpdate: false })
+assert.equal(proseMirrorToTree(editor.getJSON()).children[0].children[0].data['carve.identity'].id, 't-1')
+
+editor.commands.setCarveContent(json, { emitUpdate: false })
+editor.commands.insertContentAt(editor.state.doc.content.size, { type: 'paragraph', content: [{ type: 'text', text: 'New.' }] })
+const inserted = proseMirrorToTree(editor.getJSON())
+assert.equal(inserted.children[0].data['carve.identity'].id, 'p-1')
+assert.equal(inserted.children[1].data['carve.identity'].id, 'p-2')
+assert.equal(inserted.children[2].data, undefined, 'a new node gets no borrowed id')
+
+editor.commands.setCarveContent(json, { emitUpdate: false })
+editor.commands.setTextSelection({ from: 4, to: 7 })
+editor.commands.toggleBold()
+const split = proseMirrorToTree(editor.getJSON())
+const first = split.children[0].children
+assert.equal(first[0].data['carve.identity'].id, 't-1', 'the first text fragment keeps its id')
+assert.equal(first[1].children[0].data, undefined, 'another fragment does not duplicate that id')
+assert.equal(split.children[1].children[0].children[0].data['carve.identity'].id, 't-2')
+
+const clearTree = {
+    ...tree,
+    children: [{ type: 'paragraph', children: [{ type: 'strong', children: [{ type: 'text', value: 'First.', data: identity('clear-1') }] }] }],
+}
+editor.commands.setCarveContent(treeToProseMirror(clearTree), { emitUpdate: false })
+editor.commands.setTextSelection({ from: 1, to: 7 })
+editor.commands.unsetAllMarks()
+assert.deepEqual(proseMirrorToTree(editor.getJSON()).children[0].children,
+    [{ type: 'text', data: identity('clear-1'), value: 'First.' }],
+    'clearing formatting keeps the text identity')
+
+const codeTree = { ...tree, children: [{ type: 'paragraph', children: [{ type: 'text', value: 'First.', data: identity('text-before-code') }] }] }
+editor.commands.setCarveContent(treeToProseMirror(codeTree), { emitUpdate: false })
+editor.commands.setTextSelection({ from: 1, to: 7 })
+editor.commands.toggleCode()
+assert.deepEqual(proseMirrorToTree(editor.getJSON()).children[0].children,
+    [{ type: 'code', value: 'First.' }], 'a code node replaces the text node and gets no old id')
+
+editor.destroy()
+console.log('tiptap identity: host ids survive projection, editor edits and HTML; split text keeps one id')
