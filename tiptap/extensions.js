@@ -322,13 +322,22 @@ export const CarveSpan = inlineMark('carveSpan', 'span');
 export const CarveInlineFootnote = inlineMark('carveInlineFootnote', 'inline_footnote');
 export const CarveInlineExtension = inlineMark('carveInlineExtension', 'inline_extension');
 
+/** Opaque fields of a text node, which ProseMirror text nodes cannot hold as attributes. */
+export const CarveTextData = Mark.create({
+    name: 'carveTextData',
+    inclusive: false,
+    addAttributes: () => ({ carve: carveAttribute }),
+    parseHTML: () => [{ tag: 'span[data-carve-type="text-data"]', priority: OWN }],
+    renderHTML: ({ HTMLAttributes }) => ['span', { ...HTMLAttributes, 'data-carve-type': 'text-data' }, 0],
+});
+
 export const CARVE_NODES = [
     CarveDiv, CarveAdmonition, CarveDirective, CarveSection, CarveFigureGroup, CarveBlockExtension, CarveFootnote,
     CarveCaption, CarveCaptioned, CarveDefinitionList, CarveDefinitionTerm, CarveDefinitionDescription, CarveLineBlock,
     CarveLine, CarveTitle, CarveCitationDefinition, CarveComment, CarveRawBlock, CarveFrontmatter, CarveBlock,
     CarveInline, CarveSoftBreak, CarveMath, CarveFootnoteRef,
 ];
-export const CARVE_MARKS = [CarveInsert, CarveDelete, CarveSmallCaps, CarveSpan, CarveInlineFootnote, CarveInlineExtension];
+export const CARVE_MARKS = [CarveInsert, CarveDelete, CarveSmallCaps, CarveSpan, CarveInlineFootnote, CarveInlineExtension, CarveTextData];
 
 /**
  * A link or image with no destination (an unresolved reference, a denied URL) renders no href or src,

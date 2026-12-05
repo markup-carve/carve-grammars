@@ -526,7 +526,14 @@ function denied(url, state) {
 function loadLeaf(node, marks, open, state) {
     switch (node.type) {
         case 'text':
-            return node.value === '' ? inlineAtom(node, marks) : withMarks({ type: 'text', text: node.value }, marks);
+            if (node.value === '') return inlineAtom(node, marks);
+            if (node.attrs === undefined && node.data === undefined && node.metadata === undefined &&
+                node.dir === undefined && node.lang === undefined) return withMarks({ type: 'text', text: node.value }, marks);
+            {
+                const metadata = fields(node, ['value']);
+                const carried = Object.keys(metadata).length > 0 ? [...marks, { type: 'carveTextData', attrs: { carve: metadata } }] : marks;
+                return withMarks({ type: 'text', text: node.value }, carried);
+            }
         case 'code':
             if (node.value === '' || open.has('code')) return inlineAtom(node, marks);
             return {
@@ -588,7 +595,8 @@ export function proseMirrorToTree(doc, options = {}) {
  */
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
-    const ctx = { mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false };
+    const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
+    const ctx = { mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, textIds: new Set(), identityV1 };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -1047,7 +1055,7 @@ function saveInlines(content, ctx, base) {
     const leaves = (fed ?? content).map((entry, index) => {
         const { pm, at } = fed === null ? { pm: entry, at: index } : entry;
         const ptr = `${base}/content/${at}`;
-        const kept = [...(pm.marks ?? []).entries()].filter(([, mark]) => mark.type !== 'code');
+        const kept = [...(pm.marks ?? []).entries()].filter(([, mark]) => mark.type !== 'code' && mark.type !== 'carveTextData');
         const marks = kept.map(([, mark]) => mark);
         return { pm, ptr, marks, markPtrs: kept.map(([index]) => `${ptr}/marks/${index}`), keys: marks.map(markKey) };
     });
@@ -1096,6 +1104,22 @@ function saveLeaf(pm, ctx, ptr) {
     return tag(saveLeafOf(pm, ctx, ptr), ctx, ptr);
 }
 
+/** A split text node may leave its metadata mark on several fragments; only one keeps its host id. */
+function textMetadata(mark, ctx) {
+    const metadata = treeFields(mark?.attrs?.carve);
+    const id = ctx.identityV1 ? metadata.data?.['carve.identity']?.id : undefined;
+    if (typeof id !== 'string') return metadata;
+    if (!ctx.textIds.has(id)) {
+        ctx.textIds.add(id);
+        return metadata;
+    }
+    const data = { ...metadata.data };
+    delete data['carve.identity'];
+    if (Object.keys(data).length > 0) metadata.data = data;
+    else delete metadata.data;
+    return metadata;
+}
+
 function saveLeafOf(pm, ctx, ptr) {
     const host = ctx.mapping.nodes.get(pm.type);
     if (host !== undefined) return saveMapped(pm, host, 'inline', ctx, ptr);
@@ -1104,7 +1128,8 @@ function saveLeafOf(pm, ctx, ptr) {
         case 'text': {
             const code = (pm.marks ?? []).find((mark) => mark.type === 'code');
             if (code !== undefined) return { type: 'code', ...treeFields(code.attrs?.carve), value: pm.text };
-            return { type: 'text', value: pm.text };
+            const carrier = (pm.marks ?? []).find((mark) => mark.type === 'carveTextData');
+            return carrier === undefined ? { type: 'text', value: pm.text } : { type: 'text', ...textMetadata(carrier, ctx), value: pm.text };
         }
         case 'hardBreak': return { type: 'hard_break', ...treeFields(carve) };
         case 'carveSoftBreak': return { type: 'soft_break', ...treeFields(carve) };

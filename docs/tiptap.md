@@ -30,6 +30,34 @@ With `source`:
 
 Without `source`, `serializeToCarve` returns the writer's output. When the writer cannot spell an edited tree, the engine's `CarveWriteError` is thrown, for example for text typed directly against a symbol.
 
+## Host supplied node identities
+
+The optional `carve.identity` version 1 namespace gives a host a stable id for a node (C2-A-224 through C2-A-228). Declare it on the document and put `{ id: '...' }` under a node's `data['carve.identity']`. The id is separate from an authored `attrs.id` or a heading's `generatedId`; each id must be nonempty and unique in the tree. The [value schema](https://github.com/markup-carve/carve/blob/main/spec/0.2/data/schemas/carve-identity.schema.json) and the engine's `validateTree` check supplied trees.
+
+```js
+import { treeToProseMirror, proseMirrorToTree } from '@markup-carve/carve-grammars/tiptap'
+
+const parsed = carve.parse('First.\n\nSecond.\n')
+const tree = {
+  ...parsed,
+  extensions: [{ name: 'carve.identity', version: '1', required: false, slots: [] }],
+  children: parsed.children.map((node, index) => ({
+    ...node,
+    data: { ...node.data, 'carve.identity': { id: `paragraph-${index + 1}` } },
+  })),
+}
+carve.validateTree(tree)
+editor.commands.setCarveContent(treeToProseMirror(tree))
+
+// After an edit, read the current tree rather than keeping an old JSON path.
+const current = proseMirrorToTree(editor.getJSON())
+const second = current.children.find((node) => node.data?.['carve.identity']?.id === 'paragraph-2')
+```
+
+The kit keeps opaque `data` in its `carve` attribute on nodes and marks. ProseMirror text nodes have no attributes, so the kit uses an internal `carveTextData` mark to keep their metadata through an editor round trip. If formatting or editing splits one text node into several, its id stays on the first fragment; the host supplies fresh ids for the others. A newly inserted node has no id until the host supplies one. A custom `mapping` callback handles its own nodes and must copy their `data` if it wants to keep those ids.
+
+Carve source has no identity spelling. With an engine that implements C2-A-228, `serializeToCarve` writes the source without ids, and a plain parse of that source has none. The carve-js 0.2.0 writer predates that clause and refuses an identity-bearing tree. Keep the editor tree as the identity-bearing state, or pass its prior tree to a supported engine editing session when reparsing source. `carveToProseMirror(source, { engine })` starts from a plain parse and therefore does not mint ids.
+
 ## Denied destinations
 
 A link `href` or image `src` that the HTML renderer's URL policy denies (`javascript:`, `data:` and the rest of the engine's `DEFAULT_DENIED_SCHEMES`) is `null` in the editor attribute, so the editor never renders it. The value stays in the node's `carve` attribute, and the way back restores it, so the tree and the source are unchanged. Pass `urlPolicy` (`{ deny }` or `{ allow }`, as for carve-js `render`) to `treeToProseMirror(tree, { urlPolicy })` or `carveToProseMirror(source, { engine, urlPolicy })` to change the policy.

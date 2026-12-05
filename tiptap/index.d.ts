@@ -18,6 +18,17 @@ export type {} from '@tiptap/extension-ordered-list';
 /** A node of the Carve 0.2 tree, as carve-js `parse` returns it. */
 export interface CarveTreeNode {
   type: string;
+  data?: Record<string, unknown>;
+}
+
+/** Host supplied node id under the declared `carve.identity` version 1 namespace (C2-A-224). */
+export interface CarveIdentityData {
+  id: string;
+}
+
+/** A node with a version 1 host identity; other optional versions keep opaque data. */
+export interface CarveIdentityNode extends CarveTreeNode {
+  data: Record<string, unknown> & { 'carve.identity': CarveIdentityData };
 }
 
 /** The engine's `parse`. Pass the engine module: `import * as carve from '@markup-carve/carve'`. */
@@ -195,6 +206,7 @@ export const CarveInlineFootnote: Mark;
 export const CarveInsert: Mark;
 export const CarveSmallCaps: Mark;
 export const CarveSpan: Mark;
+export const CarveTextData: Mark;
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
