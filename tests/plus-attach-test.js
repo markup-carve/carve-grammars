@@ -67,11 +67,14 @@ check('- - a\n+\nb\n', 1, 'nested item');
 check('> a\n+\nb\n', 1, 'quote');
 check('> a\nlazy\n+\nb\n', 1, 'quote with a lazy line');
 check('- first\n+\n> second\n', 1, 'quote under an item');
+check(`- a\n${'  b\n'.repeat(65)}+\nc\n`, 1, 'item continued on 65 lines');
 
 // Marker-line plus (P2).
 check('- +\ntext\n', 1, 'bullet marker line');
 check('1. +\nx\n', 1, 'ordered marker line');
 check('- [ ] +\n```\nx\n```\n', 1, 'task marker line');
+check('-{.x} +\ntext\n', 1, 'marker line with a glued attribute block');
+check('> - +\n> text\n', 1, 'quoted marker line');
 
 // Refused: these read as text (P3, P6).
 check('- a\n\n+\ntext\n', 0, 'blank line above');
@@ -85,6 +88,8 @@ check('- a\n  ```\n  +\n  ```\n', 0, 'plus inside a fence in an item');
 check('- a\n+\ntext\n+\nmore\n', 1, 'a second plus inside the region');
 check('- a +\n', 0, 'plus after item text');
 check('- +a\n', 0, 'plus glued to text');
+check('- a\n```\nx\n```\n+\ny\n', 0, 'a column-0 fence ended the item');
+check('Some\n- +\nnext\n', 0, 'marker line under a paragraph is text');
 
 // The attached block keeps its own scopes.
 const fence = tokenizeTextMate('- a\n+\n```\nx\n```\n').find(({ text }) => text === 'x');
