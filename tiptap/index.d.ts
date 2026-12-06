@@ -41,7 +41,7 @@ export interface CarveWriter {
   write(tree: never, options?: object): string;
   parse?(source: string, options?: object): CarveTreeNode;
   treesEqual?(a: never, b: never): boolean;
-  parseWithLayout?(source: string, options?: object): { document: CarveTreeNode; layout: object };
+  parseWithLayout?(source: string, options?: object): { tree: CarveTreeNode; layout: object };
 }
 
 export interface CarveLoadOptions {
