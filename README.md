@@ -27,7 +27,3 @@ const html = Prism.highlight(source, Prism.languages.carve, 'carve')
 - [Tiptap kit](docs/tiptap.md)
 - [0.2 migration guide](docs/migration-0.2.md)
 - [Development](docs/development.md)
-
-## License
-
-[MIT](LICENSE)
