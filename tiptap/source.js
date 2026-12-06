@@ -181,7 +181,7 @@ export function serializeToCarve(doc, options = {}) {
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
     const host = { ...engine, treesEqual: equal };
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
-    const original = withLayout?.tree ?? engine.parse(options.source, options.parse);
+    const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
     let full;
     try {
