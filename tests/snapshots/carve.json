@@ -38,7 +38,15 @@
       ],
       [
         "text",
-        "step one\n+\n"
+        "step one\n"
+      ],
+      [
+        "plus-attach",
+        "+"
+      ],
+      [
+        "text",
+        "\n"
       ],
       [
         "blockquote>punctuation",
@@ -61,7 +69,7 @@
         "step two\n"
       ]
     ],
-    "highlightjs": "<span class=\"hljs-bullet\">-</span> step one\n+\n<span class=\"hljs-quote\">&gt; a note</span>\n<span class=\"hljs-bullet\">-</span> step two\n",
+    "highlightjs": "<span class=\"hljs-bullet\">-</span> step one\n<span class=\"hljs-punctuation\">+</span>\n<span class=\"hljs-quote\">&gt; a note</span>\n<span class=\"hljs-bullet\">-</span> step two\n",
     "textmate": [
       [
         "source.carve punctuation.definition.list.unnumbered.carve",
@@ -80,7 +88,7 @@
         "\n"
       ],
       [
-        "source.carve",
+        "source.carve punctuation.definition.list.continuation.carve",
         "+"
       ],
       [
@@ -88,15 +96,23 @@
         "\n"
       ],
       [
-        "source.carve",
-        "> a note"
+        "source.carve markup.quote.carve punctuation.definition.quote.carve",
+        ">"
+      ],
+      [
+        "source.carve markup.quote.carve",
+        " "
+      ],
+      [
+        "source.carve markup.quote.carve",
+        "a note"
       ],
       [
         "",
         "\n"
       ],
       [
-        "source.carve",
+        "source.carve markup.quote.carve",
         "- step two"
       ],
       [

@@ -37,6 +37,7 @@ for (const file of [
     'tests/div-names-and-quoted-fences-test.js',
     'tests/leaf-extension-syntax-test.js',
     'tests/continuation-labels-test.js',
+    'tests/plus-attach-test.js',
     'tests/label-column-continuation-test.js',
     'tests/metadata-and-tag-names-test.js',
     'tests/attribute-value-class-test.js',

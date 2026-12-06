@@ -4663,8 +4663,24 @@ function isolateResumeMatchers(mode) {
         relevance: 0,
     };
 
+    // Keep these sources identical in prism/carve.js and highlightjs/carve.js.
+    const PLUS_ITEM_MARKER = '(?:[-*]|[0-9]{1,9}[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)[.)]|\\.)';
+    const PLUS_HOST_LINE = '(?:\\uFEFF)?(?:[ \\t]*>[^\\n]*[^ \\t\\r\\n>][^\\n]*|[ \\t]*' + PLUS_ITEM_MARKER + '[ \\t]+[^ \\t\\r\\n][^\\n]*)';
+    // A line that keeps the host open: not blank, not quote marks only, not a lone `+`.
+    const PLUS_HOST_KEEP = '(?![ \\t]*(?:>[ \\t]*)*\\r?$)(?!\\+[ \\t]*\\r?$)[^\\n]*';
+    const PLUS_ATTACH_LINE_SOURCE = '(?=\\+[ \\t]*\\r?$)(?<=(?<![^\\n])' + PLUS_HOST_LINE + '\\n(?:' + PLUS_HOST_KEEP + '\\n){0,64})(?<![^\\n])\\+';
+    const PLUS_MARKER_LINE_SOURCE = '(?=\\+[ \\t]*\\r?$)(?<=(?<![^\\n])(?:\\uFEFF)?[ \\t]*(?:> ?)*(?:' + PLUS_ITEM_MARKER + ' +)+(?:\\[[ xX\\-_>/!?]\\] +)?)\\+';
+    // A `+` that attaches the next block to a list item or quote (C2-B-059,
+    // markup-carve/carve#7679): alone at column 0 directly under the host's
+    // lines, or as the whole content of an item's marker line. Whether it takes
+    // effect also turns on the next line, so it is scoped regardless of it.
+    const PLUS_ATTACH = [
+        { className: 'punctuation', begin: RegExp(PLUS_ATTACH_LINE_SOURCE, 'm'), relevance: 0 },
+        { className: 'punctuation', begin: RegExp(PLUS_MARKER_LINE_SOURCE, 'm'), relevance: 0 },
+    ];
     const CONTAINS = [
         // Block-level elements (order matters - more specific first)
+        ...PLUS_ATTACH,
         ...FRONT_MATTER,
         ...LATER_METADATA,
         HEADING,
