@@ -81,8 +81,9 @@ assert.ok(!hasPrism('| a | b |\n|---|---|\n', 'table-separator'));
 assert.ok(!hasTextMate('|=> a | b |', 'keyword.operator.table.alignment.carve'));
 assert.ok(!hasHljs('|=> a | b |', 'table-alignment'));
 assert.ok(!hasPrism('+\n', 'continuation-marker'));
-assert.ok(!hasHljs('- first\n+\n> second\n', 'punctuation'));
-assert.ok(!hasTextMate('- first\n+\n> second\n', 'punctuation.definition.list.continuation.carve'));
+// A column-0 `+` under a list item attaches the next block again (markup-carve/carve#7679).
+assert.ok(hasHljs('- first\n+\n> second\n', 'punctuation'));
+assert.ok(hasTextMate('- first\n+\n> second\n', 'punctuation.definition.list.continuation.carve'));
 assert.ok(!hasPrism('{.a\n .b}\np', 'attributes'));
 assert.ok(!hasHljs('{.a\n .b}\np', 'attr'));
 assert.ok(!hasTextMate('{.a\n .b}\np', 'meta.attributes.carve'));
