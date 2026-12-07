@@ -95,6 +95,23 @@ const corpus = [
     ...examples.filter((example) => typeof example.input === 'string').map((example) => [example.id, example.input]),
     ...clauseCases.filter((entry) => typeof entry.input === 'string').map((entry) => [entry.id, entry.input]),
 ]
+// Editing a marked row must not convert an untouched imported row into authored marks.
+{
+    const entry = clauseCases.find((item) => item.id === 'CC-3291')
+    assert.ok(entry, 'CC-3291 supplied tree exists')
+    for (const columnIndex of [0, 1]) {
+        const json = treeToProseMirror(entry.tree)
+        json.content[0].content[1].content[columnIndex].attrs.colspan = 2
+        const rows = proseMirrorToTree(json).children[0].children[0].children
+        assert.deepStrictEqual(rows[0].children, entry.tree.children[0].children[0].children[0].children,
+            'untouched imported row keeps its count-only span')
+    }
+    const marked = treeToProseMirror(carve.parse('| a | b |\n| ^ | c |\n'))
+    marked.content[0].content[0].content[0].attrs.rowspan = 1
+    const following = proseMirrorToTree(marked).children[0].children[0].children[1]
+    assert.ok(following.children.every((cell) => cell.span !== 'rowspan'),
+        'a preceding geometry edit removes its now stale mark in the following row')
+}
 for (const [id, source] of corpus) assertRoundTrip(source, id)
 console.log(`tiptap kit: ${corpus.length} corpus inputs round-trip through the editor`)
 
