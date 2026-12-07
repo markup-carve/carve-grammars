@@ -407,7 +407,8 @@ function loadTable(node, state) {
     const rows = [];
     // Counts with no mark cells describe an imported span (C2-A-093); they save back without marks.
     const cells = (node.children ?? []).flatMap((section) => (section.children ?? []).flatMap((row) => row.children ?? []));
-    const bare = !cells.some((cell) => cell.span !== undefined) && cells.some((cell) => cell.colspan > 1 || cell.rowspan > 1);
+    const hasMarks = cells.some((cell) => cell.span !== undefined);
+    const bare = !hasMarks && cells.some((cell) => cell.colspan > 1 || cell.rowspan > 1);
     for (const [index, section] of (node.children ?? []).entries()) {
         if (section.type === 'comment') {
             sections.push({ $node: clean(section) });
@@ -421,8 +422,12 @@ function loadTable(node, state) {
                 before.push(clean(row));
                 continue;
             }
-            const carve = { ...fields(row, ['children']), $section: index,
-                $spanPattern: (row.children ?? []).map((cell) => cell.span ?? null) };
+            const carve = { ...fields(row, ['children']), $section: index };
+            if (hasMarks) {
+                carve.$spanPattern = (row.children ?? []).map((cell) => cell.span ?? null);
+                carve.$spanCounts = (row.children ?? []).filter((cell) => cell.span === undefined)
+                    .map((cell) => [spanCount(cell.colspan), spanCount(cell.rowspan)]);
+            }
             if (before.length > 0) carve.$before = before;
             before = [];
             // ProseMirror has no cell where a span mark stands: the covering cell's counts span it.
@@ -953,6 +958,7 @@ const ROWSPAN_MARK = { type: 'table_cell', header: false, span: 'rowspan', child
 function spanRows(placed, bare, rowsOf, ctx) {
     let below = [];
     let width = 0;
+    const preserve = preservesSpanGeometry(placed);
     for (const [index, row] of placed.entries()) {
         if (index > 0 && placed[index - 1].section !== row.section) below = [];
         const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
@@ -970,7 +976,7 @@ function spanRows(placed, bare, rowsOf, ctx) {
             const cell = saveCell(pmCell, ctx, row.cellPtrs[at]);
             const colspan = spanCount(pmCell.attrs?.colspan);
             let rowspan = Math.min(spanCount(pmCell.attrs?.rowspan), left);
-            if (colspan > 1 && rowspan > 1 && !bare && !Array.isArray(row.carve.$spanPattern)) rowspan = 1;
+            if (colspan > 1 && rowspan > 1 && !bare && !(preserve && Array.isArray(row.carve.$spanPattern))) rowspan = 1;
             if (colspan > 1) cell.colspan = colspan;
             if (rowspan > 1) cell.rowspan = rowspan;
             cells.push(cell);
@@ -983,11 +989,20 @@ function spanRows(placed, bare, rowsOf, ctx) {
         below = below.map((count) => Math.max(0, (count ?? 0) - 1));
         if (Array.isArray(row.carve.$before)) rowsOf[row.section].push(...row.carve.$before);
         const pattern = row.carve.$spanPattern;
-        const saved = Array.isArray(pattern) && pattern.filter((span) => span === null).length === row.cells.length
+        const saved = preserve && Array.isArray(pattern) && pattern.filter((span) => span === null).length === row.cells.length
             ? restoreSpanPattern(pattern, cells.filter((cell) => cell.span === undefined)) : cells;
         rowsOf[row.section].push(tag({ type: 'table_row', ...treeFields(row.carve), children: saved }, ctx, row.ptr));
     }
     return width;
+}
+
+/** A changed editor span invalidates all supplied marks, including marks in later rows. */
+function preservesSpanGeometry(rows) {
+    return rows.every((row) => {
+        const counts = row.carve.$spanCounts;
+        return !Array.isArray(counts) || (counts.length === row.cells.length && counts.every(([colspan, rowspan], at) =>
+            colspan === spanCount(row.cells[at].attrs?.colspan) && rowspan === spanCount(row.cells[at].attrs?.rowspan)));
+    });
 }
 
 /** Restore the supplied row's marks while its editable cells retain their original order. */

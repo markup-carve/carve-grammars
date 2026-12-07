@@ -139,6 +139,17 @@ for (const entry of clauseCases) {
 }
 console.log(`tiptap kit: ${treeCases} supplied trees round-trip through the editor`)
 
+// A span removed in the editor must also remove its stored mark, including a mark in a later row.
+for (const [source, attribute] of [
+    ['| a | < |\n| b | c |\n', 'colspan'],
+    ['| a | b |\n| ^ | c |\n', 'rowspan'],
+]) {
+    const json = treeToProseMirror(carve.parse(source))
+    json.content[0].content[0].content[0].attrs[attribute] = 1
+    const rows = proseMirrorToTree(json).children[0].children[0].children
+    assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== attribute)), `${attribute} mark removed with its count`)
+}
+
 // An engine without treesEqual still gets the source kept.
 {
     const { treesEqual: _unused, ...older } = carve
