@@ -423,10 +423,15 @@ function loadTable(node, state) {
                 continue;
             }
             const carve = { ...fields(row, ['children']), $section: index };
-            if (hasMarks) {
+            if (hasMarks && (row.children ?? []).some((cell) => cell.span !== undefined)) {
                 carve.$spanPattern = (row.children ?? []).map((cell) => cell.span ?? null);
                 carve.$spanCounts = (row.children ?? []).filter((cell) => cell.span === undefined)
                     .map((cell) => [spanCount(cell.colspan), spanCount(cell.rowspan)]);
+            } else if (hasMarks) {
+                carve.$bareSpans = true;
+                if ((row.children ?? []).some((cell) => spanCount(cell.rowspan) > 1)) {
+                    carve.$spanCounts = (row.children ?? []).map((cell) => [spanCount(cell.colspan), spanCount(cell.rowspan)]);
+                }
             }
             if (before.length > 0) carve.$before = before;
             before = [];
@@ -960,6 +965,7 @@ function spanRows(placed, bare, rowsOf, ctx) {
     let width = 0;
     const preserve = preservesSpanGeometry(placed);
     for (const [index, row] of placed.entries()) {
+        const rowBare = bare || row.carve.$bareSpans === true;
         if (index > 0 && placed[index - 1].section !== row.section) below = [];
         const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
         const left = groupLeft < 0 ? placed.length - index : groupLeft;
@@ -967,7 +973,7 @@ function spanRows(placed, bare, rowsOf, ctx) {
         let column = 0;
         const covered = () => {
             while ((below[column] ?? 0) > 0) {
-                if (!bare) cells.push({ ...ROWSPAN_MARK });
+                if (!rowBare) cells.push({ ...ROWSPAN_MARK });
                 column++;
             }
         };
@@ -976,11 +982,11 @@ function spanRows(placed, bare, rowsOf, ctx) {
             const cell = saveCell(pmCell, ctx, row.cellPtrs[at]);
             const colspan = spanCount(pmCell.attrs?.colspan);
             let rowspan = Math.min(spanCount(pmCell.attrs?.rowspan), left);
-            if (colspan > 1 && rowspan > 1 && !bare && !(preserve && Array.isArray(row.carve.$spanPattern))) rowspan = 1;
+            if (colspan > 1 && rowspan > 1 && !rowBare && !(preserve && Array.isArray(row.carve.$spanPattern))) rowspan = 1;
             if (colspan > 1) cell.colspan = colspan;
             if (rowspan > 1) cell.rowspan = rowspan;
             cells.push(cell);
-            for (let offset = 1; offset < colspan; offset++) if (!bare) cells.push({ ...COLSPAN_MARK });
+            for (let offset = 1; offset < colspan; offset++) if (!rowBare) cells.push({ ...COLSPAN_MARK });
             for (let offset = 0; offset < colspan; offset++) if (rowspan > 1) below[column + offset] = rowspan;
             column += colspan;
         }
