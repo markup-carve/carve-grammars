@@ -421,7 +421,8 @@ function loadTable(node, state) {
                 before.push(clean(row));
                 continue;
             }
-            const carve = { ...fields(row, ['children']), $section: index };
+            const carve = { ...fields(row, ['children']), $section: index,
+                $spanPattern: (row.children ?? []).map((cell) => cell.span ?? null) };
             if (before.length > 0) carve.$before = before;
             before = [];
             // ProseMirror has no cell where a span mark stands: the covering cell's counts span it.
@@ -969,7 +970,7 @@ function spanRows(placed, bare, rowsOf, ctx) {
             const cell = saveCell(pmCell, ctx, row.cellPtrs[at]);
             const colspan = spanCount(pmCell.attrs?.colspan);
             let rowspan = Math.min(spanCount(pmCell.attrs?.rowspan), left);
-            if (colspan > 1 && rowspan > 1 && !bare) rowspan = 1;
+            if (colspan > 1 && rowspan > 1 && !bare && !Array.isArray(row.carve.$spanPattern)) rowspan = 1;
             if (colspan > 1) cell.colspan = colspan;
             if (rowspan > 1) cell.rowspan = rowspan;
             cells.push(cell);
@@ -981,9 +982,19 @@ function spanRows(placed, bare, rowsOf, ctx) {
         width = Math.max(width, column);
         below = below.map((count) => Math.max(0, (count ?? 0) - 1));
         if (Array.isArray(row.carve.$before)) rowsOf[row.section].push(...row.carve.$before);
-        rowsOf[row.section].push(tag({ type: 'table_row', ...treeFields(row.carve), children: cells }, ctx, row.ptr));
+        const pattern = row.carve.$spanPattern;
+        const saved = Array.isArray(pattern) && pattern.filter((span) => span === null).length === row.cells.length
+            ? restoreSpanPattern(pattern, cells.filter((cell) => cell.span === undefined)) : cells;
+        rowsOf[row.section].push(tag({ type: 'table_row', ...treeFields(row.carve), children: saved }, ctx, row.ptr));
     }
     return width;
+}
+
+/** Restore the supplied row's marks while its editable cells retain their original order. */
+function restoreSpanPattern(pattern, cells) {
+    let at = 0;
+    return pattern.map((span) => span === null ? cells[at++]
+        : { ...(span === 'colspan' ? COLSPAN_MARK : ROWSPAN_MARK) });
 }
 
 function saveCell(pm, ctx, ptr) {
