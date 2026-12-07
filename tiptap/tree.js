@@ -971,7 +971,8 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
     let width = 0;
     const preserve = sameRows && preservesSpanGeometry(placed);
     for (const [index, row] of placed.entries()) {
-        const rowBare = bare || row.carve.$bareSpans === true || (preserve && Array.isArray(row.carve.$spanPattern));
+        const rowBare = bare || (row.carve.$bareSpans === true && spanGeometryUnchanged(row))
+            || (preserve && Array.isArray(row.carve.$spanPattern));
         if (index > 0 && placed[index - 1].section !== row.section) below = [];
         const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
         const left = groupLeft < 0 ? placed.length - index : groupLeft;
@@ -1010,12 +1011,14 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
 
 /** A changed editor span invalidates all supplied marks, including marks in later rows. */
 function preservesSpanGeometry(rows) {
-    return rows.every((row) => {
-        const counts = row.carve.$spanCounts;
-        return !Array.isArray(counts) || (counts.length === row.cells.length && counts.every(([colspan, rowspan], at) =>
-            colspan === spanCount(row.cells[at].attrs?.colspan) && rowspan === spanCount(row.cells[at].attrs?.rowspan)
-                && row.carve.$spanHeaders?.[at] === (row.cells[at].type === 'tableHeader')));
-    });
+    return rows.every(spanGeometryUnchanged);
+}
+
+function spanGeometryUnchanged(row) {
+    const counts = row.carve.$spanCounts;
+    return !Array.isArray(counts) || (counts.length === row.cells.length && counts.every(([colspan, rowspan], at) =>
+        colspan === spanCount(row.cells[at].attrs?.colspan) && rowspan === spanCount(row.cells[at].attrs?.rowspan)
+            && row.carve.$spanHeaders?.[at] === (row.cells[at].type === 'tableHeader')));
 }
 
 /** Restore the supplied row's marks while its editable cells retain their original order. */

@@ -169,6 +169,14 @@ for (const [source, attribute] of [
     const rows = proseMirrorToTree(json).children[0].children[0].children
     assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== 'rowspan')), 'middle-row span edit removes stale mark')
 }
+{
+    const json = treeToProseMirror(carve.parse('| a | < |\n| b | c |\n'))
+    const row = json.content[0].content[1]
+    row.content[0].attrs.colspan = 2
+    row.content.pop()
+    const tree = proseMirrorToTree(json)
+    assert.ok(carve.treesEqual(carve.parse(carve.write(tree)), tree), 'new span in an unmarked row reads back')
+}
 
 // An engine without treesEqual still gets the source kept.
 {
