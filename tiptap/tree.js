@@ -976,7 +976,7 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
     for (const [index, row] of placed.entries()) {
         const unchanged = spanGeometryUnchanged(row);
         const preserve = precedingUnchanged && unchanged;
-        const rowBare = bare || (precedingUnchanged && !Array.isArray(row.carve.$spanPattern));
+        const rowBare = bare || preserve;
         precedingUnchanged &&= unchanged;
         if (index > 0 && placed[index - 1].section !== row.section) below = [];
         const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
