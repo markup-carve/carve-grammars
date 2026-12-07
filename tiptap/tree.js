@@ -437,6 +437,7 @@ function loadTable(node, state) {
             before = [];
             // ProseMirror has no cell where a span mark stands: the covering cell's counts span it.
             const content = (row.children ?? []).filter((cell) => cell.span === undefined).map((cell) => loadCell(cell, state));
+            if (hasMarks) content.forEach((cell, at) => { cell.attrs.carve = { ...(cell.attrs.carve ?? {}), $cellIndex: at }; });
             if (section.type !== 'table_head' && content.length > 0 && content.every((cell) => cell.type === 'tableHeader')) carve.$th = true;
             rows.push({ type: 'tableRow', attrs: { carve }, content });
         }
@@ -454,6 +455,7 @@ function loadTable(node, state) {
     }
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (hasMarks) {
+        carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
     }
     if (bare) carve.$bareSpans = true;
@@ -925,12 +927,12 @@ function saveTable(pm, ctx, ptr) {
         } else if (sections[current]?.type === 'table_head' && !headerRow(row.cells)) {
             current = sections.findIndex((section, at) => at > current && section.type === 'table_body');
         }
-        placed.push({ ...row, section: current,
-            sameOrigin: Number.isInteger(row.carve.$rowIndex)
-                && row.carve.$section === carve.$rowSections?.[row.carve.$rowIndex] });
+        placed.push({ ...row, section: current });
     }
     const rowsOf = sections.map(() => []);
-    const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx);
+    const preserve = placed.length === carve.$rowCount && placed.every((row, at) =>
+        row.carve.$rowIndex === at && row.carve.$section === carve.$rowSections?.[at] && spanGeometryUnchanged(row));
+    const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx, preserve);
     const children = [];
     for (const [index, section] of sections.entries()) {
         if (section.$node !== undefined) {
@@ -965,27 +967,19 @@ const ROWSPAN_MARK = { type: 'table_cell', header: false, span: 'rowspan', child
  * cells it covers (C2-B-172 to C2-B-174): a row span stops at the end of its group, and a cell that spans both ways
  * keeps its columns, since a `^` below a cell of more than one column joins nothing.
  */
-function spanRows(placed, bare, rowsOf, ctx) {
+function spanRows(placed, bare, rowsOf, ctx, preserve) {
     let below = [];
-    let belowBare = [];
     let width = 0;
-    let preserve = true;
+    const rowBare = bare || preserve;
     for (const [index, row] of placed.entries()) {
-        preserve = preserve && row.sameOrigin && spanGeometryUnchanged(row);
-        const rowBare = bare || (row.carve.$bareSpans === true && spanGeometryUnchanged(row))
-            || (preserve && Array.isArray(row.carve.$spanPattern));
-        if (index > 0 && placed[index - 1].section !== row.section) {
-            below = [];
-            belowBare = [];
-        }
-        const incomingCoverage = below.filter((count) => count > 0).length;
+        if (index > 0 && placed[index - 1].section !== row.section) below = [];
         const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
         const left = groupLeft < 0 ? placed.length - index : groupLeft;
         const cells = [];
         let column = 0;
         const covered = () => {
             while ((below[column] ?? 0) > 0) {
-                if (!(preserve && Array.isArray(row.carve.$spanPattern)) && belowBare[column] !== true) cells.push({ ...ROWSPAN_MARK });
+                if (!rowBare) cells.push({ ...ROWSPAN_MARK });
                 column++;
             }
         };
@@ -999,10 +993,7 @@ function spanRows(placed, bare, rowsOf, ctx) {
             if (rowspan > 1) cell.rowspan = rowspan;
             cells.push(cell);
             for (let offset = 1; offset < colspan; offset++) if (!rowBare) cells.push({ ...COLSPAN_MARK });
-            for (let offset = 0; offset < colspan; offset++) if (rowspan > 1) {
-                below[column + offset] = rowspan;
-                belowBare[column + offset] = rowBare;
-            }
+            for (let offset = 0; offset < colspan; offset++) if (rowspan > 1) below[column + offset] = rowspan;
             column += colspan;
         }
         covered();
@@ -1010,8 +1001,8 @@ function spanRows(placed, bare, rowsOf, ctx) {
         below = below.map((count) => Math.max(0, (count ?? 0) - 1));
         if (Array.isArray(row.carve.$before)) rowsOf[row.section].push(...row.carve.$before);
         const pattern = row.carve.$spanPattern;
-        const saved = preserve && Array.isArray(pattern) && pattern.filter((span) => span === null).length === row.cells.length
-            ? restoreSpanPattern(pattern, cells, row.carve.$rowIndex === index ? Infinity : incomingCoverage) : cells;
+        const saved = preserve && Array.isArray(pattern)
+            ? restoreSpanPattern(pattern, cells.filter((cell) => cell.span === undefined)) : cells;
         rowsOf[row.section].push(tag({ type: 'table_row', ...treeFields(row.carve), children: saved }, ctx, row.ptr));
     }
     return width;
@@ -1021,18 +1012,15 @@ function spanGeometryUnchanged(row) {
     const counts = row.carve.$spanCounts;
     return !Array.isArray(counts) || (counts.length === row.cells.length && counts.every(([colspan, rowspan], at) =>
         colspan === spanCount(row.cells[at].attrs?.colspan) && rowspan === spanCount(row.cells[at].attrs?.rowspan)
-            && row.carve.$spanHeaders?.[at] === (row.cells[at].type === 'tableHeader')));
+            && row.carve.$spanHeaders?.[at] === (row.cells[at].type === 'tableHeader')
+            && row.cells[at].attrs?.carve?.$cellIndex === at));
 }
 
 /** Restore the supplied row's marks while its editable cells retain their original order. */
-function restoreSpanPattern(pattern, cells, covered) {
+function restoreSpanPattern(pattern, cells) {
     let at = 0;
-    let rows = 0;
-    return pattern.flatMap((span) => {
-        if (span === null) return [cells[at++]];
-        if (span === 'rowspan' && rows++ >= covered) return [];
-        return [{ ...(span === 'colspan' ? COLSPAN_MARK : ROWSPAN_MARK) }];
-    });
+    return pattern.map((span) => span === null ? cells[at++]
+        : { ...(span === 'colspan' ? COLSPAN_MARK : ROWSPAN_MARK) });
 }
 
 function saveCell(pm, ctx, ptr) {
