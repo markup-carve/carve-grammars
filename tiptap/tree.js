@@ -454,7 +454,6 @@ function loadTable(node, state) {
     }
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (hasMarks) {
-        carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
     }
     if (bare) carve.$bareSpans = true;
@@ -926,12 +925,11 @@ function saveTable(pm, ctx, ptr) {
         } else if (sections[current]?.type === 'table_head' && !headerRow(row.cells)) {
             current = sections.findIndex((section, at) => at > current && section.type === 'table_body');
         }
-        placed.push({ ...row, section: current });
+        placed.push({ ...row, section: current,
+            sameOrigin: row.carve.$rowIndex === index && row.carve.$section === carve.$rowSections?.[index] });
     }
     const rowsOf = sections.map(() => []);
-    const sameRows = placed.length === carve.$rowCount && placed.every((row, at) =>
-        row.carve.$rowIndex === at && row.carve.$section === carve.$rowSections?.[at]);
-    const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx, sameRows);
+    const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx);
     const children = [];
     for (const [index, section] of sections.entries()) {
         if (section.$node !== undefined) {
@@ -966,12 +964,13 @@ const ROWSPAN_MARK = { type: 'table_cell', header: false, span: 'rowspan', child
  * cells it covers (C2-B-172 to C2-B-174): a row span stops at the end of its group, and a cell that spans both ways
  * keeps its columns, since a `^` below a cell of more than one column joins nothing.
  */
-function spanRows(placed, bare, rowsOf, ctx, sameRows) {
+function spanRows(placed, bare, rowsOf, ctx) {
     let below = [];
     let belowBare = [];
     let width = 0;
-    const preserve = sameRows && preservesSpanGeometry(placed);
+    let preserve = true;
     for (const [index, row] of placed.entries()) {
+        preserve = preserve && row.sameOrigin && spanGeometryUnchanged(row);
         const rowBare = bare || (row.carve.$bareSpans === true && spanGeometryUnchanged(row))
             || (preserve && Array.isArray(row.carve.$spanPattern));
         if (index > 0 && placed[index - 1].section !== row.section) {
@@ -1014,11 +1013,6 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
         rowsOf[row.section].push(tag({ type: 'table_row', ...treeFields(row.carve), children: saved }, ctx, row.ptr));
     }
     return width;
-}
-
-/** A changed editor span invalidates all supplied marks, including marks in later rows. */
-function preservesSpanGeometry(rows) {
-    return rows.every(spanGeometryUnchanged);
 }
 
 function spanGeometryUnchanged(row) {
