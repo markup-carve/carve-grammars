@@ -972,9 +972,12 @@ const ROWSPAN_MARK = { type: 'table_cell', header: false, span: 'rowspan', child
 function spanRows(placed, bare, rowsOf, ctx, sameRows) {
     let below = [];
     let width = 0;
+    let precedingUnchanged = sameRows;
     for (const [index, row] of placed.entries()) {
-        const preserve = sameRows && spanGeometryUnchanged(row);
-        const rowBare = bare || (sameRows && !Array.isArray(row.carve.$spanPattern));
+        const unchanged = spanGeometryUnchanged(row);
+        const preserve = precedingUnchanged && unchanged;
+        const rowBare = bare || (precedingUnchanged && !Array.isArray(row.carve.$spanPattern));
+        precedingUnchanged &&= unchanged;
         if (index > 0 && placed[index - 1].section !== row.section) below = [];
         const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
         const left = groupLeft < 0 ? placed.length - index : groupLeft;
