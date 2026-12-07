@@ -895,9 +895,9 @@ function saveTable(pm, ctx, ptr) {
     });
     const placed = placeTableRows(pmRows, sections);
     const rowsOf = sections.map(() => []);
-    const preserve = placed.length === carve.$rowCount && placed.every((row, at) =>
-        row.carve.$rowIndex === at && row.carve.$section === carve.$rowSections?.[at] && spanGeometryUnchanged(row));
-    const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx, preserve);
+    const sameRows = placed.length === carve.$rowCount && placed.every((row, at) =>
+        row.carve.$rowIndex === at && row.carve.$section === carve.$rowSections?.[at]);
+    const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx, sameRows);
     const children = [];
     for (const [index, section] of sections.entries()) {
         if (section.$node !== undefined) {
@@ -969,11 +969,12 @@ const ROWSPAN_MARK = { type: 'table_cell', header: false, span: 'rowspan', child
  * cells it covers (C2-B-172 to C2-B-174): a row span stops at the end of its group, and a cell that spans both ways
  * keeps its columns, since a `^` below a cell of more than one column joins nothing.
  */
-function spanRows(placed, bare, rowsOf, ctx, preserve) {
+function spanRows(placed, bare, rowsOf, ctx, sameRows) {
     let below = [];
     let width = 0;
-    const rowBare = bare || preserve;
     for (const [index, row] of placed.entries()) {
+        const preserve = sameRows && spanGeometryUnchanged(row);
+        const rowBare = bare || (sameRows && !Array.isArray(row.carve.$spanPattern));
         if (index > 0 && placed[index - 1].section !== row.section) below = [];
         const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
         const left = groupLeft < 0 ? placed.length - index : groupLeft;

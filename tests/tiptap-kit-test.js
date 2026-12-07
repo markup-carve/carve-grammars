@@ -140,6 +140,17 @@ for (const entry of clauseCases) {
 console.log(`tiptap kit: ${treeCases} supplied trees round-trip through the editor`)
 
 // A span removed in the editor must also remove its stored mark, including a mark in a later row.
+{
+    const entry = clauseCases.find((item) => item.id === 'CC-3291')
+    assert.ok(entry, 'CC-3291 supplied tree exists')
+    for (const [rowIndex, columnIndex] of [[1, 0], [1, 1]]) {
+        const json = treeToProseMirror(entry.tree)
+        json.content[0].content[rowIndex].content[columnIndex].attrs.colspan = 2
+        const rows = proseMirrorToTree(json).children[0].children[0].children
+        assert.deepStrictEqual(rows[0].children, entry.tree.children[0].children[0].children[0].children,
+            'untouched imported row keeps its count-only span')
+    }
+}
 for (const [source, attribute] of [
     ['| a | < |\n| b | c |\n', 'colspan'],
     ['| a | b |\n| ^ | c |\n', 'rowspan'],
