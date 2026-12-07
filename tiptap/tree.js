@@ -968,7 +968,7 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
     let width = 0;
     const preserve = sameRows && preservesSpanGeometry(placed);
     for (const [index, row] of placed.entries()) {
-        const rowBare = bare || row.carve.$bareSpans === true;
+        const rowBare = bare || row.carve.$bareSpans === true || (preserve && Array.isArray(row.carve.$spanPattern));
         if (index > 0 && placed[index - 1].section !== row.section) below = [];
         const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
         const left = groupLeft < 0 ? placed.length - index : groupLeft;
@@ -985,7 +985,7 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
             const cell = saveCell(pmCell, ctx, row.cellPtrs[at]);
             const colspan = spanCount(pmCell.attrs?.colspan);
             let rowspan = Math.min(spanCount(pmCell.attrs?.rowspan), left);
-            if (colspan > 1 && rowspan > 1 && !rowBare && !(preserve && Array.isArray(row.carve.$spanPattern))) rowspan = 1;
+            if (colspan > 1 && rowspan > 1 && !rowBare) rowspan = 1;
             if (colspan > 1) cell.colspan = colspan;
             if (rowspan > 1) cell.rowspan = rowspan;
             cells.push(cell);
@@ -999,7 +999,7 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
         if (Array.isArray(row.carve.$before)) rowsOf[row.section].push(...row.carve.$before);
         const pattern = row.carve.$spanPattern;
         const saved = preserve && Array.isArray(pattern) && pattern.filter((span) => span === null).length === row.cells.length
-            ? restoreSpanPattern(pattern, cells.filter((cell) => cell.span === undefined)) : cells;
+            ? restoreSpanPattern(pattern, cells) : cells;
         rowsOf[row.section].push(tag({ type: 'table_row', ...treeFields(row.carve), children: saved }, ctx, row.ptr));
     }
     return width;
