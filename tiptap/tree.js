@@ -423,6 +423,7 @@ function loadTable(node, state) {
                 continue;
             }
             const carve = { ...fields(row, ['children']), $section: index };
+            if (hasMarks) carve.$rowIndex = rows.length;
             if (hasMarks && (row.children ?? []).some((cell) => cell.span !== undefined)) {
                 carve.$spanPattern = (row.children ?? []).map((cell) => cell.span ?? null);
                 carve.$spanCounts = (row.children ?? []).filter((cell) => cell.span === undefined)
@@ -453,6 +454,7 @@ function loadTable(node, state) {
         }
     }
     const carve = { ...fields(node, ['children']), $sections: sections };
+    if (hasMarks) carve.$rowCount = rows.length;
     if (bare) carve.$bareSpans = true;
     return { type: 'table', attrs: { carve }, content: rows };
 }
@@ -925,7 +927,8 @@ function saveTable(pm, ctx, ptr) {
         placed.push({ ...row, section: current });
     }
     const rowsOf = sections.map(() => []);
-    const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx);
+    const sameRows = placed.length === carve.$rowCount && placed.every((row, at) => row.carve.$rowIndex === at);
+    const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx, sameRows);
     const children = [];
     for (const [index, section] of sections.entries()) {
         if (section.$node !== undefined) {
@@ -960,10 +963,10 @@ const ROWSPAN_MARK = { type: 'table_cell', header: false, span: 'rowspan', child
  * cells it covers (C2-B-172 to C2-B-174): a row span stops at the end of its group, and a cell that spans both ways
  * keeps its columns, since a `^` below a cell of more than one column joins nothing.
  */
-function spanRows(placed, bare, rowsOf, ctx) {
+function spanRows(placed, bare, rowsOf, ctx, sameRows) {
     let below = [];
     let width = 0;
-    const preserve = preservesSpanGeometry(placed);
+    const preserve = sameRows && preservesSpanGeometry(placed);
     for (const [index, row] of placed.entries()) {
         const rowBare = bare || row.carve.$bareSpans === true;
         if (index > 0 && placed[index - 1].section !== row.section) below = [];

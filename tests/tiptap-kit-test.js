@@ -149,6 +149,12 @@ for (const [source, attribute] of [
     const rows = proseMirrorToTree(json).children[0].children[0].children
     assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== attribute)), `${attribute} mark removed with its count`)
 }
+{
+    const json = treeToProseMirror(carve.parse('| a | b |\n| ^ | c |\n'))
+    json.content[0].content.shift()
+    const rows = proseMirrorToTree(json).children[0].children[0].children
+    assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== 'rowspan')), 'row deletion removes orphaned mark')
+}
 
 // An engine without treesEqual still gets the source kept.
 {
