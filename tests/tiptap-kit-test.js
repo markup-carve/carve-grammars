@@ -106,6 +106,11 @@ const corpus = [
         assert.deepStrictEqual(rows[0].children, entry.tree.children[0].children[0].children[0].children,
             'untouched imported row keeps its count-only span')
     }
+    const marked = treeToProseMirror(carve.parse('| a | b |\n| ^ | c |\n'))
+    marked.content[0].content[0].content[0].attrs.rowspan = 1
+    const following = proseMirrorToTree(marked).children[0].children[0].children[1]
+    assert.ok(following.children.every((cell) => cell.span !== 'rowspan'),
+        'a preceding geometry edit removes its now stale mark in the following row')
 }
 for (const [id, source] of corpus) assertRoundTrip(source, id)
 console.log(`tiptap kit: ${corpus.length} corpus inputs round-trip through the editor`)
