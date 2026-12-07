@@ -424,15 +424,14 @@ function loadTable(node, state) {
             }
             const carve = { ...fields(row, ['children']), $section: index };
             if (hasMarks) carve.$rowIndex = rows.length;
-            if (hasMarks && (row.children ?? []).some((cell) => cell.span !== undefined)) {
-                carve.$spanPattern = (row.children ?? []).map((cell) => cell.span ?? null);
+            if (hasMarks) {
+                if ((row.children ?? []).some((cell) => cell.span !== undefined)) {
+                    carve.$spanPattern = (row.children ?? []).map((cell) => cell.span ?? null);
+                } else carve.$bareSpans = true;
                 carve.$spanCounts = (row.children ?? []).filter((cell) => cell.span === undefined)
                     .map((cell) => [spanCount(cell.colspan), spanCount(cell.rowspan)]);
-            } else if (hasMarks) {
-                carve.$bareSpans = true;
-                if ((row.children ?? []).some((cell) => spanCount(cell.rowspan) > 1)) {
-                    carve.$spanCounts = (row.children ?? []).map((cell) => [spanCount(cell.colspan), spanCount(cell.rowspan)]);
-                }
+                carve.$spanHeaders = (row.children ?? []).filter((cell) => cell.span === undefined)
+                    .map((cell) => cell.header === true);
             }
             if (before.length > 0) carve.$before = before;
             before = [];
@@ -454,7 +453,10 @@ function loadTable(node, state) {
         }
     }
     const carve = { ...fields(node, ['children']), $sections: sections };
-    if (hasMarks) carve.$rowCount = rows.length;
+    if (hasMarks) {
+        carve.$rowCount = rows.length;
+        carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
+    }
     if (bare) carve.$bareSpans = true;
     return { type: 'table', attrs: { carve }, content: rows };
 }
@@ -927,7 +929,8 @@ function saveTable(pm, ctx, ptr) {
         placed.push({ ...row, section: current });
     }
     const rowsOf = sections.map(() => []);
-    const sameRows = placed.length === carve.$rowCount && placed.every((row, at) => row.carve.$rowIndex === at);
+    const sameRows = placed.length === carve.$rowCount && placed.every((row, at) =>
+        row.carve.$rowIndex === at && row.carve.$section === carve.$rowSections?.[at]);
     const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx, sameRows);
     const children = [];
     for (const [index, section] of sections.entries()) {
@@ -1010,7 +1013,8 @@ function preservesSpanGeometry(rows) {
     return rows.every((row) => {
         const counts = row.carve.$spanCounts;
         return !Array.isArray(counts) || (counts.length === row.cells.length && counts.every(([colspan, rowspan], at) =>
-            colspan === spanCount(row.cells[at].attrs?.colspan) && rowspan === spanCount(row.cells[at].attrs?.rowspan)));
+            colspan === spanCount(row.cells[at].attrs?.colspan) && rowspan === spanCount(row.cells[at].attrs?.rowspan)
+                && row.carve.$spanHeaders?.[at] === (row.cells[at].type === 'tableHeader')));
     });
 }
 

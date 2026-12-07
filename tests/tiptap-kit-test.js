@@ -155,6 +155,20 @@ for (const [source, attribute] of [
     const rows = proseMirrorToTree(json).children[0].children[0].children
     assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== 'rowspan')), 'row deletion removes orphaned mark')
 }
+{
+    const json = treeToProseMirror(carve.parse('| a | b |\n| ^ | c |\n'))
+    json.content[0].content[0].content[0].type = 'tableHeader'
+    json.content[0].content[0].content[1].type = 'tableHeader'
+    const rows = proseMirrorToTree(json).children[0].children.flatMap((section) => section.children ?? [])
+    assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== 'rowspan')), 'head conversion removes cross-section mark')
+}
+{
+    const entry = clauseCases.find((item) => item.id === 'CC-3292')
+    const json = treeToProseMirror(entry.tree)
+    json.content[0].content[1].content[0].attrs.colspan = 2
+    const rows = proseMirrorToTree(json).children[0].children[0].children
+    assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== 'rowspan')), 'middle-row span edit removes stale mark')
+}
 
 // An engine without treesEqual still gets the source kept.
 {
