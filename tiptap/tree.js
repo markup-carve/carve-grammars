@@ -893,42 +893,7 @@ function saveTable(pm, ctx, ptr) {
             cellPtrs: kept.map(([index]) => `${ptr}/content/${at}/content/${index}`),
         };
     });
-    // C2-B-178: in a table without a head, the leading rows of header cells are the head; a row loaded so stays.
-    let lead = 0;
-    if (!sections.some((section) => section.type === 'table_head')) {
-        while (lead < pmRows.length && pmRows[lead].carve.$th !== true && headerRow(pmRows[lead].cells)) lead++;
-    }
-    let shift = 0;
-    if (lead > 0) {
-        const first = sections.findIndex((section) => section.$node === undefined);
-        sections.splice(Math.max(first, 0), 0, { type: 'table_head' });
-        shift = Math.max(first, 0);
-    }
-    // A body row added after a head that has no body behind it needs one; loaded rows keep their sections.
-    const head = sections.findIndex((section) => section.type === 'table_head');
-    let added = -1;
-    if (head >= 0 && !sections.some((section, index) => index > head && section.type === 'table_body')) {
-        sections.splice(head + 1, 0, { type: 'table_body' });
-        added = head + 1;
-    }
-    const sectionOf = (index) => {
-        let at = lead > 0 && index >= shift ? index + 1 : index;
-        if (added >= 0 && at >= added) at++;
-        return at;
-    };
-    let current = sections.findIndex((section) => section.type === 'table_body');
-    if (current < 0) current = sections.findIndex((section) => section.$node === undefined);
-    const placed = [];
-    for (const [index, row] of pmRows.entries()) {
-        if (index < lead) {
-            current = head;
-        } else if (Number.isInteger(row.carve.$section) && sections[sectionOf(row.carve.$section)] !== undefined) {
-            current = sectionOf(row.carve.$section);
-        } else if (sections[current]?.type === 'table_head' && !headerRow(row.cells)) {
-            current = sections.findIndex((section, at) => at > current && section.type === 'table_body');
-        }
-        placed.push({ ...row, section: current });
-    }
+    const placed = placeTableRows(pmRows, sections);
     const rowsOf = sections.map(() => []);
     const preserve = placed.length === carve.$rowCount && placed.every((row, at) =>
         row.carve.$rowIndex === at && row.carve.$section === carve.$rowSections?.[at] && spanGeometryUnchanged(row));
@@ -949,6 +914,43 @@ function saveTable(pm, ctx, ptr) {
     while (columns.length < width) columns.push({ type: 'table_column' });
     node.columns = columns;
     return node;
+}
+
+/** Assign editable rows to their saved table sections, including an inferred leading head. */
+function placeTableRows(pmRows, sections) {
+    let lead = 0;
+    if (!sections.some((section) => section.type === 'table_head')) {
+        while (lead < pmRows.length && pmRows[lead].carve.$th !== true && headerRow(pmRows[lead].cells)) lead++;
+    }
+    let shift = 0;
+    if (lead > 0) {
+        const first = sections.findIndex((section) => section.$node === undefined);
+        sections.splice(Math.max(first, 0), 0, { type: 'table_head' });
+        shift = Math.max(first, 0);
+    }
+    const head = sections.findIndex((section) => section.type === 'table_head');
+    let added = -1;
+    if (head >= 0 && !sections.some((section, index) => index > head && section.type === 'table_body')) {
+        sections.splice(head + 1, 0, { type: 'table_body' });
+        added = head + 1;
+    }
+    const sectionOf = (index) => {
+        let at = lead > 0 && index >= shift ? index + 1 : index;
+        if (added >= 0 && at >= added) at++;
+        return at;
+    };
+    let current = sections.findIndex((section) => section.type === 'table_body');
+    if (current < 0) current = sections.findIndex((section) => section.$node === undefined);
+    return pmRows.map((row, index) => {
+        if (index < lead) {
+            current = head;
+        } else if (Number.isInteger(row.carve.$section) && sections[sectionOf(row.carve.$section)] !== undefined) {
+            current = sectionOf(row.carve.$section);
+        } else if (sections[current]?.type === 'table_head' && !headerRow(row.cells)) {
+            current = sections.findIndex((section, at) => at > current && section.type === 'table_body');
+        }
+        return { ...row, section: current };
+    });
 }
 
 function headerRow(cells) {
