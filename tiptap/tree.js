@@ -1004,7 +1004,7 @@ function spanRows(placed, bare, rowsOf, ctx, preserve) {
         if (Array.isArray(row.carve.$before)) rowsOf[row.section].push(...row.carve.$before);
         const pattern = row.carve.$spanPattern;
         const saved = preserve && Array.isArray(pattern)
-            ? restoreSpanPattern(pattern, cells.filter((cell) => cell.span === undefined)) : cells;
+            ? restoreSpanPattern(pattern, cells) : cells;
         rowsOf[row.section].push(tag({ type: 'table_row', ...treeFields(row.carve), children: saved }, ctx, row.ptr));
     }
     return width;
@@ -1012,10 +1012,15 @@ function spanRows(placed, bare, rowsOf, ctx, preserve) {
 
 function spanGeometryUnchanged(row) {
     const counts = row.carve.$spanCounts;
-    return !Array.isArray(counts) || (counts.length === row.cells.length && counts.every(([colspan, rowspan], at) =>
-        colspan === spanCount(row.cells[at].attrs?.colspan) && rowspan === spanCount(row.cells[at].attrs?.rowspan)
-            && row.carve.$spanHeaders?.[at] === (row.cells[at].type === 'tableHeader')
-            && row.cells[at].attrs?.carve?.$cellIndex === at));
+    if (!Array.isArray(counts)) return true;
+    if (counts.length !== row.cells.length) return false;
+    for (let at = 0; at < counts.length; at++) {
+        const cell = row.cells[at];
+        if (counts[at][0] !== spanCount(cell.attrs?.colspan) || counts[at][1] !== spanCount(cell.attrs?.rowspan)
+            || row.carve.$spanHeaders?.[at] !== (cell.type === 'tableHeader')
+            || cell.attrs?.carve?.$cellIndex !== at) return false;
+    }
+    return true;
 }
 
 /** Restore the supplied row's marks while its editable cells retain their original order. */
