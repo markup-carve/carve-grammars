@@ -177,6 +177,12 @@ for (const [source, attribute] of [
     const tree = proseMirrorToTree(json)
     assert.ok(carve.treesEqual(carve.parse(carve.write(tree)), tree), 'new span in an unmarked row reads back')
 }
+{
+    const json = treeToProseMirror(carve.parse('| a | b | < |\n| c | d | e |\n'))
+    json.content[0].content[0].content[0].attrs.rowspan = 2
+    const tree = proseMirrorToTree(json)
+    assert.ok(carve.treesEqual(carve.parse(carve.write(tree)), tree), 'new rowspan marks the unchanged row below')
+}
 
 // An engine without treesEqual still gets the source kept.
 {

@@ -968,19 +968,23 @@ const ROWSPAN_MARK = { type: 'table_cell', header: false, span: 'rowspan', child
  */
 function spanRows(placed, bare, rowsOf, ctx, sameRows) {
     let below = [];
+    let belowBare = [];
     let width = 0;
     const preserve = sameRows && preservesSpanGeometry(placed);
     for (const [index, row] of placed.entries()) {
         const rowBare = bare || (row.carve.$bareSpans === true && spanGeometryUnchanged(row))
             || (preserve && Array.isArray(row.carve.$spanPattern));
-        if (index > 0 && placed[index - 1].section !== row.section) below = [];
+        if (index > 0 && placed[index - 1].section !== row.section) {
+            below = [];
+            belowBare = [];
+        }
         const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
         const left = groupLeft < 0 ? placed.length - index : groupLeft;
         const cells = [];
         let column = 0;
         const covered = () => {
             while ((below[column] ?? 0) > 0) {
-                if (!rowBare) cells.push({ ...ROWSPAN_MARK });
+                if (!(preserve && Array.isArray(row.carve.$spanPattern)) && belowBare[column] !== true) cells.push({ ...ROWSPAN_MARK });
                 column++;
             }
         };
@@ -994,7 +998,10 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
             if (rowspan > 1) cell.rowspan = rowspan;
             cells.push(cell);
             for (let offset = 1; offset < colspan; offset++) if (!rowBare) cells.push({ ...COLSPAN_MARK });
-            for (let offset = 0; offset < colspan; offset++) if (rowspan > 1) below[column + offset] = rowspan;
+            for (let offset = 0; offset < colspan; offset++) if (rowspan > 1) {
+                below[column + offset] = rowspan;
+                belowBare[column + offset] = rowBare;
+            }
             column += colspan;
         }
         covered();
