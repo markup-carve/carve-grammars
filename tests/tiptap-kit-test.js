@@ -156,6 +156,12 @@ for (const [source, attribute] of [
     assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== 'rowspan')), 'row deletion removes orphaned mark')
 }
 {
+    const json = treeToProseMirror(carve.parse('| a | b |\n| ^ | c |\n| ^ | d |\n'))
+    json.content[0].content.splice(1, 1)
+    const tree = proseMirrorToTree(json)
+    assert.ok(carve.treesEqual(carve.parse(carve.write(tree)), tree), 'middle-row deletion keeps the surviving span mark')
+}
+{
     const json = treeToProseMirror(carve.parse('| a | b |\n| ^ | c |\n'))
     json.content[0].content[0].content[0].type = 'tableHeader'
     json.content[0].content[0].content[1].type = 'tableHeader'

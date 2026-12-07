@@ -926,7 +926,8 @@ function saveTable(pm, ctx, ptr) {
             current = sections.findIndex((section, at) => at > current && section.type === 'table_body');
         }
         placed.push({ ...row, section: current,
-            sameOrigin: row.carve.$rowIndex === index && row.carve.$section === carve.$rowSections?.[index] });
+            sameOrigin: Number.isInteger(row.carve.$rowIndex)
+                && row.carve.$section === carve.$rowSections?.[row.carve.$rowIndex] });
     }
     const rowsOf = sections.map(() => []);
     const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx);
@@ -971,6 +972,7 @@ function spanRows(placed, bare, rowsOf, ctx) {
     let preserve = true;
     for (const [index, row] of placed.entries()) {
         preserve = preserve && row.sameOrigin && spanGeometryUnchanged(row);
+        const incomingCoverage = below.filter((count) => count > 0).length;
         const rowBare = bare || (row.carve.$bareSpans === true && spanGeometryUnchanged(row))
             || (preserve && Array.isArray(row.carve.$spanPattern));
         if (index > 0 && placed[index - 1].section !== row.section) {
@@ -1009,7 +1011,7 @@ function spanRows(placed, bare, rowsOf, ctx) {
         if (Array.isArray(row.carve.$before)) rowsOf[row.section].push(...row.carve.$before);
         const pattern = row.carve.$spanPattern;
         const saved = preserve && Array.isArray(pattern) && pattern.filter((span) => span === null).length === row.cells.length
-            ? restoreSpanPattern(pattern, cells) : cells;
+            ? restoreSpanPattern(pattern, cells, row.carve.$rowIndex === index ? Infinity : incomingCoverage) : cells;
         rowsOf[row.section].push(tag({ type: 'table_row', ...treeFields(row.carve), children: saved }, ctx, row.ptr));
     }
     return width;
@@ -1023,10 +1025,14 @@ function spanGeometryUnchanged(row) {
 }
 
 /** Restore the supplied row's marks while its editable cells retain their original order. */
-function restoreSpanPattern(pattern, cells) {
+function restoreSpanPattern(pattern, cells, covered) {
     let at = 0;
-    return pattern.map((span) => span === null ? cells[at++]
-        : { ...(span === 'colspan' ? COLSPAN_MARK : ROWSPAN_MARK) });
+    let rows = 0;
+    return pattern.flatMap((span) => {
+        if (span === null) return [cells[at++]];
+        if (span === 'rowspan' && rows++ >= covered) return [];
+        return [{ ...(span === 'colspan' ? COLSPAN_MARK : ROWSPAN_MARK) }];
+    });
 }
 
 function saveCell(pm, ctx, ptr) {
