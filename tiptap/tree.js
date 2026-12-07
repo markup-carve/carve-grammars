@@ -972,13 +972,13 @@ function spanRows(placed, bare, rowsOf, ctx) {
     let preserve = true;
     for (const [index, row] of placed.entries()) {
         preserve = preserve && row.sameOrigin && spanGeometryUnchanged(row);
-        const incomingCoverage = below.filter((count) => count > 0).length;
         const rowBare = bare || (row.carve.$bareSpans === true && spanGeometryUnchanged(row))
             || (preserve && Array.isArray(row.carve.$spanPattern));
         if (index > 0 && placed[index - 1].section !== row.section) {
             below = [];
             belowBare = [];
         }
+        const incomingCoverage = below.filter((count) => count > 0).length;
         const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
         const left = groupLeft < 0 ? placed.length - index : groupLeft;
         const cells = [];
