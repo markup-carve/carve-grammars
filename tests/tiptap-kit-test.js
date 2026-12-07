@@ -139,6 +139,65 @@ for (const entry of clauseCases) {
 }
 console.log(`tiptap kit: ${treeCases} supplied trees round-trip through the editor`)
 
+// A span removed in the editor must also remove its stored mark, including a mark in a later row.
+for (const [source, attribute] of [
+    ['| a | < |\n| b | c |\n', 'colspan'],
+    ['| a | b |\n| ^ | c |\n', 'rowspan'],
+]) {
+    const json = treeToProseMirror(carve.parse(source))
+    json.content[0].content[0].content[0].attrs[attribute] = 1
+    const rows = proseMirrorToTree(json).children[0].children[0].children
+    assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== attribute)), `${attribute} mark removed with its count`)
+}
+{
+    const json = treeToProseMirror(carve.parse('| a | b |\n| ^ | c |\n'))
+    json.content[0].content.shift()
+    const rows = proseMirrorToTree(json).children[0].children[0].children
+    assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== 'rowspan')), 'row deletion removes orphaned mark')
+}
+{
+    const json = treeToProseMirror(carve.parse('| a | b |\n| ^ | c |\n| ^ | d |\n'))
+    json.content[0].content.splice(1, 1)
+    const tree = proseMirrorToTree(json)
+    assert.ok(carve.treesEqual(carve.parse(carve.write(tree)), tree), 'middle-row deletion keeps the surviving span mark')
+}
+{
+    const json = treeToProseMirror(carve.parse('| a | b |\n| ^ | c |\n'))
+    json.content[0].content[0].content[0].type = 'tableHeader'
+    json.content[0].content[0].content[1].type = 'tableHeader'
+    const rows = proseMirrorToTree(json).children[0].children.flatMap((section) => section.children ?? [])
+    assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== 'rowspan')), 'head conversion removes cross-section mark')
+}
+{
+    const entry = clauseCases.find((item) => item.id === 'CC-3292')
+    const json = treeToProseMirror(entry.tree)
+    json.content[0].content[1].content[0].attrs.colspan = 2
+    const rows = proseMirrorToTree(json).children[0].children[0].children
+    assert.ok(rows.every((row) => row.children.every((cell) => cell.span !== 'rowspan')), 'middle-row span edit removes stale mark')
+}
+{
+    const json = treeToProseMirror(carve.parse('| a | < |\n| b | c |\n'))
+    const row = json.content[0].content[1]
+    row.content[0].attrs.colspan = 2
+    row.content.pop()
+    const tree = proseMirrorToTree(json)
+    assert.ok(carve.treesEqual(carve.parse(carve.write(tree)), tree), 'new span in an unmarked row reads back')
+}
+{
+    const json = treeToProseMirror(carve.parse('| a | b | < |\n| c | d | e |\n'))
+    json.content[0].content[0].content[0].attrs.rowspan = 2
+    const tree = proseMirrorToTree(json)
+    assert.ok(carve.treesEqual(carve.parse(carve.write(tree)), tree), 'new rowspan marks the unchanged row below')
+}
+{
+    const json = treeToProseMirror(carve.parse('| a | b |\n| ^ | c |\n| d | e |\n'))
+    const row = json.content[0].content[2]
+    row.content[0].attrs.colspan = 2
+    row.content.pop()
+    const tree = proseMirrorToTree(json)
+    assert.ok(carve.treesEqual(carve.parse(carve.write(tree)), tree), 'later edit keeps earlier rowspan mark')
+}
+
 // An engine without treesEqual still gets the source kept.
 {
     const { treesEqual: _unused, ...older } = carve
