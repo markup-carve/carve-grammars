@@ -41,4 +41,14 @@ for (const [run, expected] of [
     assert.equal(covered(textmate, source, 'constant.other.smart_typography.carve'), expected.join(''), `TextMate ${run}`);
     assert.equal(covered(compact, source, 'constant.other.smart_typography.carve'), expected.join(''), `compact TextMate ${run}`);
 }
-console.log(`0.2.1 operator runs: ${(arrows.length + comparisons.length + textRuns.length) * 4} assertions passed`);
+const contextual = [
+    ['a ->= b', ['>=']], ['a -<= b', ['<=']], ['a -!= b', ['!=']],
+    ['{++-+}', ['+-']], ['{=<=x=}', ['<=']], ['{=-->x=}', ['-->']],
+];
+for (const [source, expected] of contextual) {
+    assert.deepEqual(prismSmart(source), expected, `Prism ${source}`);
+    assert.deepEqual(hljsSmart(source), expected, `highlight.js ${source}`);
+    assert.equal(covered(textmate, source, 'constant.other.smart_typography.carve'), expected.join(''), `TextMate ${source}`);
+    assert.equal(covered(compact, source, 'constant.other.smart_typography.carve'), expected.join(''), `compact TextMate ${source}`);
+}
+console.log(`0.2.1 operator runs: ${(arrows.length + comparisons.length + textRuns.length + contextual.length) * 4} assertions passed`);

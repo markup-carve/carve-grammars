@@ -3511,9 +3511,9 @@
         // C2-I-115 and C2-I-117: take an entire operator run before a dash or
         // comparison can claim a substring. Only the closed arrow set is scoped.
         // Consume an invalid operator as one plain-text atom before any dash.
-        'operator-text': { pattern: /(?<![-<>=!])(?=[-<>=!]*[<>=!])(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>|!=|<=|>=)(?![-<>=!]))[-<>=!]{2,}/ },
+        'operator-text': { pattern: /(?<![-<>=!{])(?=[-<>=!]*[<>=!])(?!(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![-<>=!]))[-<>=!]{2,}/ },
         'typography': {
-            pattern: /(?:(?<![-=<>!])(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![-=<>!])|(?<![<>=!])(?:!=|<=|>=)(?![<>=!])|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?:---|--)(?!-{0,3}>)|\{--\}|\.\.\.|(?<![+-])\+-(?![+-])|\(tm\))/,
+            pattern: /(?:(?:(?<![-=<>!])|(?<=\{[-=]))(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![=<>!]|-(?!\}))|(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?:---|--)(?!-{0,3}>)|\{--\}|\.\.\.|(?:(?<![+-])|(?<=\{\+))\+-(?:(?![+-])|(?=\+\}))|\(tm\))/,
             alias: 'constant',
         },
     };
@@ -3564,7 +3564,7 @@
         ['forced-italic', ['italic', 'forced-italic'], 'forced-italic', '/'],
         ['forced-underline', ['underline', 'forced-underline'], 'forced-underline', '_'],
         ['forced-strike', ['strike', 'forced-strike'], 'forced-strike', '~'], ['superscript', ['superscript'], 'superscript', '\\^'],
-        // A deletion's own `-` delimiters would read as a dash.
+        // The deletion's own closing `-` must not become an arrow shaft.
         ['subscript', ['subscript'], 'subscript', ','], ['inserted', ['inserted']], ['deleted', ['deleted', 'operator-text', 'typography']],
     ].forEach(function (pair) {
         var base = inlineContent;
