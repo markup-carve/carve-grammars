@@ -3587,16 +3587,18 @@
             };
             // A literal operator before the closer does not hide an exact
             // arrow in the deletion body.
+            var afterArrowComparison = '(?<=(?<![-<])' + notEscaped + '(?:--->|-->)|(?<![=<])' + notEscaped
+                + '(?:===>|==>)|' + notEscaped
+                + '(?:<--->|<-->|<---(?!>)|<--(?!>)|<===>|<==>|<===(?!>)|<==(?!>)))(?:!=|<=|>=)(?=-\\})';
             content.typography.pattern = new RegExp(content.typography.pattern.source
                 + '|(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==))(?!(?<==)=)(?=[<>!=]{1,2}-\\})'
                 + '|(?:(?<!-)(?:--->|-->))(?=---\\})'
-                + '|(?<=(?<![-<])' + notEscaped + '(?:--->|-->)|(?<![=<])' + notEscaped
-                + '(?:===>|==>)|' + notEscaped
-                + '(?:<--->|<-->|<---(?!>)|<--(?!>)|<===>|<==>|<===(?!>)|<==(?!>)))(?:!=|<=|>=)(?=-\\})'
                 + '|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)(?=[-<>=!]*-\\})');
-            // Prism otherwise loses the preceding arrow after making it a
-            // token, so the following comparison cannot see its left edge.
-            content.typography.greedy = true;
+            // Only the follow-up comparison searches across an already
+            // tokenized arrow. The other matches must retain escape boundaries.
+            content.typography = [content.typography, {
+                pattern: new RegExp(afterArrowComparison), greedy: true, alias: 'constant',
+            }];
         } else if (pair[0] !== 'highlight') {
             content.typography = { ...content.typography,
                 pattern: new RegExp(arrowBeforeBraceLike + '|' + content.typography.pattern.source) };

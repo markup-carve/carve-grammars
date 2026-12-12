@@ -80,6 +80,11 @@ for (const [source, smart] of [
     assert.deepEqual(textmateSmart(textmate, source), smart, `TextMate ${source}`);
     assert.deepEqual(textmateSmart(compact, source), smart, `compact TextMate ${source}`);
 }
+// Prism already scoped this arrow on main; the follow-up comparison must not
+// make its deletion typography rule cross the escaped prefix greedily.
+const escapedPrefix = String.raw`{-a \--->-}`;
+assert.deepEqual(modelSmart(escapedPrefix), ['-->']);
+assert.deepEqual(prismSmart(escapedPrefix), ['-->']);
 for (let length = 2; length <= 12; length++) {
     for (const sign of ['<', '!', '>']) {
         const source = `{=a ${'-'.repeat(length)}${sign}=}`;
@@ -90,4 +95,4 @@ for (let length = 2; length <= 12; length++) {
         assert.deepEqual(textmateSmart(compact, source), smart, `compact TextMate dash run ${source}`);
     }
 }
-console.log('Braced operator follow-ups: six exact fixtures, eleven boundary cases, and 33 dash runs passed');
+console.log('Braced operator follow-ups: six exact fixtures, eleven boundary cases, one Prism regression, and 33 dash runs passed');
