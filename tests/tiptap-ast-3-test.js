@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import * as carve from '@markup-carve/carve'
+import { Window } from 'happy-dom'
 import { proseMirrorToTree, proseMirrorToTreeWithOrigins, treeToProseMirror } from '../tiptap/tree.js'
 import { serializeToCarve } from '../tiptap/source.js'
 
@@ -37,5 +38,36 @@ const lossEngine = { AST_VERSION: '3.0', write: () => {
 } }
 assert.throws(() => serializeToCarve(treeToProseMirror(separateLoss), { engine: lossEngine }), /unspellable link key/)
 assert.equal(writes, 1, 'a link key loss must not rewrite a code span in another block')
+
+const browser = new Window()
+for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'ClipboardEvent']) {
+    if (globalThis[name] === undefined) Object.defineProperty(globalThis, name, {
+        value: name === 'window' ? browser : browser[name], configurable: true, writable: true,
+    })
+}
+const { Editor } = await import('@tiptap/core')
+const { CarveKit } = await import('../tiptap/index.js')
+const editor = new Editor({ extensions: [CarveKit] })
+const editable = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', id: 'paragraph-1', children: [{ type: 'text', id: 'text-1', value: 'Hello' }] },
+] }
+editor.commands.setCarveContent(treeToProseMirror(editable), { emitUpdate: false })
+editor.commands.setTextSelection(3)
+editor.commands.splitBlock()
+const split = proseMirrorToTree(editor.getJSON())
+assert.equal(split.children[0].id, 'paragraph-1')
+assert.equal(split.children[1].id, undefined)
+assert.equal(split.children[0].children[0].id, 'text-1')
+assert.equal(split.children[1].children[0].id, undefined)
+assert.doesNotThrow(() => carve.write(split))
+
+editor.commands.setCarveContent(treeToProseMirror(editable), { emitUpdate: false })
+editor.commands.setTextSelection({ from: 2, to: 4 })
+editor.commands.toggleBold()
+const marked = proseMirrorToTree(editor.getJSON())
+assert.equal(marked.children[0].children[0].id, 'text-1')
+assert.equal(marked.children[0].children[1].children[0].id, undefined)
+assert.doesNotThrow(() => carve.write(marked))
+editor.destroy()
 
 console.log('tiptap AST 3.0: direct write and mixed document round trip')
