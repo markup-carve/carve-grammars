@@ -2047,15 +2047,7 @@
       ],
       [
         "text",
-        " h\na "
-      ],
-      [
-        "operator-text",
-        "!=="
-      ],
-      [
-        "text",
-        " b "
+        " h\na !== b "
       ],
       [
         "operator-text",
@@ -2166,15 +2158,7 @@
       ],
       [
         "source.carve",
-        "a "
-      ],
-      [
-        "source.carve",
-        "!=="
-      ],
-      [
-        "source.carve",
-        " b "
+        "a !== b "
       ],
       [
         "source.carve",
