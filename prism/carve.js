@@ -1044,7 +1044,7 @@
             // construct, and the derived family check below reads lines. Given
             // a bound, at the same 4096 the rest of the file uses.
             pattern: new RegExp(
-                notEscaped + '\\{=(?!=[}])' + forcedBody('=') + '=\\}|'
+                notEscaped + '\\{=(?!=\\})' + forcedBody('=') + '=\\}|'
                 + /(?:(?<=(?:^(?<![^\r\n])|[^\\])(?:\\\\){0,32})(?<![\w=<>!])|(?<=(?:^(?<![^\r\n])|[^\\])(?:\\\\){0,32}\\[<>!]))=(?=\S)(?![>=])/.source
                 + bareRun('=')
                 + /(?<=\S)(?<!(?<!\\)(?:\\\\){0,32}[>!])(?:(?<!(?<!\\)(?:\\\\){0,32}<)=|=(?=[=>]))(?![\p{L}\p{N}])/.source,
@@ -4197,7 +4197,7 @@ if (Prism?.languages.carve) {
                 if (source !== old.source) node[key] = new RegExp(source, old.flags);
             }
             else if (key === 'highlight' && node[key]?.pattern) {
-                node[key].pattern = /(?<!\\)\{=(?!=[}])(?:[^\r\n]|\r?\n(?![ \t\r]*\r?\n)){1,4096}?=\}/;
+                node[key].pattern = /(?<!\\)\{=(?!=\})(?:[^\r\n]|\r?\n(?![ \t\r]*\r?\n)){1,4096}?=\}/;
                 if (node[key].inside) delete node[key].inside.highlight;
                 visit(node[key]);
             }
