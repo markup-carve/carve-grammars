@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Window } from 'happy-dom'
 import { applyLineOptions, lineStart, parseHighlight } from '@markup-carve/carve-grammars/diff'
 import { lineOptionsTransformer } from '@markup-carve/carve-grammars/shiki/line-options'
-import { createHighlighter } from 'shiki'
+import { createHighlighter } from './lib/shiki.js'
 
 assert.deepEqual([...parseHighlight('1,3-5,4,9', 5)].sort(), [1, 3, 4, 5])
 for (const invalid of ['', '0', '01', '1, 2', '3-2', '1,,2', '1-2-3', '1-x']) {

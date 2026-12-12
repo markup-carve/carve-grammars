@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createHighlighter } from 'shiki'
+import { createHighlighter } from './lib/shiki.js'
 import { carveBlankLineTransformer, sourceForShiki } from '../shiki/themes.js'
 
 // Shiki registers a TextMate grammar under its `name`, so consumers load it as `carve`.

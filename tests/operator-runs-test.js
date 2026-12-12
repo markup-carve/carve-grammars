@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Prism from 'prismjs';
 import hljs from 'highlight.js';
-import { createHighlighter } from 'shiki';
+import { createHighlighter } from './lib/shiki.js';
 import carve from '../highlightjs/carve.mjs';
 import { covered, textmateLineTokenizer } from './lib/textmate-lines.js';
 
