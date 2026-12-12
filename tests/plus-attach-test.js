@@ -90,6 +90,8 @@ check('- a +\n', 0, 'plus after item text');
 check('- +a\n', 0, 'plus glued to text');
 check('- a\n```\nx\n```\n+\ny\n', 0, 'a column-0 fence ended the item');
 check('Some\n- +\nnext\n', 0, 'marker line under a paragraph is text');
+check('>no space\n+\n', 0, 'glued quote text is no quote host');
+check('-\titem\n+\n', 0, 'tab after list marker is no item host');
 
 // The attached block keeps its own scopes.
 const fence = tokenizeTextMate('- a\n+\n```\nx\n```\n').find(({ text }) => text === 'x');

@@ -3511,9 +3511,9 @@
         // C2-I-115 and C2-I-117: take an entire operator run before a dash or
         // comparison can claim a substring. Only the closed arrow set is scoped.
         // Consume an invalid operator as one plain-text atom before any dash.
-        'operator-text': { pattern: /(?<![-<>=!{])(?=[-<>=!]*[<>=!])(?!-{2,}=\})(?![<>=!]-{2,}(?![-<>=!]))(?!(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![-<>=!]))[-<>=!]{2,}/ },
+        'operator-text': { pattern: /(?<![-<>=!{])(?!!(?=[-<>=]))(?=[-<>=!]*[<>=!])(?!-{2,}=)(?!-{2,}=\})(?![<>=!]-{2,}(?![-<>=!]))(?!(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![-<>=]))[-<>=!]{2,}/ },
         'typography': {
-            pattern: /(?:(?:(?<![-=<>!])|(?<=\{[-=]))(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![=<>!]|-(?!\}))|(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])|(?:(?<!<)(?<!<-)(?<!<--)(?<!<---)|(?<=<)(?=-{4,}))-{2,}(?!-{0,3}>)|\{--\}|\.\.\.|(?:(?<![+-])|(?<=\{\+))\+-(?:(?![+-])|(?=\+\}))|\(tm\))/,
+            pattern: /(?:(?:(?<![-=<>])|(?<=\{[-=]))(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![=<>]|-(?!\}))|(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])|(?:(?<!<)(?<!<-)(?<!<--)(?<!<---)|(?<=<)(?=-{4,}))-{2,}(?!-{0,3}>)|\{--\}|\.\.\.|(?:(?<![+-])|(?<=\{\+))\+-(?:(?![+-])|(?=\+\}))|\(tm\))/,
             alias: 'constant',
         },
     };
@@ -4625,7 +4625,7 @@ if (Prism?.languages.carve) {
     // effect also turns on the next line, so it is scoped regardless of it.
     // Keep these sources identical in prism/carve.js and highlightjs/carve.js.
     const PLUS_ITEM_MARKER = '(?:[-*]|[0-9]{1,9}[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)[.)]|\\.)(?:\\{[^}\\r\\n]{0,4096}\\})?';
-    const PLUS_HOST_LINE = '(?:\\uFEFF)?(?:[ \\t]*>[^\\n]*[^ \\t\\r\\n>][^\\n]*|[ \\t]*' + PLUS_ITEM_MARKER + '[ \\t]+[^ \\t\\r\\n][^\\n]*)';
+    const PLUS_HOST_LINE = '(?:\\uFEFF)?(?:[ \\t]*> [^\\n]*[^ \\t\\r\\n>][^\\n]*|[ \\t]*' + PLUS_ITEM_MARKER + ' [ \\t]*[^ \\t\\r\\n][^\\n]*)';
     // A line that keeps the host open: an indented or quoted line, or a lazy
     // text line. Blank and `>`-only lines, a lone `+` and a column-0 block
     // opener end the run. (The break alternation is not spelled `-{3,}|...`
@@ -4650,8 +4650,8 @@ if (Prism?.languages.carve) {
         content['operator-text'] = { ...invalid, pattern: new RegExp(invalid.pattern.source.replace('(?=[-<>=!]*[<>=!])', `(?!${arrow}(?==\\}))(?!(?:!=|<=|>=)(?==\\}))(?=[-<>=!]*[<>=!])`)) };
         const smart = content.typography;
         content.typography = { ...smart, pattern: new RegExp(smart.pattern.source
-            .replace('(?<![-=<>!])', '(?<!^\\{)(?<![-=<>!])')
-            .replace('(?![=<>!]|-(?!\\}))', '(?:(?<!=)|(?!\\}))(?:(?![=<>!]|-(?!\\}))|(?==\\}))')
+            .replace('(?<![-=<>])', '(?<!^\\{)(?<![-=<>])')
+            .replace('(?![=<>]|-(?!\\}))', '(?:(?<!=)|(?!\\}))(?:(?![=<>]|-(?!\\}))|(?==\\}))')
             .replace('(?![<>=!])', '(?:(?![<>=!])|(?==\\}))')) };
         grammar.highlight.inside = {
             'long-operator-text': { pattern: /(?<![-<>=!])-{4,}>=(?=\})/ },

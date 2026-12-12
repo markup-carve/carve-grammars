@@ -2138,10 +2138,10 @@ function isolateResumeMatchers(mode) {
 
     // C2-I-115 and C2-I-117: exact arrow and comparison runs only. The
     // boundary guards keep longer operators as text, including their equals.
-    const OPERATOR_TEXT = { begin: /(?<![-<>=!{])(?=[-<>=!]*[<>=!])(?!-{2,}=\})(?![<>=!]-{2,}(?![-<>=!]))(?!(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![-<>=!]))[-<>=!]{2,}/, relevance: 0 };
+    const OPERATOR_TEXT = { begin: /(?<![-<>=!{])(?!!(?=[-<>=]))(?=[-<>=!]*[<>=!])(?!-{2,}=)(?!-{2,}=\})(?![<>=!]-{2,}(?![-<>=!]))(?!(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![-<>=]))[-<>=!]{2,}/, relevance: 0 };
     const TYPOGRAPHY = {
         className: 'literal',
-        begin: /(?:(?:(?<![-=<>!])|(?<=\{[-=]))(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![=<>!]|-(?!\}))|(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])|(?:(?<!<)(?<!<-)(?<!<--)(?<!<---)|(?<=<)(?=-{4,}))-{2,}(?!-{0,3}>)|\{--\}|\.\.\.|(?:(?<![+-])|(?<=\{\+))\+-(?:(?![+-])|(?=\+\}))|\(tm\))/,
+        begin: /(?:(?:(?<![-=<>])|(?<=\{[-=]))(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![=<>]|-(?!\}))|(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])|(?:(?<!<)(?<!<-)(?<!<--)(?<!<---)|(?<=<)(?=-{4,}))-{2,}(?!-{0,3}>)|\{--\}|\.\.\.|(?:(?<![+-])|(?<=\{\+))\+-(?:(?![+-])|(?=\+\}))|\(tm\))/,
         relevance: 0,
     };
 
@@ -4708,7 +4708,7 @@ function isolateResumeMatchers(mode) {
 
     // Keep these sources identical in prism/carve.js and highlightjs/carve.js.
     const PLUS_ITEM_MARKER = '(?:[-*]|[0-9]{1,9}[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)[.)]|\\.)(?:\\{[^}\\r\\n]{0,4096}\\})?';
-    const PLUS_HOST_LINE = '(?:\\uFEFF)?(?:[ \\t]*>[^\\n]*[^ \\t\\r\\n>][^\\n]*|[ \\t]*' + PLUS_ITEM_MARKER + '[ \\t]+[^ \\t\\r\\n][^\\n]*)';
+    const PLUS_HOST_LINE = '(?:\\uFEFF)?(?:[ \\t]*> [^\\n]*[^ \\t\\r\\n>][^\\n]*|[ \\t]*' + PLUS_ITEM_MARKER + ' [ \\t]*[^ \\t\\r\\n][^\\n]*)';
     // A line that keeps the host open: an indented or quoted line, or a lazy
     // text line. Blank and `>`-only lines, a lone `+` and a column-0 block
     // opener end the run. (The break alternation is not spelled `-{3,}|...`
