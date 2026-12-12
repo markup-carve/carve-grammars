@@ -624,36 +624,23 @@ export function proseMirrorToTreeWithOrigins(doc, options = {}) {
         origins.push(Number.isInteger(index) ? index : undefined);
     }
     const tree = { type: 'document', astVersion: '3.0', ...treeFields(carveOf(doc)), children };
-    dedupeCoreIds(tree);
     ctx.from.set(tree, '');
     return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(doc, ctx.mapping) };
 }
 
-/** ProseMirror may copy a loaded node's core id onto every fragment of an edit. */
-function dedupeCoreIds(tree) {
-    const seen = new Set();
-    const dataFields = new Set(['attrs', 'data', 'metadata', 'resources', 'extensions', 'pos', 'segments', 'marker', 'task', 'stages']);
-    const visit = (node) => {
-        if (typeof node.id === 'string') {
-            if (seen.has(node.id)) delete node.id;
-            else seen.add(node.id);
-        }
-        for (const [key, value] of Object.entries(node)) {
-            if (dataFields.has(key)) continue;
-            if (Array.isArray(value)) {
-                for (const child of value) if (typeof child?.type === 'string') visit(child);
-            } else if (typeof value?.type === 'string') visit(value);
-        }
-    };
-    visit(tree);
-}
-
-/** Each tree path with the pointer of the ProseMirror node or mark its node came from. */
+/** Pointers for saved nodes, keeping a core id on only the first fragment of an editor split. */
 function pointersOf(tree, from) {
     const out = {};
+    let seenIds;
     const visit = (node, path) => {
+        if (typeof node.id === 'string') {
+            seenIds ??= new Set();
+            if (seenIds.has(node.id)) delete node.id;
+            else seenIds.add(node.id);
+        }
         if (from.has(node)) out[path] = from.get(node);
         for (const [key, value] of Object.entries(node)) {
+            if (key === 'data' || key === 'attrs' || key === 'metadata' || key === 'resources') continue;
             if (Array.isArray(value)) {
                 for (const [index, item] of value.entries()) if (typeof item?.type === 'string') visit(item, `${path}/${key}/${index}`);
             } else if (typeof value?.type === 'string') {
