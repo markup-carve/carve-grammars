@@ -4,6 +4,16 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-13
+
+Carve highlighting keeps adjacent smart punctuation scopes inside braced spans.
+
+### Fixes
+
+- Comparisons immediately after an exact arrow keep separate scopes in braced deletion and strong text (#1097).
+- Prism scopes the exact arrow before a smart dash at a deletion closer (#1098).
+- A dash run before a closer-like comparison in braced highlight text gets the exact two- and three-hyphen scopes that carve-js renders (#1099).
+
 ## [0.2.3] - 2026-12-12
 
 Carve highlighting keeps exact arrows and refused long shafts distinct beside other operator characters.

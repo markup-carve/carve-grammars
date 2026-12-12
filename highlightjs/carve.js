@@ -4542,11 +4542,19 @@ function isolateResumeMatchers(mode) {
         mode.contains = [
             ESCAPE, CRITIC_COMMENT, DELIMITED_COMMENT, ...unscoped,
             ...(mode === FORCED_HIGHLIGHT ? [] : [ARROW_BEFORE_BRACE_LIKE]),
+            // Once an exact arrow has been scoped, its final character is a
+            // valid left boundary for the next exact comparison.
+            ...(mode === FORCED_HIGHLIGHT ? [] : [{
+                className: 'literal',
+                begin: /(?<=(?<!-)-->|(?<!-)--->|<--|<---|<-->|<--->|==>|===>|<==|<===|<==>|<===>)(?:!=|<=|>=)(?![<>=!])/,
+                relevance: 0,
+            }]),
             ...(mode === DELETE ? [
                 DELETE_OPERATOR_PREFIX,
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>|<===|<==))(?=--\})/, relevance: 0 },
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==))(?!(?<==)=)(?=[<>!=]{1,2}-\})/, relevance: 0 },
+                { className: 'literal', begin: /(?:(?<!-)(?:--->|-->))(?=---\})/, relevance: 0 },
                 { className: 'literal', begin: /(?<![<>=!])(?:!=|<=|>=)(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?<!-)-{2,}(?=[<!=]*-\})/, relevance: 0 },
                 DELETE_INVALID_AT_EDGE,
@@ -4586,7 +4594,11 @@ function isolateResumeMatchers(mode) {
         begin: /(?<!-)(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?==\})/,
         relevance: 0,
     };
-    const dashAtHighlightCloser = { className: 'literal', begin: /-{2,}(?==\}|[<!=]=?=\}|<={4,}\})/, relevance: 0 };
+    const dashAtHighlightCloser = {
+        className: 'literal',
+        begin: /---(?=(?:---)*[<!]=\})|--(?=(?:--)*[<!]=\})|---(?=(?:--)*[<!]=\})|-{2,}(?==\}|[<!=]=?=\}|<={4,}\})/,
+        relevance: 0,
+    };
     const longArrowTextAtHighlightCloser = { begin: /(?<![-<>=!])-{4,}>(?==\})/, relevance: 0 };
     const invalidAtHighlightCloser = {
         begin: /(?<![-<>=!])(?![-<>=!]*?(?:<===|<==)(?==\}))(?![-<>=!]*?(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?!(?<==)=)(?!(?<==)\})))(?!(?:[-<>=!]*?(?:!=|<=|>=)(?!=\})(?![<>!]|=(?!\}))[-<>=!]*=\}))[-<>=!]+(?==\})/,

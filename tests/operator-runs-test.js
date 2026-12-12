@@ -108,7 +108,7 @@ assert.deepEqual(hljsSmart('{-a -----} tail'), ['----'], 'complete dash run befo
 assert.deepEqual(hljsSmart('{-a ---->-} tail'), [], 'long hyphen arrow run stays text before deletion closer');
 assert.deepEqual(hljsSmart('{-a ----<-} tail'), ['----'], 'long hyphen run before a less-than sign keeps dash scopes');
 assert.deepEqual(hljsSmart('{=a --<=} tail'), ['--'], 'dash before a highlight closer');
-assert.deepEqual(hljsSmart('{=a ----<=} tail'), ['----'], 'long dash run before a highlight closer');
+assert.deepEqual(hljsSmart('{=a ----<=} tail'), ['--', '--'], 'two exact dashes before a highlight closer (#1099)');
 for (const source of ['{-x--} tail', '{-x<->-} tail', '{=x<=>=} tail', '{=x----=} tail']) {
     assert.match(hljs.highlight(source, { language: 'carve' }).value, /<\/span> tail$/, `highlight.js closer ${source}`);
 }

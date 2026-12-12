@@ -3589,7 +3589,12 @@
             // arrow in the deletion body.
             content.typography.pattern = new RegExp(content.typography.pattern.source
                 + '|(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==))(?!(?<==)=)(?=[<>!=]{1,2}-\\})'
+                + '|(?:(?<!-)(?:--->|-->))(?=---\\})'
+                + '|(?<=-->|<--|==>|--->|<---|<==|===>|<-->|<==>|<===|<--->|<===>)(?:!=|<=|>=)(?=-\\})'
                 + '|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)(?=[-<>=!]*-\\})');
+            // Prism otherwise loses the preceding arrow after making it a
+            // token, so the following comparison cannot see its left edge.
+            content.typography.greedy = true;
         } else if (pair[0] !== 'highlight') {
             content.typography = { ...content.typography,
                 pattern: new RegExp(arrowBeforeBraceLike + '|' + content.typography.pattern.source) };
@@ -4672,6 +4677,8 @@ if (Prism?.languages.carve) {
         content['operator-text'] = { ...invalid, pattern: new RegExp(invalid.pattern.source.replace('(?=[-<>=!]*[<>=!])', `(?!${arrow}(?==\\}|=\\}))(?![-<>=!]*?(?:<===|<==)(?==\\}|=\\}))(?!(?:!=|<=|>=)(?==\\}))(?=[-<>=!]*[<>=!])`)) };
         const smart = content.typography;
         content.typography = { ...smart, pattern: new RegExp(smart.pattern.source
+            .replace('(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)',
+                '---(?=(?:---)*[<!]=\\})|--(?=(?:--)*[<!]=\\})|---(?=(?:--)*[<!]=\\})|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)')
             .replace('(?<!-)', '(?<!^\\{)(?<!-)')
             .replace('(?<!=)', '(?<!^\\{)(?<!=)')
             .replace('(?!(?<==)=))(?!=[}])', '(?:(?!(?<==)=)|(?==\\})))(?!=[}])')
