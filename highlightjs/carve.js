@@ -4531,7 +4531,7 @@ function isolateResumeMatchers(mode) {
                 { className: 'literal', begin: /(?<![-<>=!])(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?<![<>=!])(?:!=|<=|>=)(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?<!-)-{2,}(?=[<>=!]*-\})/, relevance: 0 },
-                { begin: /(?<![-<>=!])(?!(?:[-<>=!]*?(?:!=|<=|>=))(?=-\}))(?!--)[-<>=!]{2,}(?=-\})/, relevance: 0 },
+                { begin: /(?<![-<>=!])(?!(?:[-<>=!]*?(?:!=|<=|>=)(?![<>=!])[-<>=!]*-\}))(?!--)[-<>=!]{2,}(?=-\})/, relevance: 0 },
                 { begin: /[<>!=-](?=-\})/, relevance: 0 },
             ] : []),
             ...(nests ? [{ begin: new RegExp(`\\{${d}${d}\\}`), relevance: 0 }] : []),
@@ -4562,8 +4562,15 @@ function isolateResumeMatchers(mode) {
         relevance: 0,
     };
     const dashAtHighlightCloser = { className: 'literal', begin: /-{2,}(?=[<!=]=?=\})/, relevance: 0 };
-    const invalidAtHighlightCloser = { begin: /(?<![<>=!])[-<>=!]+(?==\})/, relevance: 0 };
-    FORCED_HIGHLIGHT.contains.splice(FORCED_HIGHLIGHT.contains.indexOf(OPERATOR_TEXT), 0, arrowAtHighlightCloser, signAtHighlightCloser, dashAtHighlightCloser, invalidAtHighlightCloser);
+    const longArrowTextAtHighlightCloser = { begin: /(?<![-<>=!])-{4,}>(?==\})/, relevance: 0 };
+    const invalidAtHighlightCloser = {
+        begin: /(?<![-<>=!])(?!(?:[-<>=!]*?(?:!=|<=|>=)(?!=\})(?![<>!]|=(?!\}))[-<>=!]*=\}))[-<>=!]+(?==\})/,
+        relevance: 0,
+    };
+    const terminalOperatorText = { begin: /[<>!](?==\})/, relevance: 0 };
+    FORCED_HIGHLIGHT.contains.splice(FORCED_HIGHLIGHT.contains.indexOf(OPERATOR_TEXT), 0,
+        arrowAtHighlightCloser, signAtHighlightCloser, dashAtHighlightCloser,
+        longArrowTextAtHighlightCloser, invalidAtHighlightCloser, terminalOperatorText);
 
     /*
      * A fence inside a container (an item, a description, a footnote or a
