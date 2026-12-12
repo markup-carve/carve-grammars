@@ -39,8 +39,8 @@ function assertRoundTrip(source, label = JSON.stringify(source)) {
         if (!layoutCases.has(label)) throw error
         assert.ok(error instanceof carve.CarveWriteError)
         assert.ok(error.diagnostics.length > 0 && error.diagnostics.every((entry) => entry.code === 'field-unspellable' && entry.path.endsWith('/key')))
-        const { document, layout } = carve.parseWithLayout(source)
-        written = carve.write(document, { layout })
+        const { tree: layoutTree, layout } = carve.parseWithLayout(source)
+        written = carve.write(layoutTree, { layout })
     }
     assert.ok(carve.treesEqual(carve.parse(written), tree), `${label}: written source reads back`)
     assert.strictEqual(serializeToCarve(json, { engine, source }), source, `${label}: unedited source is kept byte for byte`)
