@@ -61,6 +61,8 @@ for (const source of ['{=a {-->x=}', '{=a -->} b=}']) {
     assert.deepEqual(prismSmart(source), ['-->'], `Prism literal brace ${source}`);
 }
 assert.deepEqual(hljsSmart('{-a <=-} tail'), ['<='], 'comparison at deletion closer');
+assert.deepEqual(hljsSmart('{-a <=---} tail'), ['<=--'], 'comparison and dash at deletion closer');
+assert.deepEqual(hljsSmart('{=a <=--=} tail'), ['<=--'], 'comparison and dash at highlight closer');
 assert.deepEqual(hljsSmart('{=a --<=} tail'), ['--'], 'dash before a highlight closer');
 assert.deepEqual(hljsSmart('{=a ----<=} tail'), ['----'], 'long dash run before a highlight closer');
 for (const source of ['{-x--} tail', '{-x<->-} tail', '{=x<=>=} tail', '{=x----=} tail']) {
