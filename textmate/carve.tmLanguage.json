@@ -14897,6 +14897,17 @@
     "highlight_content_in_closed_run": {
       "patterns": [
         {
+          "match": "(?<!-)-{4,}>(?==\\})"
+        },
+        {
+          "match": "(?:(?<![-<>=!])|(?<=\\{=))(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?==\\})",
+          "name": "constant.other.smart_typography.carve"
+        },
+        {
+          "match": "(?<!-)(?:(?<![<>=!])|(?<=\\{=))(?:!=|<=|>=)(?==\\})",
+          "name": "constant.other.smart_typography.carve"
+        },
+        {
           "name": "constant.character.escape.carve",
           "match": "\\\\."
         },
