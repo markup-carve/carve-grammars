@@ -1,8 +1,10 @@
 // C2-I-115 and C2-I-117: a smart token needs its entire operator run.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Prism from 'prismjs';
 import hljs from 'highlight.js';
+import { createHighlighter } from 'shiki';
 import carve from '../highlightjs/carve.mjs';
 import { covered, textmateLineTokenizer } from './lib/textmate-lines.js';
 
@@ -13,7 +15,7 @@ const textmate = await textmateLineTokenizer(resolve('textmate/carve.tmLanguage.
 const compact = await textmateLineTokenizer(resolve('textmate/carve.compact.tmLanguage.json'));
 const arrows = ['-->', '<--', '<-->', '==>', '<==', '<==>', '--->', '<---', '<--->', '===>', '<===', '<===>'];
 const comparisons = ['!=', '<=', '>='];
-const textRuns = ['->', '<-', '=>', '<->', '<=>', '---->', '<====',  '-<--', '====>', '!==', '>>=', '<<=', '>=>', '<=<', '=>=', '!=!'];
+const textRuns = ['->', '<-', '=>', '<->', '<=>', '---->', '<====', '====>', '!==', '>>=', '<<=', '>=>', '<=<', '=>=', '!=!'];
 
 function prismSmart(source) {
     const found = [];
@@ -42,9 +44,19 @@ for (const [run, expected] of [
     assert.equal(covered(compact, source, 'constant.other.smart_typography.carve'), expected.join(''), `compact TextMate ${run}`);
 }
 const contextual = [
+    ['a >--> b', ['-->']], ['a -==> b', ['==>']],
+    ['a !------> b', []], ['a <----- b', []], ['a ---->= b', []],
+    ['a !<------ b', []], ['a ><------ b', []], ['a =<------ b', []],
+    ['{*a >--> b*}', ['-->']], ['{*a -==> b*}', ['==>']],
+    ['{*a <---- b*}', []], ['{*a !------> b*}', []],
+    ['{=a -==>- b=}', ['==>']], ['{=a ===> b=}', ['===>']],
+    ['{=a >-->} b=}', ['-->']], ['{*a >-->} b*}', ['-->']],
+    ['{=a -==>=}', ['==>']], ['{=a >-->=}', ['-->']],
+    ['{-a !<---}', ['<--']], ['{-a !<----}', ['<---']],
+    ['{=a <<==} b=}', []],
     ['a ->= b', ['>=']], ['a -<= b', ['<=']], ['a -!= b', ['!=']],
     ['a >-- b', ['--']], ['a=-- b', ['--']], ['a !-- b', ['--']], ['a >--- b', ['---']],
-    ['a >---- b', ['----']], ['a <---- b', ['----']],
+    ['a >---- b', ['----']], ['a <---- b', []], ['a -<-- b', ['<--']],
     ['a --------> b', []], ['a -->> b', ['-->']], ['a -->< b', ['-->']], ['a <==< b', ['<==']],
     ['a --< b', ['--']], ['a -->- b', ['-->']], ['a --! b', ['--']],
     ['a--=b', ['--']], ['a---=b', ['---']], ['a-->!b', ['-->']], ['a!-->b', ['-->']], ['a<--!b', ['<--']],
@@ -62,6 +74,21 @@ for (const [source, expected] of contextual) {
     assert.deepEqual(hljsSmart(source), expected, `highlight.js ${source}`);
     assert.equal(covered(textmate, source, 'constant.other.smart_typography.carve'), expected.join(''), `TextMate ${source}`);
     assert.equal(covered(compact, source, 'constant.other.smart_typography.carve'), expected.join(''), `compact TextMate ${source}`);
+}
+const shiki = await createHighlighter({
+    themes: ['github-light'],
+    langs: [JSON.parse(readFileSync(resolve('textmate/carve.tmLanguage.json'), 'utf8'))],
+});
+for (const [source, expected] of [
+    ['a >--> b', '-->'], ['a -==> b', '==>'],
+    ['a <---- b', ''], ['a !------> b', ''],
+]) {
+    const scoped = shiki.codeToTokens(source, {
+        lang: 'carve', theme: 'github-light', includeExplanation: true,
+    }).tokens.flatMap((line) => line.flatMap((token) => (token.explanation ?? [])
+        .filter((entry) => entry.scopes.some((scope) => scope.scopeName === 'constant.other.smart_typography.carve'))
+        .map((entry) => entry.content))).join('');
+    assert.equal(scoped, expected, `Shiki ${source}`);
 }
 for (const tokenizer of [textmate, compact]) {
     for (const [source, run] of [['{-a ----} tail', '---'], ['{-a -----} tail', '----']]) {
