@@ -13,6 +13,8 @@ Carve highlighting keeps exact arrows and refused long shafts distinct beside ot
 - Prism, highlight.js, TextMate, compact TextMate, and Shiki scope valid arrow suffixes after unrelated operators (#1091).
 - Long hyphen shafts after `<` stay plain text, including runs longer than four (#1090).
 - Refused long arrow shafts stay plain text beside other operators without leaking a dash or comparison scope (#1092).
+- Prism leaves a braced highlight closer plain after a long arrow (#1094).
+- Braced spans keep exact arrow scopes beside real and closer-like delimiter runs in Prism, highlight.js, TextMate, compact TextMate, and Shiki (#1095).
 
 ## [0.2.2] - 2026-12-12
 

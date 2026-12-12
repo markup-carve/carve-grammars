@@ -45,6 +45,7 @@ for (const file of [
     'tests/attribute-value-class-test.js',
     'tests/strike-arrow-test.js',
     'tests/operator-runs-test.js',
+    'tests/braced-operator-scopes-test.js',
     'tests/closed-inline-time-test.js',
     'tests/prism-attribute-time-test.js',
     'tests/shiki-blank-lines-test.js',

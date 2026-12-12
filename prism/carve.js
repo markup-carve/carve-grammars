@@ -3557,6 +3557,9 @@
         };
         return nestedRules[name];
     }
+    // At a braced content edge, a closer-like run belongs to the enclosing
+    // span. It cannot extend an exact arrow immediately before it.
+    var arrowBeforeBraceLike = '(?<!\\{)(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>))(?==\\})';
     [
         ['bold', ['bold'], 'forced-bold', '\\*'], ['italic', ['italic'], 'forced-italic', '/'],
         ['underline', ['underline'], 'forced-underline', '_'], ['strike', ['strike'], 'forced-strike', '~'],
@@ -3577,11 +3580,23 @@
             }
         });
         if (pair[0] === 'deleted') {
-            // The final hyphen is the closer. Match an exact arrow before it.
+            // The final hyphen is the closer; one preceding hyphen can be text.
             content.typography = {
-                pattern: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?=-\})/,
+                pattern: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?=-\})|(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>|<===|<==))(?=--\})/,
                 alias: 'constant',
             };
+            // A literal operator before the closer does not hide an exact
+            // arrow in the deletion body.
+            content.typography.pattern = new RegExp(content.typography.pattern.source
+                + '|(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==))(?!(?<==)=)(?=[<>!=]{1,2}-\\})'
+                + '|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)(?=[-<>=!]*-\\})');
+        } else if (pair[0] !== 'highlight') {
+            content.typography = { ...content.typography,
+                pattern: new RegExp(arrowBeforeBraceLike + '|' + content.typography.pattern.source) };
+        }
+        if (pair[0] === 'forced-bold') {
+            var invalid = content['operator-text'];
+            content['operator-text'] = { ...invalid, pattern: new RegExp('(?!(?:-{4,}|={4,})>-{2,}(?=\\}))' + invalid.pattern.source) };
         }
         (inline[pair[0]] || Prism.languages.carve[pair[0]]).inside = content;
     });
@@ -4654,14 +4669,15 @@ if (Prism?.languages.carve) {
         const content = grammar.highlight.inside;
         const arrow = '(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)';
         const invalid = content['operator-text'];
-        content['operator-text'] = { ...invalid, pattern: new RegExp(invalid.pattern.source.replace('(?=[-<>=!]*[<>=!])', `(?!${arrow}(?==\\}|=\\}))(?!(?:!=|<=|>=)(?==\\}))(?=[-<>=!]*[<>=!])`)) };
+        content['operator-text'] = { ...invalid, pattern: new RegExp(invalid.pattern.source.replace('(?=[-<>=!]*[<>=!])', `(?!${arrow}(?==\\}|=\\}))(?![-<>=!]*?(?:<===|<==)(?==\\}|=\\}))(?!(?:!=|<=|>=)(?==\\}))(?=[-<>=!]*[<>=!])`)) };
         const smart = content.typography;
         content.typography = { ...smart, pattern: new RegExp(smart.pattern.source
             .replace('(?<!-)', '(?<!^\\{)(?<!-)')
             .replace('(?<!=)', '(?<!^\\{)(?<!=)')
             .replace('(?!(?<==)=))(?!=[}])', '(?:(?!(?<==)=)|(?==\\})))(?!=[}])')
             .replace('(?!=[}])', '(?:(?!=[}])|(?==\\}))(?!(?<==)\\})')
-            .replace('(?![<>=!])', '(?:(?![<>=!])|(?==\\}))')) };
+            .replace('(?![<>=!])', '(?:(?![<>=!])|(?==\\}))')
+            .replace('(?:!=|<=|>=)(?:(?![<>=!])|(?==\\}))', '(?:!=|<=|>=)(?:(?![<>=!])|(?==\\}))(?!\\})')) };
         grammar.highlight.inside = {
             'long-operator-text': { pattern: /(?<![-<>=!])-{4,}>=(?=\})/ },
             ...content,
