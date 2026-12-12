@@ -4650,9 +4650,13 @@ if (Prism?.languages.carve) {
         content['operator-text'] = { ...invalid, pattern: new RegExp(invalid.pattern.source.replace('(?=[-<>=!]*[<>=!])', `(?!${arrow}(?==\\}))(?!(?:!=|<=|>=)(?==\\}))(?=[-<>=!]*[<>=!])`)) };
         const smart = content.typography;
         content.typography = { ...smart, pattern: new RegExp(smart.pattern.source
-            .replace('(?<![-=<>!])', '(?<![-=<>!{])')
-            .replace('(?![=<>!]|-(?!\\}))', '(?:(?![=<>!}]|-(?!\\}))|(?==\\}))')
-            .replace('(?![<>=!])', '(?:(?![<>=!}])|(?==\\}))')) };
+            .replace('(?<![-=<>!])', '(?<!^\\{)(?<![-=<>!])')
+            .replace('(?![=<>!]|-(?!\\}))', '(?:(?<!=)|(?!\\}))(?:(?![=<>!]|-(?!\\}))|(?==\\}))')
+            .replace('(?![<>=!])', '(?:(?![<>=!])|(?==\\}))')) };
+        grammar.highlight.inside = {
+            'long-operator-text': { pattern: /(?<![-<>=!])-{4,}>?=(?=\})/ },
+            ...content,
+        };
     }
     Prism.languages.carve = {
         'plus-attach': plusAttach,
