@@ -1,6 +1,9 @@
 import { proseMirrorToTreeWithOrigins, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
+    if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
+        throw new TypeError('The Carve kit needs an AST 3.0 engine (carve-js 0.2.1 or later)');
+    }
     for (const name of names) {
         if (typeof engine?.[name] !== 'function') {
             throw new TypeError(`The Carve kit needs the carve-js engine: pass { engine } with a ${name}() function`);
@@ -140,6 +143,27 @@ function nodeAt(tree, path) {
     return node;
 }
 
+/** Code and text leaves with a line feed below a writer-reported node. */
+function lineFedLeaves(node, found) {
+    if (node === null || typeof node !== 'object') return;
+    if ((node.type === 'code' || node.type === 'text') && typeof node.value === 'string' && node.value.includes('\n')) found.add(node);
+    for (const child of node.children ?? []) lineFedLeaves(child, found);
+    for (const child of node.title ?? []) lineFedLeaves(child, found);
+}
+
+/** Recoverable leaves of a line block named by a writer loss on one of its lines. */
+function lineFedInLineBlock(tree, pointer, found) {
+    let path = String(pointer ?? '').replace(/\/value$/, '');
+    while (path !== '') {
+        const node = nodeAt(tree, path);
+        if (node?.type === 'line_block') {
+            lineFedLeaves(node, found);
+            return;
+        }
+        path = path.slice(0, path.lastIndexOf('/'));
+    }
+}
+
 /**
  * `engine.write(tree)`, with the line feeds it refuses read again. The HTML input stream turns a lone
  * CR, which is content (C2-B-010), into a line feed (C2-H-195 row 1). Code first loses the spaces and
@@ -154,9 +178,19 @@ function writeSpellable(engine, tree, options) {
             return engine.write(tree, options);
         } catch (error) {
             if (!Array.isArray(error?.diagnostics)) throw error;
-            refused = error.diagnostics.map((entry) => nodeAt(tree, String(entry.path ?? '').replace(/\/value$/, '')))
-                .filter((node) => (node?.type === 'code' || node?.type === 'text') && typeof node.value === 'string' && node.value.includes('\n'));
-            if (refused.length === 0) throw error;
+            refused = new Set();
+            for (const entry of error.diagnostics) {
+                const nearby = new Set();
+                const pointer = String(entry.path ?? '').replace(/\/value$/, '');
+                lineFedLeaves(nodeAt(tree, pointer), nearby);
+                const valueLoss = entry.code === 'field-unspellable' && String(entry.path).endsWith('/value') &&
+                    ['text', 'code'].includes(nodeAt(tree, pointer)?.type);
+                const lineLoss = entry.code === 'structure-unspellable' &&
+                    ['line', 'line_block', 'text', 'code'].includes(nodeAt(tree, pointer)?.type);
+                if (nearby.size === 0 && (lineLoss || valueLoss)) lineFedInLineBlock(tree, pointer, nearby);
+                for (const node of nearby) refused.add(node);
+            }
+            if (refused.size === 0) throw error;
         }
         for (const node of refused) node.value = node.value.replace(LINE_FEEDS, round === 0 && node.type === 'code' ? '\n' : ' ');
     }
@@ -181,7 +215,7 @@ export function serializeToCarve(doc, options = {}) {
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
     const host = { ...engine, treesEqual: equal };
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
-    const original = withLayout?.document ?? engine.parse(options.source, options.parse);
+    const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
     let full;
     try {

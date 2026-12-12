@@ -543,7 +543,7 @@ function loadLeaf(node, marks, open, state) {
     switch (node.type) {
         case 'text':
             if (node.value === '') return inlineAtom(node, marks);
-            if (node.attrs === undefined && node.data === undefined && node.metadata === undefined &&
+            if (node.id === undefined && node.attrs === undefined && node.data === undefined && node.metadata === undefined &&
                 node.dir === undefined && node.lang === undefined) return withMarks({ type: 'text', text: node.value }, marks);
             {
                 const metadata = fields(node, ['value']);
@@ -623,17 +623,24 @@ export function proseMirrorToTreeWithOrigins(doc, options = {}) {
         const index = carveOf(pm).$index;
         origins.push(Number.isInteger(index) ? index : undefined);
     }
-    const tree = { type: 'document', astVersion: '2.0', ...treeFields(carveOf(doc)), children };
+    const tree = { type: 'document', astVersion: '3.0', ...treeFields(carveOf(doc)), children };
     ctx.from.set(tree, '');
     return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(doc, ctx.mapping) };
 }
 
-/** Each tree path with the pointer of the ProseMirror node or mark its node came from. */
+/** Pointers for saved nodes, keeping a core id on only the first fragment of an editor split. */
 function pointersOf(tree, from) {
     const out = {};
+    let seenIds;
     const visit = (node, path) => {
+        if (typeof node.id === 'string') {
+            seenIds ??= new Set();
+            if (seenIds.has(node.id)) delete node.id;
+            else seenIds.add(node.id);
+        }
         if (from.has(node)) out[path] = from.get(node);
         for (const [key, value] of Object.entries(node)) {
+            if (key === 'data' || key === 'attrs' || key === 'metadata' || key === 'resources') continue;
             if (Array.isArray(value)) {
                 for (const [index, item] of value.entries()) if (typeof item?.type === 'string') visit(item, `${path}/${key}/${index}`);
             } else if (typeof value?.type === 'string') {
