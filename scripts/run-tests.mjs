@@ -43,6 +43,7 @@ for (const file of [
     'tests/metadata-and-tag-names-test.js',
     'tests/attribute-value-class-test.js',
     'tests/strike-arrow-test.js',
+    'tests/operator-runs-test.js',
     'tests/closed-inline-time-test.js',
     'tests/prism-attribute-time-test.js',
     'tests/shiki-blank-lines-test.js',

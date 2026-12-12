@@ -133,5 +133,15 @@
     "id": "CC-011",
     "source": "spec/0.2/conformance/clause-cases.json",
     "input": ".  . a"
+  },
+  {
+    "id": "0.2.1-arrows",
+    "source": "spec/0.2/syntax-inline.md#C2-I-115",
+    "input": "a --> b <-- c <--> d ==> e <== f <==> g\nh ---> i <--- j <---> k ===> l <=== m <===> n\n"
+  },
+  {
+    "id": "0.2.1-operator-text",
+    "source": "spec/0.2/syntax-inline.md#C2-I-117",
+    "input": "a -> b <- c => d <-> e <=> f ----> g <==== h\na !== b >>= c <<= d >=> e <=< f =>= g\n"
   }
 ]

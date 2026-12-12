@@ -1771,5 +1771,467 @@
         ".  . a"
       ]
     ]
+  },
+  "0.2.1-arrows": {
+    "prism": [
+      [
+        "text",
+        "a "
+      ],
+      [
+        "typography",
+        "-->"
+      ],
+      [
+        "text",
+        " b "
+      ],
+      [
+        "typography",
+        "<--"
+      ],
+      [
+        "text",
+        " c "
+      ],
+      [
+        "typography",
+        "<-->"
+      ],
+      [
+        "text",
+        " d "
+      ],
+      [
+        "typography",
+        "==>"
+      ],
+      [
+        "text",
+        " e "
+      ],
+      [
+        "typography",
+        "<=="
+      ],
+      [
+        "text",
+        " f "
+      ],
+      [
+        "typography",
+        "<==>"
+      ],
+      [
+        "text",
+        " g\nh "
+      ],
+      [
+        "typography",
+        "--->"
+      ],
+      [
+        "text",
+        " i "
+      ],
+      [
+        "typography",
+        "<---"
+      ],
+      [
+        "text",
+        " j "
+      ],
+      [
+        "typography",
+        "<--->"
+      ],
+      [
+        "text",
+        " k "
+      ],
+      [
+        "typography",
+        "===>"
+      ],
+      [
+        "text",
+        " l "
+      ],
+      [
+        "typography",
+        "<==="
+      ],
+      [
+        "text",
+        " m "
+      ],
+      [
+        "typography",
+        "<===>"
+      ],
+      [
+        "text",
+        " n\n"
+      ]
+    ],
+    "highlightjs": "a <span class=\"hljs-literal\">--&gt;</span> b <span class=\"hljs-literal\">&lt;--</span> c <span class=\"hljs-literal\">&lt;--&gt;</span> d <span class=\"hljs-literal\">==&gt;</span> e <span class=\"hljs-literal\">&lt;==</span> f <span class=\"hljs-literal\">&lt;==&gt;</span> g\nh <span class=\"hljs-literal\">---&gt;</span> i <span class=\"hljs-literal\">&lt;---</span> j <span class=\"hljs-literal\">&lt;---&gt;</span> k <span class=\"hljs-literal\">===&gt;</span> l <span class=\"hljs-literal\">&lt;===</span> m <span class=\"hljs-literal\">&lt;===&gt;</span> n\n",
+    "textmate": [
+      [
+        "source.carve",
+        "a "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "-->"
+      ],
+      [
+        "source.carve",
+        " b "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "<--"
+      ],
+      [
+        "source.carve",
+        " c "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "<-->"
+      ],
+      [
+        "source.carve",
+        " d "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "==>"
+      ],
+      [
+        "source.carve",
+        " e "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "<=="
+      ],
+      [
+        "source.carve",
+        " f "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "<==>"
+      ],
+      [
+        "source.carve",
+        " g"
+      ],
+      [
+        "",
+        "\n"
+      ],
+      [
+        "source.carve",
+        "h "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "--->"
+      ],
+      [
+        "source.carve",
+        " i "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "<---"
+      ],
+      [
+        "source.carve",
+        " j "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "<--->"
+      ],
+      [
+        "source.carve",
+        " k "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "===>"
+      ],
+      [
+        "source.carve",
+        " l "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "<==="
+      ],
+      [
+        "source.carve",
+        " m "
+      ],
+      [
+        "source.carve constant.other.smart_typography.carve",
+        "<===>"
+      ],
+      [
+        "source.carve",
+        " n"
+      ],
+      [
+        "",
+        "\n"
+      ],
+      [
+        "source.carve",
+        ""
+      ]
+    ]
+  },
+  "0.2.1-operator-text": {
+    "prism": [
+      [
+        "text",
+        "a "
+      ],
+      [
+        "operator-text",
+        "->"
+      ],
+      [
+        "text",
+        " b "
+      ],
+      [
+        "operator-text",
+        "<-"
+      ],
+      [
+        "text",
+        " c "
+      ],
+      [
+        "operator-text",
+        "=>"
+      ],
+      [
+        "text",
+        " d "
+      ],
+      [
+        "operator-text",
+        "<->"
+      ],
+      [
+        "text",
+        " e "
+      ],
+      [
+        "operator-text",
+        "<=>"
+      ],
+      [
+        "text",
+        " f "
+      ],
+      [
+        "operator-text",
+        "---->"
+      ],
+      [
+        "text",
+        " g "
+      ],
+      [
+        "operator-text",
+        "<===="
+      ],
+      [
+        "text",
+        " h\na "
+      ],
+      [
+        "operator-text",
+        "!=="
+      ],
+      [
+        "text",
+        " b "
+      ],
+      [
+        "operator-text",
+        ">>="
+      ],
+      [
+        "text",
+        " c "
+      ],
+      [
+        "operator-text",
+        "<<="
+      ],
+      [
+        "text",
+        " d "
+      ],
+      [
+        "operator-text",
+        ">=>"
+      ],
+      [
+        "text",
+        " e "
+      ],
+      [
+        "operator-text",
+        "<=<"
+      ],
+      [
+        "text",
+        " f "
+      ],
+      [
+        "operator-text",
+        "=>="
+      ],
+      [
+        "text",
+        " g\n"
+      ]
+    ],
+    "highlightjs": "a -&gt; b &lt;- c =&gt; d &lt;-&gt; e &lt;=&gt; f ----&gt; g &lt;==== h\na !== b &gt;&gt;= c &lt;&lt;= d &gt;=&gt; e &lt;=&lt; f =&gt;= g\n",
+    "textmate": [
+      [
+        "source.carve",
+        "a "
+      ],
+      [
+        "source.carve",
+        "->"
+      ],
+      [
+        "source.carve",
+        " b "
+      ],
+      [
+        "source.carve",
+        "<-"
+      ],
+      [
+        "source.carve",
+        " c "
+      ],
+      [
+        "source.carve",
+        "=>"
+      ],
+      [
+        "source.carve",
+        " d "
+      ],
+      [
+        "source.carve",
+        "<->"
+      ],
+      [
+        "source.carve",
+        " e "
+      ],
+      [
+        "source.carve",
+        "<=>"
+      ],
+      [
+        "source.carve",
+        " f "
+      ],
+      [
+        "source.carve",
+        "---->"
+      ],
+      [
+        "source.carve",
+        " g "
+      ],
+      [
+        "source.carve",
+        "<===="
+      ],
+      [
+        "source.carve",
+        " h"
+      ],
+      [
+        "",
+        "\n"
+      ],
+      [
+        "source.carve",
+        "a "
+      ],
+      [
+        "source.carve",
+        "!=="
+      ],
+      [
+        "source.carve",
+        " b "
+      ],
+      [
+        "source.carve",
+        ">>="
+      ],
+      [
+        "source.carve",
+        " c "
+      ],
+      [
+        "source.carve",
+        "<<="
+      ],
+      [
+        "source.carve",
+        " d "
+      ],
+      [
+        "source.carve",
+        ">=>"
+      ],
+      [
+        "source.carve",
+        " e "
+      ],
+      [
+        "source.carve",
+        "<=<"
+      ],
+      [
+        "source.carve",
+        " f "
+      ],
+      [
+        "source.carve",
+        "=>="
+      ],
+      [
+        "source.carve",
+        " g"
+      ],
+      [
+        "",
+        "\n"
+      ],
+      [
+        "source.carve",
+        ""
+      ]
+    ]
   }
 }
