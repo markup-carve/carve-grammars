@@ -10,10 +10,18 @@ Carve highlighting now follows the final 0.2.1 operator syntax.
 
 ### Fixes
 
-- Prism, highlight.js, TextMate and compact TextMate scope only the twelve exact arrow spellings and exact comparison signs. Short arrows and longer or compound operators stay text (C2-I-115, C2-I-117, markup-carve/carve#8096, #8098).
+- Prism, highlight.js, TextMate and compact TextMate scope only the twelve exact arrow spellings and exact comparison signs. Short arrows and longer or compound operators stay text (C2-I-115, C2-I-117, markup-carve/carve#8096, #8098, #1069).
 - The equals signs in those text operators cannot be mistaken for smart punctuation or a bare highlight mark (C2-W-147, markup-carve/carve#8109).
 - The Tiptap kit writes and keeps AST 3.0 trees, so editor saves work again with carve-js 0.2.1 (#1070, #1071).
+- An arrow immediately before a braced highlight closer keeps its smart typography scope in Prism, highlight.js, TextMate and compact TextMate (#1072, #1074).
+- highlight.js scopes a heading directly after a frontmatter closer (#1068, #1075).
+- The Tiptap kit preserves authored table span marks beside count-only spans, including untouched rows after an edit (#1065, #1067).
+- The Tiptap kit keeps host identity metadata on text nodes through editor conversions (#1058).
 
+### Improvements
+
+- The column-0 plus that attaches a block to a list item or quote receives its marker scope in all shipped highlighters (#1060).
+- Semantic attribute-span names have direct grammar coverage (#1063).
 
 ## [0.2.1] - 2026-12-04
 
