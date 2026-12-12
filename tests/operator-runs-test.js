@@ -57,4 +57,10 @@ for (const [source, expected] of contextual) {
     assert.equal(covered(textmate, source, 'constant.other.smart_typography.carve'), expected.join(''), `TextMate ${source}`);
     assert.equal(covered(compact, source, 'constant.other.smart_typography.carve'), expected.join(''), `compact TextMate ${source}`);
 }
+for (const source of ['{=a {-->x=}', '{=a -->} b=}']) {
+    assert.deepEqual(prismSmart(source), ['-->'], `Prism literal brace ${source}`);
+}
+for (const source of ['{-x--} tail', '{-x<->-} tail', '{=x<=>=} tail', '{=x----=} tail']) {
+    assert.match(hljs.highlight(source, { language: 'carve' }).value, /<\/span> tail$/, `highlight.js closer ${source}`);
+}
 console.log(`0.2.1 operator runs: ${(arrows.length + comparisons.length + textRuns.length + contextual.length) * 4} assertions passed`);
