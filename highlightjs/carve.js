@@ -3,11 +3,15 @@
 function adaptGrammar(grammar, hljs) {
     let paragraphCacheSource;
     const paragraphCache = new Map();
+    const metadataClosers = new Set();
+    function ensureSource(source) {
+        if (source === paragraphCacheSource) return;
+        paragraphCacheSource = source;
+        paragraphCache.clear();
+        metadataClosers.clear();
+    }
     function inParagraph(source, offset) {
-        if (source !== paragraphCacheSource) {
-            paragraphCacheSource = source;
-            paragraphCache.clear();
-        }
+        ensureSource(source);
         let end = offset;
         const visited = [];
         let result = false;
@@ -29,7 +33,8 @@ function adaptGrammar(grammar, hljs) {
                 end = start;
                 continue;
             }
-            result = !/^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}/.test(line);
+            result = !/^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}/.test(line)
+                && !metadataClosers.has(start);
             break;
         }
         for (const position of visited) paragraphCache.set(position, result);
@@ -89,6 +94,18 @@ function adaptGrammar(grammar, hljs) {
         }
     }
     adapt(grammar);
+    // Record only delimiters the grammar actually used to close metadata.
+    // A literal `---` in prose must not interrupt a following paragraph.
+    for (const mode of grammar.contains) {
+        if (mode?.className !== 'meta' || !mode.begin?.source.includes('---')) continue;
+        const closer = mode.starts ?? mode;
+        const prior = closer['on:end'];
+        closer['on:end'] = (match, response) => {
+            ensureSource(match.input);
+            metadataClosers.add(match.index);
+            prior?.(match, response);
+        };
+    }
     const hashHeading = grammar.contains.find(mode => mode?.className === 'section' && mode.begin?.source.includes('#{1,6}'));
     const markerLineHeading = hashHeading['on:begin'];
     hashHeading['on:begin'] = (match, response) => {
