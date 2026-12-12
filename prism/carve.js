@@ -4641,6 +4641,23 @@ if (Prism?.languages.carve) {
         { pattern: RegExp(PLUS_ATTACH_LINE_SOURCE, 'm'), alias: 'punctuation' },
         { pattern: RegExp(PLUS_MARKER_LINE_SOURCE, 'm'), alias: 'punctuation' },
     ];
+    // Inside a braced highlight, the `=` of `=}` is a structural closer.
+    // It does not extend an arrow's operator run (C2-I-115).
+    {
+        const content = grammar.highlight.inside;
+        const arrow = '(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)';
+        const invalid = content['operator-text'];
+        content['operator-text'] = { ...invalid, pattern: new RegExp(invalid.pattern.source.replace('(?=[-<>=!]*[<>=!])', `(?!${arrow}(?==\\}))(?!(?:!=|<=|>=)(?==\\}))(?=[-<>=!]*[<>=!])`)) };
+        const smart = content.typography;
+        content.typography = { ...smart, pattern: new RegExp(smart.pattern.source
+            .replace('(?<![-=<>!])', '(?<!^\\{)(?<![-=<>!])')
+            .replace('(?![=<>!]|-(?!\\}))', '(?:(?<!=)|(?!\\}))(?:(?![=<>!]|-(?!\\}))|(?==\\}))')
+            .replace('(?![<>=!])', '(?:(?![<>=!])|(?==\\}))')) };
+        grammar.highlight.inside = {
+            'long-operator-text': { pattern: /(?<![-<>=!])-{4,}>?=(?=\})/ },
+            ...content,
+        };
+    }
     Prism.languages.carve = {
         'plus-attach': plusAttach,
         'region-marker': region,

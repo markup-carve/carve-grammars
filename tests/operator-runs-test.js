@@ -44,11 +44,32 @@ for (const [run, expected] of [
 const contextual = [
     ['a ->= b', ['>=']], ['a -<= b', ['<=']], ['a -!= b', ['!=']],
     ['{++-+}', ['+-']], ['{=<=x=}', ['<=']], ['{=-->x=}', ['-->']],
+    ['{=a -->=}', ['-->']], ['{=a <--=}', ['<--']],
+    ['{=a <==>=}', ['<==>']], ['{=a <--->=}', ['<--->']],
+    ['{=--> =}', ['-->']], ['a -->=}', ['>=']],
+    ['{===>=}', ['==>']], ['{=<===}', ['<==']],
+    ['{=!==}', ['!=']], ['{=<==}', ['<=']], ['{=>==}', ['>=']],
+    ['{=a ---->=}', []],
 ];
 for (const [source, expected] of contextual) {
     assert.deepEqual(prismSmart(source), expected, `Prism ${source}`);
     assert.deepEqual(hljsSmart(source), expected, `highlight.js ${source}`);
     assert.equal(covered(textmate, source, 'constant.other.smart_typography.carve'), expected.join(''), `TextMate ${source}`);
     assert.equal(covered(compact, source, 'constant.other.smart_typography.carve'), expected.join(''), `compact TextMate ${source}`);
+}
+for (const source of ['{=a {-->x=}', '{=a -->} b=}']) {
+    assert.deepEqual(prismSmart(source), ['-->'], `Prism literal brace ${source}`);
+}
+assert.deepEqual(hljsSmart('{-a <=-} tail'), ['<='], 'comparison at deletion closer');
+assert.deepEqual(hljsSmart('{-a --<=-} tail'), ['--', '<='], 'dash and comparison before deletion closer');
+assert.deepEqual(hljsSmart('{-a <=-<-} tail'), ['<='], 'comparison before another operator at deletion closer');
+assert.deepEqual(hljsSmart('{=a <=-=} tail'), ['<='], 'comparison before another operator at highlight closer');
+assert.deepEqual(hljsSmart('{-a -----} tail'), ['----'], 'complete dash run before deletion closer');
+assert.deepEqual(hljsSmart('{-a ---->-} tail'), [], 'long hyphen arrow run stays text before deletion closer');
+assert.deepEqual(hljsSmart('{-a ----<-} tail'), ['----'], 'long hyphen run before a less-than sign keeps dash scopes');
+assert.deepEqual(hljsSmart('{=a --<=} tail'), ['--'], 'dash before a highlight closer');
+assert.deepEqual(hljsSmart('{=a ----<=} tail'), ['----'], 'long dash run before a highlight closer');
+for (const source of ['{-x--} tail', '{-x<->-} tail', '{=x<=>=} tail', '{=x----=} tail']) {
+    assert.match(hljs.highlight(source, { language: 'carve' }).value, /<\/span> tail$/, `highlight.js closer ${source}`);
 }
 console.log(`0.2.1 operator runs: ${(arrows.length + comparisons.length + textRuns.length + contextual.length) * 4} assertions passed`);
