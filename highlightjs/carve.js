@@ -4521,6 +4521,15 @@ function isolateResumeMatchers(mode) {
         mode.contains = [{ begin: new RegExp(`\\s${d}`), relevance: 0 }, DELIMITED_COMMENT, ...comparison, ...content];
     }
 
+    const unescapedArrow = '(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\)';
+    const comparisonAfterArrow = {
+        className: 'literal',
+        begin: new RegExp('(?<=(?<![-<])' + unescapedArrow + '(?:--->|-->)|(?<![=<])' + unescapedArrow
+            + '(?:===>|==>)|' + unescapedArrow
+            + '(?:<--->|<-->|<---(?!>)|<--(?!>)|<===>|<==>|<===(?!>)|<==(?!>)))(?:!=|<=|>=)(?![<>=!])'),
+        relevance: 0,
+    };
+
     // A braced span holds inline content. Its own bare delimiter is text inside
     // it while a braced span of its kind nests, a code span still open at its
     // closer ends there, and a bare opener whose closer lies only past the
@@ -4544,11 +4553,7 @@ function isolateResumeMatchers(mode) {
             ...(mode === FORCED_HIGHLIGHT ? [] : [ARROW_BEFORE_BRACE_LIKE]),
             // Once an exact arrow has been scoped, its final character is a
             // valid left boundary for the next exact comparison.
-            ...(mode === FORCED_HIGHLIGHT ? [] : [{
-                className: 'literal',
-                begin: /(?<=(?<!-)-->|(?<!-)--->|<--|<---|<-->|<--->|==>|===>|<==|<===|<==>|<===>)(?:!=|<=|>=)(?![<>=!])/,
-                relevance: 0,
-            }]),
+            ...(mode === FORCED_HIGHLIGHT ? [] : [comparisonAfterArrow]),
             ...(mode === DELETE ? [
                 DELETE_OPERATOR_PREFIX,
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?=-\})/, relevance: 0 },

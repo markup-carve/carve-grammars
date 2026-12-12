@@ -59,4 +59,21 @@ for (const [source, html, smart] of [
     assert.deepEqual(textmateSmart(textmate, source), smart, `TextMate ${source}`);
     assert.deepEqual(textmateSmart(compact, source), smart, `compact TextMate ${source}`);
 }
-console.log('Braced operator follow-ups: six exact fixtures passed');
+// An escaped arrow, a refused long shaft, and a longer exact arrow must not
+// give their suffix to the comparison rule.
+for (const [source, smart] of [
+    [String.raw`{-a \-->!=-}`, []],
+    [String.raw`{-a \\-->!=-}`, ['-->', '!=']],
+    ['{-a ====>!=-}', []],
+    ['{-a ---->!=-}', []],
+    ['{-a <====>!=-}', []],
+    ['{-a <---->!=-}', []],
+    ['{*a <-->=} b*}', ['<-->']],
+]) {
+    assert.deepEqual(modelSmart(source), smart, `carve-js ${source}`);
+    assert.deepEqual(prismSmart(source), smart, `Prism ${source}`);
+    assert.deepEqual(hljsSmart(source), smart, `highlight.js ${source}`);
+    assert.deepEqual(textmateSmart(textmate, source), smart, `TextMate ${source}`);
+    assert.deepEqual(textmateSmart(compact, source), smart, `compact TextMate ${source}`);
+}
+console.log('Braced operator follow-ups: six exact fixtures and seven boundary cases passed');
