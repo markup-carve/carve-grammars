@@ -4542,6 +4542,21 @@ function isolateResumeMatchers(mode) {
         ];
     }
 
+    // The `=` of a braced highlight's `=}` is a closer, not an operator
+    // neighbor. Claim an arrow at that edge before the whole-run text sink.
+    const arrowAtHighlightCloser = {
+        className: 'literal',
+        begin: /(?:(?<![-<>=!])|(?<=\{=))(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?==\})/,
+        relevance: 0,
+    };
+    const signAtHighlightCloser = {
+        className: 'literal',
+        begin: /(?<!-)(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?==\})/,
+        relevance: 0,
+    };
+    const longShaftAtHighlightCloser = { begin: /(?<![-<>=!])-{4,}>?=(?=\})/, relevance: 0 };
+    FORCED_HIGHLIGHT.contains.splice(FORCED_HIGHLIGHT.contains.indexOf(OPERATOR_TEXT), 0, longShaftAtHighlightCloser, arrowAtHighlightCloser, signAtHighlightCloser);
+
     /*
      * A fence inside a container (an item, a description, a footnote or a
      * quote), as definitionListLines reads it: it runs to its closer or to the
