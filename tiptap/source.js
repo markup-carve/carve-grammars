@@ -151,15 +151,17 @@ function lineFedLeaves(node, found) {
     for (const child of node.title ?? []) lineFedLeaves(child, found);
 }
 
-/** Recoverable leaves in the smallest reported subtree or its nearest containing subtree. */
-function lineFedNear(tree, pointer, found) {
+/** Recoverable leaves of a line block named by a writer loss on one of its lines. */
+function lineFedInLineBlock(tree, pointer, found) {
     let path = String(pointer ?? '').replace(/\/value$/, '');
-    while (path !== '' && !/^\/children\/\d+$/.test(path)) {
-        lineFedLeaves(nodeAt(tree, path), found);
-        if (found.size > 0) return;
+    while (path !== '') {
+        const node = nodeAt(tree, path);
+        if (node?.type === 'line_block') {
+            lineFedLeaves(node, found);
+            return;
+        }
         path = path.slice(0, path.lastIndexOf('/'));
     }
-    if (path !== '') lineFedLeaves(nodeAt(tree, path), found);
 }
 
 /**
@@ -183,7 +185,9 @@ function writeSpellable(engine, tree, options) {
                 lineFedLeaves(nodeAt(tree, pointer), nearby);
                 const valueLoss = entry.code === 'field-unspellable' && String(entry.path).endsWith('/value') &&
                     ['text', 'code'].includes(nodeAt(tree, pointer)?.type);
-                if (nearby.size === 0 && (entry.code === 'structure-unspellable' || valueLoss)) lineFedNear(tree, pointer, nearby);
+                const lineLoss = entry.code === 'structure-unspellable' &&
+                    ['line', 'line_block', 'text', 'code'].includes(nodeAt(tree, pointer)?.type);
+                if (nearby.size === 0 && (lineLoss || valueLoss)) lineFedInLineBlock(tree, pointer, nearby);
                 for (const node of nearby) refused.add(node);
             }
             if (refused.size === 0) throw error;
