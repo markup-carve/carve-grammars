@@ -15027,16 +15027,49 @@
           }
         },
         {
-          "match": "---(?=(?:---)*[<!]=\\})",
-          "name": "constant.other.smart_typography.carve"
+          "begin": "(?<![<-])---(?=(?:---)*[<!]=\\})",
+          "beginCaptures": {
+            "0": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          },
+          "end": "(?=[<!]=\\})",
+          "patterns": [
+            {
+              "match": "---",
+              "name": "constant.other.smart_typography.carve"
+            }
+          ]
         },
         {
-          "match": "--(?=(?:--)*[<!]=\\})",
-          "name": "constant.other.smart_typography.carve"
+          "begin": "(?<![<-])--(?=(?:--)*[<!]=\\})",
+          "beginCaptures": {
+            "0": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          },
+          "end": "(?=[<!]=\\})",
+          "patterns": [
+            {
+              "match": "--",
+              "name": "constant.other.smart_typography.carve"
+            }
+          ]
         },
         {
-          "match": "---(?=(?:--)*[<!]=\\})",
-          "name": "constant.other.smart_typography.carve"
+          "begin": "(?<![<-])---(?=(?:--)+[<!]=\\})",
+          "beginCaptures": {
+            "0": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          },
+          "end": "(?=[<!]=\\})",
+          "patterns": [
+            {
+              "match": "--",
+              "name": "constant.other.smart_typography.carve"
+            }
+          ]
         },
         {
           "include": "#forced_span_content_in_closed_run"

@@ -68,6 +68,10 @@ for (const [source, smart] of [
     ['{-a ---->!=-}', []],
     ['{-a <====>!=-}', []],
     ['{-a <---->!=-}', []],
+    ['{=a <----<=}', []],
+    ['{=a <-----<=}', []],
+    ['{=a <<----<=}', []],
+    ['{=a <----!=}', []],
     ['{*a <-->=} b*}', ['<-->']],
 ]) {
     assert.deepEqual(modelSmart(source), smart, `carve-js ${source}`);
@@ -76,4 +80,14 @@ for (const [source, smart] of [
     assert.deepEqual(textmateSmart(textmate, source), smart, `TextMate ${source}`);
     assert.deepEqual(textmateSmart(compact, source), smart, `compact TextMate ${source}`);
 }
-console.log('Braced operator follow-ups: six exact fixtures and seven boundary cases passed');
+for (let length = 2; length <= 12; length++) {
+    for (const sign of ['<', '!', '>']) {
+        const source = `{=a ${'-'.repeat(length)}${sign}=}`;
+        const smart = modelSmart(source);
+        assert.deepEqual(prismSmart(source), smart, `Prism dash run ${source}`);
+        assert.deepEqual(hljsSmart(source), smart, `highlight.js dash run ${source}`);
+        assert.deepEqual(textmateSmart(textmate, source), smart, `TextMate dash run ${source}`);
+        assert.deepEqual(textmateSmart(compact, source), smart, `compact TextMate dash run ${source}`);
+    }
+}
+console.log('Braced operator follow-ups: six exact fixtures, eleven boundary cases, and 33 dash runs passed');

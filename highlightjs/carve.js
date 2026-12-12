@@ -4599,11 +4599,15 @@ function isolateResumeMatchers(mode) {
         begin: /(?<!-)(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?==\})/,
         relevance: 0,
     };
-    const dashAtHighlightCloser = {
-        className: 'literal',
-        begin: /---(?=(?:---)*[<!]=\})|--(?=(?:--)*[<!]=\})|---(?=(?:--)*[<!]=\})|-{2,}(?==\}|[<!=]=?=\}|<={4,}\})/,
-        relevance: 0,
-    };
+    const dashRunAtHighlightCloser = [
+        { begin: /(?<![<-])---(?=(?:---)*[<!]=\})/, beginScope: 'literal',
+            end: /(?=[<!]=\})/, contains: [{ className: 'literal', begin: /---/ }], relevance: 0 },
+        { begin: /(?<![<-])--(?=(?:--)*[<!]=\})/, beginScope: 'literal',
+            end: /(?=[<!]=\})/, contains: [{ className: 'literal', begin: /--/ }], relevance: 0 },
+        { begin: /(?<![<-])---(?=(?:--)+[<!]=\})/, beginScope: 'literal',
+            end: /(?=[<!]=\})/, contains: [{ className: 'literal', begin: /--/ }], relevance: 0 },
+    ];
+    const dashAtHighlightCloser = { className: 'literal', begin: /-{2,}(?==\}|[<!=]=?=\}|<={4,}\})/, relevance: 0 };
     const longArrowTextAtHighlightCloser = { begin: /(?<![-<>=!])-{4,}>(?==\})/, relevance: 0 };
     const invalidAtHighlightCloser = {
         begin: /(?<![-<>=!])(?![-<>=!]*?(?:<===|<==)(?==\}))(?![-<>=!]*?(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?!(?<==)=)(?!(?<==)\})))(?!(?:[-<>=!]*?(?:!=|<=|>=)(?!=\})(?![<>!]|=(?!\}))[-<>=!]*=\}))[-<>=!]+(?==\})/,
@@ -4611,7 +4615,8 @@ function isolateResumeMatchers(mode) {
     };
     const terminalOperatorText = { begin: /[<>!](?==\})/, relevance: 0 };
     FORCED_HIGHLIGHT.contains.splice(FORCED_HIGHLIGHT.contains.indexOf(OPERATOR_TEXT), 1,
-        arrowAtHighlightCloser, leftEqualArrowAtHighlightCloser, signAtHighlightCloser, dashAtHighlightCloser,
+        arrowAtHighlightCloser, leftEqualArrowAtHighlightCloser, signAtHighlightCloser,
+        ...dashRunAtHighlightCloser, dashAtHighlightCloser,
         longArrowTextAtHighlightCloser, invalidAtHighlightCloser, terminalOperatorText, operatorTextAtHighlightCloser);
 
     /*

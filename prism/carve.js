@@ -4679,8 +4679,6 @@ if (Prism?.languages.carve) {
         content['operator-text'] = { ...invalid, pattern: new RegExp(invalid.pattern.source.replace('(?=[-<>=!]*[<>=!])', `(?!${arrow}(?==\\}|=\\}))(?![-<>=!]*?(?:<===|<==)(?==\\}|=\\}))(?!(?:!=|<=|>=)(?==\\}))(?=[-<>=!]*[<>=!])`)) };
         const smart = content.typography;
         content.typography = { ...smart, pattern: new RegExp(smart.pattern.source
-            .replace('(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)',
-                '---(?=(?:---)*[<!]=\\})|--(?=(?:--)*[<!]=\\})|---(?=(?:--)*[<!]=\\})|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)')
             .replace('(?<!-)', '(?<!^\\{)(?<!-)')
             .replace('(?<!=)', '(?<!^\\{)(?<!=)')
             .replace('(?!(?<==)=))(?!=[}])', '(?:(?!(?<==)=)|(?==\\})))(?!=[}])')
@@ -4689,6 +4687,22 @@ if (Prism?.languages.carve) {
             .replace('(?:!=|<=|>=)(?:(?![<>=!])|(?==\\}))', '(?:!=|<=|>=)(?:(?![<>=!])|(?==\\}))(?!\\})')) };
         grammar.highlight.inside = {
             'long-operator-text': { pattern: /(?<![-<>=!])-{4,}>=(?=\})/ },
+            // Choose the partition from the entire run. An even run that
+            // starts as pairs keeps pairs through a six-hyphen remainder.
+            'closer-dash-run': [
+                { pattern: /(?<![<-])(?:---)+(?=[<!]=\})/, inside: {
+                    typography: { pattern: /---/, alias: 'constant' },
+                } },
+                { pattern: /(?<![<-])(?:--)+(?=[<!]=\})/, inside: {
+                    typography: { pattern: /--/, alias: 'constant' },
+                } },
+                { pattern: /(?<![<-])---(?:--)+(?=[<!]=\})/, inside: {
+                    typography: [
+                        { pattern: /^(?<![\s\S])---/, greedy: true, alias: 'constant' },
+                        { pattern: /--/, alias: 'constant' },
+                    ],
+                } },
+            ],
             ...content,
         };
     }
