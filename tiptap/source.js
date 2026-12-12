@@ -143,6 +143,24 @@ function nodeAt(tree, path) {
     return node;
 }
 
+/** Code and text leaves with a line feed below a writer-reported node. */
+function lineFedLeaves(node, found) {
+    if (node === null || typeof node !== 'object') return;
+    if ((node.type === 'code' || node.type === 'text') && typeof node.value === 'string' && node.value.includes('\n')) found.add(node);
+    for (const child of node.children ?? []) lineFedLeaves(child, found);
+    for (const child of node.title ?? []) lineFedLeaves(child, found);
+}
+
+/** Recoverable leaves in the smallest reported subtree or its nearest containing subtree. */
+function lineFedNear(tree, pointer, found) {
+    let path = String(pointer ?? '').replace(/\/value$/, '');
+    for (;;) {
+        lineFedLeaves(nodeAt(tree, path), found);
+        if (found.size > 0 || path === '') return;
+        path = path.slice(0, path.lastIndexOf('/'));
+    }
+}
+
 /**
  * `engine.write(tree)`, with the line feeds it refuses read again. The HTML input stream turns a lone
  * CR, which is content (C2-B-010), into a line feed (C2-H-195 row 1). Code first loses the spaces and
@@ -157,9 +175,13 @@ function writeSpellable(engine, tree, options) {
             return engine.write(tree, options);
         } catch (error) {
             if (!Array.isArray(error?.diagnostics)) throw error;
-            refused = error.diagnostics.map((entry) => nodeAt(tree, String(entry.path ?? '').replace(/\/value$/, '')))
-                .filter((node) => (node?.type === 'code' || node?.type === 'text') && typeof node.value === 'string' && node.value.includes('\n'));
-            if (refused.length === 0) throw error;
+            refused = new Set();
+            for (const entry of error.diagnostics) {
+                const nearby = new Set();
+                lineFedNear(tree, entry.path, nearby);
+                for (const node of nearby) refused.add(node);
+            }
+            if (refused.size === 0) throw error;
         }
         for (const node of refused) node.value = node.value.replace(LINE_FEEDS, round === 0 && node.type === 'code' ? '\n' : ' ');
     }
