@@ -239,18 +239,14 @@
       ],
       [
         "typography",
-        "---"
-      ],
-      [
-        "typography",
-        "--"
+        "-----"
       ],
       [
         "text",
         "\n"
       ]
     ],
-    "highlightjs": "para\n\n<span class=\"hljs-literal\">---</span>\n\nnext\n\n___\n\n<span class=\"hljs-literal\">---</span><span class=\"hljs-literal\">--</span>\n",
+    "highlightjs": "para\n\n<span class=\"hljs-literal\">---</span>\n\nnext\n\n___\n\n<span class=\"hljs-literal\">-----</span>\n",
     "textmate": [
       [
         "source.carve",
@@ -318,11 +314,7 @@
       ],
       [
         "source.carve constant.other.smart_typography.carve",
-        "---"
-      ],
-      [
-        "source.carve constant.other.smart_typography.carve",
-        "--"
+        "-----"
       ],
       [
         "",
