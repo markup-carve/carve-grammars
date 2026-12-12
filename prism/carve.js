@@ -3508,18 +3508,10 @@
             pattern: /\\(?=(?:\r\n?|\n))/,
             alias: 'constant',
         },
-        // The doubled run is canonical in both arrow families (carve#1442), so
-        // `-->` `<--` `<-->` and `==>` `<==` `<=>` are listed BEFORE the single
-        // forms and before the dash rule - otherwise `-->` scopes as an en dash
-        // followed by a stray `>`. `=>` alone is no longer an arrow and is gone
-        // from the set; `<=` stays, as the comparison it always was.
-        //
-        // A hyphen run becomes dashes wherever it stands, `--oneline` included (C2-I-111).
-        // An arrow needs its exact hyphen run (CARVE-P3-022). Prism matches each
-        // remaining fragment on its own, so `(?<!-)` cannot see a hyphen an
-        // earlier token took: `-{3,}(?=>)` keeps the run whole instead.
+        // C2-I-115 and C2-I-117: take an entire operator run before a dash or
+        // comparison can claim a substring. Only the closed arrow set is scoped.
         'typography': {
-            pattern: /\{--\}|\.\.\.|<-->|<--(?!-)|(?<!-)-->|(?<!-)-{3,}(?=>)|<=>|<==|==>|(?<!-)(?:---|--)|!=|<=|>=|\+-|\(tm\)/,
+            pattern: /(?:(?<![-=<>!])(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![-=<>!])|(?<![<>=!])(?:!=|<=|>=)(?![<>=!])|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?:---|--)(?!-*>)|\{--\}|\.\.\.|(?<![+-])\+-(?![+-])|\(tm\))/,
             alias: 'constant',
         },
     };

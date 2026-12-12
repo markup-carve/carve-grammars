@@ -2119,18 +2119,11 @@ function isolateResumeMatchers(mode) {
         relevance: 5,
     };
 
-    // Smart typography, the same set the Prism grammar carries. Not invented
-    // here: dashes, arrows, comparisons and the symbol trio.
-    //
-    // The doubled run is canonical in both arrow families (carve#1442), so
-    // `-->` `<--` `<-->` and `==>` `<==` `<=>` are listed BEFORE the single
-    // forms and before the dash rule - otherwise `-->` scopes as an en dash
-    // plus a stray `>`. `=>` alone is no longer an arrow and is gone from the
-    // set; `<=` stays, as the comparison it always was.
-    // A hyphen run becomes dashes wherever it stands, `--oneline` included (C2-I-111).
+    // C2-I-115 and C2-I-117: exact arrow and comparison runs only. The
+    // boundary guards keep longer operators as text, including their equals.
     const TYPOGRAPHY = {
         className: 'literal',
-        begin: /\{--\}|\.\.\.|<-->|<--(?!-)|(?<!-)-->|<=>|<==|==>|---|--|!=|<=|>=|\+-|\(tm\)/,
+        begin: /(?:(?<![-=<>!])(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![-=<>!])|(?<![<>=!])(?:!=|<=|>=)(?![<>=!])|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?:---|--)(?!-*>)|\{--\}|\.\.\.|(?<![+-])\+-(?![+-])|\(tm\))/,
         relevance: 0,
     };
 
