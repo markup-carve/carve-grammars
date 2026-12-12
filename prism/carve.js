@@ -4625,7 +4625,7 @@ if (Prism?.languages.carve) {
     // effect also turns on the next line, so it is scoped regardless of it.
     // Keep these sources identical in prism/carve.js and highlightjs/carve.js.
     const PLUS_ITEM_MARKER = '(?:[-*]|[0-9]{1,9}[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)[.)]|\\.)(?:\\{[^}\\r\\n]{0,4096}\\})?';
-    const PLUS_HOST_LINE = '(?:\\uFEFF)?(?:[ \\t]*>[^\\n]*[^ \\t\\r\\n>][^\\n]*|[ \\t]*' + PLUS_ITEM_MARKER + '[ \\t]+[^ \\t\\r\\n][^\\n]*)';
+    const PLUS_HOST_LINE = '(?:\\uFEFF)?(?:[ \\t]*> [^\\n]*[^ \\t\\r\\n>][^\\n]*|[ \\t]*' + PLUS_ITEM_MARKER + ' [ \\t]*[^ \\t\\r\\n][^\\n]*)';
     // A line that keeps the host open: an indented or quoted line, or a lazy
     // text line. Blank and `>`-only lines, a lone `+` and a column-0 block
     // opener end the run. (The break alternation is not spelled `-{3,}|...`
