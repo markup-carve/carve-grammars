@@ -6,7 +6,7 @@
 - `treeToProseMirror(tree)` and `carveToProseMirror(source, { engine })`: the loader from the carve-js tree to ProseMirror JSON.
 - `proseMirrorToTree(json)` and `serializeToCarve(json, { engine, source })`: the way back to the tree, written to source by the carve-js writer.
 
-The kit does not import carve-js. You pass it the engine you already bundle (`import * as carve from '@markup-carve/carve'`). The kit needs `parse` and `write`, and uses `treesEqual` and `parseWithLayout` when the engine has them.
+The kit does not import carve-js. You pass it the engine you already bundle (`import * as carve from '@markup-carve/carve'`). Use carve-js 0.2.1 or later, whose writer reads the AST 3.0 trees the kit saves. The kit needs `parse` and `write`, and uses `treesEqual` and `parseWithLayout` when the engine has them. Migrate stored AST 2.0 trees with the engine's `migrateTree` before loading them into the editor.
 
 ## Loading and saving
 

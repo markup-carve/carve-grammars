@@ -1,6 +1,9 @@
 import { proseMirrorToTreeWithOrigins, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
+    if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
+        throw new TypeError('The Carve kit needs an AST 3.0 engine (carve-js 0.2.1 or later)');
+    }
     for (const name of names) {
         if (typeof engine?.[name] !== 'function') {
             throw new TypeError(`The Carve kit needs the carve-js engine: pass { engine } with a ${name}() function`);
@@ -181,7 +184,7 @@ export function serializeToCarve(doc, options = {}) {
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
     const host = { ...engine, treesEqual: equal };
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
-    const original = withLayout?.document ?? engine.parse(options.source, options.parse);
+    const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
     let full;
     try {

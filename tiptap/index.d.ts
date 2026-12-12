@@ -33,15 +33,17 @@ export interface CarveIdentityNode extends CarveTreeNode {
 
 /** The engine's `parse`. Pass the engine module: `import * as carve from '@markup-carve/carve'`. */
 export interface CarveParser {
+  AST_VERSION?: string;
   parse(source: string, options?: object): CarveTreeNode;
 }
 
 /** The engine functions `serializeToCarve` calls; `parse` only with `source`. Without `treesEqual` the kit compares trees itself. */
 export interface CarveWriter {
+  AST_VERSION?: string;
   write(tree: never, options?: object): string;
   parse?(source: string, options?: object): CarveTreeNode;
   treesEqual?(a: never, b: never): boolean;
-  parseWithLayout?(source: string, options?: object): { document: CarveTreeNode; layout: object };
+  parseWithLayout?(source: string, options?: object): { tree?: CarveTreeNode; document?: CarveTreeNode; layout: object };
 }
 
 export interface CarveLoadOptions {
