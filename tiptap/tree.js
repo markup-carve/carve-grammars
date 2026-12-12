@@ -623,7 +623,7 @@ export function proseMirrorToTreeWithOrigins(doc, options = {}) {
         const index = carveOf(pm).$index;
         origins.push(Number.isInteger(index) ? index : undefined);
     }
-    const tree = { type: 'document', astVersion: '2.0', ...treeFields(carveOf(doc)), children };
+    const tree = { type: 'document', astVersion: '3.0', ...treeFields(carveOf(doc)), children };
     ctx.from.set(tree, '');
     return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(doc, ctx.mapping) };
 }
