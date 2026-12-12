@@ -12,6 +12,7 @@ Carve highlighting now follows the final 0.2.1 operator syntax.
 
 - Prism, highlight.js, TextMate and compact TextMate scope only the twelve exact arrow spellings and exact comparison signs. Short arrows and longer or compound operators stay text (C2-I-115, C2-I-117, markup-carve/carve#8096, #8098).
 - The equals signs in those text operators cannot be mistaken for smart punctuation or a bare highlight mark (C2-W-147, markup-carve/carve#8109).
+- The Tiptap kit writes and keeps AST 3.0 trees, so editor saves work again with carve-js 0.2.1 (#1070, #1071).
 
 
 ## [0.2.1] - 2026-12-04
