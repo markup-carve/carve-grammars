@@ -18,6 +18,7 @@ export type {} from '@tiptap/extension-ordered-list';
 /** A node of the Carve 0.2 tree, as carve-js `parse` returns it. */
 export interface CarveTreeNode {
   type: string;
+  id?: string;
   data?: Record<string, unknown>;
 }
 
