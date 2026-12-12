@@ -154,11 +154,12 @@ function lineFedLeaves(node, found) {
 /** Recoverable leaves in the smallest reported subtree or its nearest containing subtree. */
 function lineFedNear(tree, pointer, found) {
     let path = String(pointer ?? '').replace(/\/value$/, '');
-    for (;;) {
+    while (path !== '' && !/^\/children\/\d+$/.test(path)) {
         lineFedLeaves(nodeAt(tree, path), found);
-        if (found.size > 0 || path === '') return;
+        if (found.size > 0) return;
         path = path.slice(0, path.lastIndexOf('/'));
     }
+    if (path !== '') lineFedLeaves(nodeAt(tree, path), found);
 }
 
 /**
@@ -178,7 +179,11 @@ function writeSpellable(engine, tree, options) {
             refused = new Set();
             for (const entry of error.diagnostics) {
                 const nearby = new Set();
-                lineFedNear(tree, entry.path, nearby);
+                const pointer = String(entry.path ?? '').replace(/\/value$/, '');
+                lineFedLeaves(nodeAt(tree, pointer), nearby);
+                const valueLoss = entry.code === 'field-unspellable' && String(entry.path).endsWith('/value') &&
+                    ['text', 'code'].includes(nodeAt(tree, pointer)?.type);
+                if (nearby.size === 0 && (entry.code === 'structure-unspellable' || valueLoss)) lineFedNear(tree, pointer, nearby);
                 for (const node of nearby) refused.add(node);
             }
             if (refused.size === 0) throw error;

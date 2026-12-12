@@ -24,4 +24,18 @@ const identified = { type: 'document', astVersion: '3.0', children: [
 ] }
 assert.deepEqual(proseMirrorToTree(treeToProseMirror(identified)), identified, 'core AST 3.0 identities survive the editor projection')
 
+const separateLoss = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', children: [{ type: 'link', key: 'label', href: '/u', children: [{ type: 'text', value: 'x' }] }] },
+    { type: 'paragraph', children: [{ type: 'code', value: 'a\nb' }] },
+] }
+let writes = 0
+const lossEngine = { AST_VERSION: '3.0', write: () => {
+    writes++
+    throw Object.assign(new Error('unspellable link key'), { diagnostics: [
+        { code: 'field-unspellable', path: '/children/0/children/0/key' },
+    ] })
+} }
+assert.throws(() => serializeToCarve(treeToProseMirror(separateLoss), { engine: lossEngine }), /unspellable link key/)
+assert.equal(writes, 1, 'a link key loss must not rewrite a code span in another block')
+
 console.log('tiptap AST 3.0: direct write and mixed document round trip')
