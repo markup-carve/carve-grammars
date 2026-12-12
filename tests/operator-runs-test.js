@@ -43,6 +43,9 @@ for (const [run, expected] of [
 }
 const contextual = [
     ['a ->= b', ['>=']], ['a -<= b', ['<=']], ['a -!= b', ['!=']],
+    ['a >-- b', ['--']], ['a=-- b', ['--']], ['a !-- b', ['--']], ['a >--- b', ['---']],
+    ['a >---- b', ['----']], ['a <---- b', ['----']],
+    ['{=x--=}', ['--']], ['{=x---=}', ['---']], ['{=x----=}', ['----']],
     ['{++-+}', ['+-']], ['{=<=x=}', ['<=']], ['{=-->x=}', ['-->']],
     ['{=a -->=}', ['-->']], ['{=a <--=}', ['<--']],
     ['{=a <==>=}', ['<==>']], ['{=a <--->=}', ['<--->']],
@@ -56,6 +59,13 @@ for (const [source, expected] of contextual) {
     assert.deepEqual(hljsSmart(source), expected, `highlight.js ${source}`);
     assert.equal(covered(textmate, source, 'constant.other.smart_typography.carve'), expected.join(''), `TextMate ${source}`);
     assert.equal(covered(compact, source, 'constant.other.smart_typography.carve'), expected.join(''), `compact TextMate ${source}`);
+}
+for (const tokenizer of [textmate, compact]) {
+    for (const [source, run] of [['{-a ----} tail', '---'], ['{-a -----} tail', '----']]) {
+        const tokens = tokenizer(source);
+        assert.equal(covered(tokenizer, source, 'constant.other.smart_typography.carve'), run, source);
+        assert.ok(tokens.some(({ scope, text }) => text === ' tail' && scope === 'source.carve'), source);
+    }
 }
 for (const source of ['{=a {-->x=}', '{=a -->} b=}']) {
     assert.deepEqual(prismSmart(source), ['-->'], `Prism literal brace ${source}`);
