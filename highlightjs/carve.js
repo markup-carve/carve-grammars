@@ -4529,6 +4529,7 @@ function isolateResumeMatchers(mode) {
             ESCAPE, CRITIC_COMMENT, DELIMITED_COMMENT, ...unscoped,
             ...(mode === DELETE ? [
                 { className: 'literal', begin: /(?<![-<>=!])(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?=-\})/, relevance: 0 },
+                { className: 'literal', begin: /(?<![<>=!])(?:!=|<=|>=)(?=-\})/, relevance: 0 },
                 { begin: /(?<![-<>=!])(?=[-<>=!]*[<>=!])[-<>=!]{2,}(?=-\})/, relevance: 0 },
                 { begin: /-(?=-\})/, relevance: 0 },
             ] : []),
@@ -4559,8 +4560,9 @@ function isolateResumeMatchers(mode) {
         begin: /(?<!-)(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?==\})/,
         relevance: 0,
     };
-    const invalidAtHighlightCloser = { begin: /(?<![-<>=!])(?=[-<>=!]*[<>=!])[-<>=!]{2,}(?==\})/, relevance: 0 };
-    FORCED_HIGHLIGHT.contains.splice(FORCED_HIGHLIGHT.contains.indexOf(OPERATOR_TEXT), 0, arrowAtHighlightCloser, signAtHighlightCloser, invalidAtHighlightCloser);
+    const dashAtHighlightCloser = { className: 'literal', begin: /-{2,}(?=[<!=]=?=\})/, relevance: 0 };
+    const invalidAtHighlightCloser = { begin: /(?<![<>=!])[-<>=!]+(?==\})/, relevance: 0 };
+    FORCED_HIGHLIGHT.contains.splice(FORCED_HIGHLIGHT.contains.indexOf(OPERATOR_TEXT), 0, arrowAtHighlightCloser, signAtHighlightCloser, dashAtHighlightCloser, invalidAtHighlightCloser);
 
     /*
      * A fence inside a container (an item, a description, a footnote or a
