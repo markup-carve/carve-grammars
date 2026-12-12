@@ -4530,8 +4530,9 @@ function isolateResumeMatchers(mode) {
             ...(mode === DELETE ? [
                 { className: 'literal', begin: /(?<![-<>=!])(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?<![<>=!])(?:!=|<=|>=)(?=-\})/, relevance: 0 },
-                { begin: /(?<![-<>=!])(?=[-<>=!]*[<>=!])[-<>=!]{2,}(?=-\})/, relevance: 0 },
-                { begin: /-(?=-\})/, relevance: 0 },
+                { className: 'literal', begin: /(?<!-)-{2,}(?=[<>=!]*-\})/, relevance: 0 },
+                { begin: /(?<![-<>=!])(?!(?:[-<>=!]*?(?:!=|<=|>=))(?=-\}))(?!--)[-<>=!]{2,}(?=-\})/, relevance: 0 },
+                { begin: /[<>!=-](?=-\})/, relevance: 0 },
             ] : []),
             ...(nests ? [{ begin: new RegExp(`\\{${d}${d}\\}`), relevance: 0 }] : []),
             { className: 'code', begin: /(?:\$\$?|!)?`+(?![^`\n]{0,4096}`)/, end: new RegExp(`(?=${closer})`) },
