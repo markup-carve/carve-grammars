@@ -3510,8 +3510,10 @@
         },
         // C2-I-115 and C2-I-117: take an entire operator run before a dash or
         // comparison can claim a substring. Only the closed arrow set is scoped.
+        // Consume an invalid operator as one plain-text atom before any dash.
+        'operator-text': { pattern: /(?<![-<>=!])(?=[-<>=!]*[<>=!])(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>|!=|<=|>=)(?![-<>=!]))[-<>=!]{2,}/ },
         'typography': {
-            pattern: /(?:(?<![-=<>!])(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![-=<>!])|(?<![<>=!])(?:!=|<=|>=)(?![<>=!])|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?:---|--)(?!-*>)|\{--\}|\.\.\.|(?<![+-])\+-(?![+-])|\(tm\))/,
+            pattern: /(?:(?<![-=<>!])(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?![-=<>!])|(?<![<>=!])(?:!=|<=|>=)(?![<>=!])|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?:---|--)(?!-{0,3}>)|\{--\}|\.\.\.|(?<![+-])\+-(?![+-])|\(tm\))/,
             alias: 'constant',
         },
     };
@@ -3539,7 +3541,7 @@
     ['math', 'literal', 'raw-inline', 'code', 'image', 'reference-image', 'inline-footnote',
         'footnote', 'cross-ref', 'url', 'span', 'critic-comment', 'forced-bold', 'forced-italic',
         'forced-underline', 'forced-strike', 'bold-italic', 'bold', 'italic', 'underline', 'strike',
-        'highlight', 'superscript', 'subscript', 'inserted', 'deleted', 'mention', 'tag', 'escape', 'typography',
+        'highlight', 'superscript', 'subscript', 'inserted', 'deleted', 'mention', 'tag', 'escape', 'operator-text', 'typography',
     ].forEach(function (name) { inlineContent[name] = Prism.languages.carve[name]; });
     // A bare or braced run's content is inline content too. Its own rules are
     // left out, or the run would match itself again, and inside a braced span
@@ -3563,7 +3565,7 @@
         ['forced-underline', ['underline', 'forced-underline'], 'forced-underline', '_'],
         ['forced-strike', ['strike', 'forced-strike'], 'forced-strike', '~'], ['superscript', ['superscript'], 'superscript', '\\^'],
         // A deletion's own `-` delimiters would read as a dash.
-        ['subscript', ['subscript'], 'subscript', ','], ['inserted', ['inserted']], ['deleted', ['deleted', 'typography']],
+        ['subscript', ['subscript'], 'subscript', ','], ['inserted', ['inserted']], ['deleted', ['deleted', 'operator-text', 'typography']],
     ].forEach(function (pair) {
         var base = inlineContent;
         var content = {};
@@ -3680,7 +3682,7 @@
             // A block glued to an inline host is its attributes (`# *a b*{.q}`).
             pick(['attributes']),
             own,
-            pick(['mention', 'symbol', 'typography'])
+            pick(['mention', 'symbol', 'operator-text', 'typography'])
         );
     }
 
@@ -3705,7 +3707,7 @@
         }, {});
     }
     var inlineRun = Object.assign(lineVerbatim(), { 'escape': Prism.languages.carve['escape'] },
-        pick(linkFamily), inline, pick(['mention', 'tag', 'symbol', 'typography']));
+        pick(linkFamily), inline, pick(['mention', 'tag', 'symbol', 'operator-text', 'typography']));
     var runBetween = function (open, close) {
         return { pattern: RegExp('(' + open + ')[\\s\\S]+?(?=' + close + ')'), lookbehind: true, inside: inlineRun };
     };
@@ -4892,7 +4894,7 @@ if (Prism?.languages.carve) {
         const canon = Object.keys(carve.title.inside);
         const added = ['math', 'literal', 'raw-inline', 'image', 'reference-image', 'inline-footnote', 'footnote', 'citation',
             'cross-ref', 'url', 'span-empty-attrs', 'extension', 'span', 'critic-comment', 'inserted', 'deleted', 'tag',
-            'mention', 'symbol', 'typography'];
+            'mention', 'symbol', 'operator-text', 'typography'];
         const complete = (set) => {
             if (!set || !('bold' in set)) return;
             const keys = Object.keys(set);
@@ -4989,7 +4991,7 @@ if (Prism?.languages.carve) {
     const claimers = ['image', 'reference-image', 'inline-footnote', 'footnote', 'citation', 'cross-ref', 'url', 'span-empty-attrs',
         'extension', 'span', 'critic-comment', 'inserted', 'deleted', 'attributes', 'attributes-unattached', 'glued-delimiter', 'tag',
         'bold-italic', 'forced-bold', 'forced-italic', 'forced-underline', 'forced-strike', 'bold', 'italic', 'underline', 'strike',
-        'highlight', 'superscript', 'subscript', 'mention', 'symbol', 'typography'];
+        'highlight', 'superscript', 'subscript', 'mention', 'symbol', 'operator-text', 'typography'];
     const rules = [['snippet-use', carve['snippet-use']], ['snippet-use-blocks', carve['snippet-use-blocks']]];
     const seen = new Set();
     const visit = (set) => {

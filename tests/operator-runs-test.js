@@ -13,7 +13,7 @@ const textmate = await textmateLineTokenizer(resolve('textmate/carve.tmLanguage.
 const compact = await textmateLineTokenizer(resolve('textmate/carve.compact.tmLanguage.json'));
 const arrows = ['-->', '<--', '<-->', '==>', '<==', '<==>', '--->', '<---', '<--->', '===>', '<===', '<===>'];
 const comparisons = ['!=', '<=', '>='];
-const textRuns = ['->', '<-', '=>', '<->', '<=>', '---->', '<====', '!==', '>>=', '<<=', '>=>', '<=<', '=>=', '!=!'];
+const textRuns = ['->', '<-', '=>', '<->', '<=>', '---->', '<====', '-->>', '-<--', '====>', '!==', '>>=', '<<=', '>=>', '<=<', '=>=', '!=!'];
 
 function prismSmart(source) {
     const found = [];

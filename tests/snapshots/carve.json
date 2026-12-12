@@ -1999,14 +1999,174 @@
     "prism": [
       [
         "text",
-        "a -> b <- c => d <-> e <=> f ----> g <==== h\na !== b >>= c <<= d >=> e <=< f =>= g\n"
+        "a "
+      ],
+      [
+        "operator-text",
+        "->"
+      ],
+      [
+        "text",
+        " b "
+      ],
+      [
+        "operator-text",
+        "<-"
+      ],
+      [
+        "text",
+        " c "
+      ],
+      [
+        "operator-text",
+        "=>"
+      ],
+      [
+        "text",
+        " d "
+      ],
+      [
+        "operator-text",
+        "<->"
+      ],
+      [
+        "text",
+        " e "
+      ],
+      [
+        "operator-text",
+        "<=>"
+      ],
+      [
+        "text",
+        " f "
+      ],
+      [
+        "operator-text",
+        "---->"
+      ],
+      [
+        "text",
+        " g "
+      ],
+      [
+        "operator-text",
+        "<===="
+      ],
+      [
+        "text",
+        " h\na "
+      ],
+      [
+        "operator-text",
+        "!=="
+      ],
+      [
+        "text",
+        " b "
+      ],
+      [
+        "operator-text",
+        ">>="
+      ],
+      [
+        "text",
+        " c "
+      ],
+      [
+        "operator-text",
+        "<<="
+      ],
+      [
+        "text",
+        " d "
+      ],
+      [
+        "operator-text",
+        ">=>"
+      ],
+      [
+        "text",
+        " e "
+      ],
+      [
+        "operator-text",
+        "<=<"
+      ],
+      [
+        "text",
+        " f "
+      ],
+      [
+        "operator-text",
+        "=>="
+      ],
+      [
+        "text",
+        " g\n"
       ]
     ],
     "highlightjs": "a -&gt; b &lt;- c =&gt; d &lt;-&gt; e &lt;=&gt; f ----&gt; g &lt;==== h\na !== b &gt;&gt;= c &lt;&lt;= d &gt;=&gt; e &lt;=&lt; f =&gt;= g\n",
     "textmate": [
       [
         "source.carve",
-        "a -> b <- c => d <-> e <=> f ----> g <==== h"
+        "a "
+      ],
+      [
+        "source.carve",
+        "->"
+      ],
+      [
+        "source.carve",
+        " b "
+      ],
+      [
+        "source.carve",
+        "<-"
+      ],
+      [
+        "source.carve",
+        " c "
+      ],
+      [
+        "source.carve",
+        "=>"
+      ],
+      [
+        "source.carve",
+        " d "
+      ],
+      [
+        "source.carve",
+        "<->"
+      ],
+      [
+        "source.carve",
+        " e "
+      ],
+      [
+        "source.carve",
+        "<=>"
+      ],
+      [
+        "source.carve",
+        " f "
+      ],
+      [
+        "source.carve",
+        "---->"
+      ],
+      [
+        "source.carve",
+        " g "
+      ],
+      [
+        "source.carve",
+        "<===="
+      ],
+      [
+        "source.carve",
+        " h"
       ],
       [
         "",
@@ -2014,7 +2174,55 @@
       ],
       [
         "source.carve",
-        "a !== b >>= c <<= d >=> e <=< f =>= g"
+        "a "
+      ],
+      [
+        "source.carve",
+        "!=="
+      ],
+      [
+        "source.carve",
+        " b "
+      ],
+      [
+        "source.carve",
+        ">>="
+      ],
+      [
+        "source.carve",
+        " c "
+      ],
+      [
+        "source.carve",
+        "<<="
+      ],
+      [
+        "source.carve",
+        " d "
+      ],
+      [
+        "source.carve",
+        ">=>"
+      ],
+      [
+        "source.carve",
+        " e "
+      ],
+      [
+        "source.carve",
+        "<=<"
+      ],
+      [
+        "source.carve",
+        " f "
+      ],
+      [
+        "source.carve",
+        "=>="
+      ],
+      [
+        "source.carve",
+        " g"
       ],
       [
         "",
