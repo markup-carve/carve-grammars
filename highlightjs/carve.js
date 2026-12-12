@@ -4530,7 +4530,7 @@ function isolateResumeMatchers(mode) {
             ...(mode === DELETE ? [
                 { className: 'literal', begin: /(?<![-<>=!])(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?<![<>=!])(?:!=|<=|>=)(?=-\})/, relevance: 0 },
-                { className: 'literal', begin: /(?<!-)-{2,}(?=[<>=!]*-\})/, relevance: 0 },
+                { className: 'literal', begin: /(?<!-)-{2,}(?=[<!=]*-\})/, relevance: 0 },
                 { begin: /(?<![-<>=!])(?!(?:[-<>=!]*?(?:!=|<=|>=)(?![<>=!])[-<>=!]*-\}))(?!--)[-<>=!]{2,}(?=-\})/, relevance: 0 },
                 { begin: /[<>!=-](?=-\})/, relevance: 0 },
             ] : []),

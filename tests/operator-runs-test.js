@@ -65,7 +65,8 @@ assert.deepEqual(hljsSmart('{-a --<=-} tail'), ['--', '<='], 'dash and compariso
 assert.deepEqual(hljsSmart('{-a <=-<-} tail'), ['<='], 'comparison before another operator at deletion closer');
 assert.deepEqual(hljsSmart('{=a <=-=} tail'), ['<='], 'comparison before another operator at highlight closer');
 assert.deepEqual(hljsSmart('{-a -----} tail'), ['----'], 'complete dash run before deletion closer');
-assert.deepEqual(hljsSmart('{-a ---->-} tail'), ['----'], 'long hyphen run stays a dash before deletion closer');
+assert.deepEqual(hljsSmart('{-a ---->-} tail'), [], 'long hyphen arrow run stays text before deletion closer');
+assert.deepEqual(hljsSmart('{-a ----<-} tail'), ['----'], 'long hyphen run before a less-than sign keeps dash scopes');
 assert.deepEqual(hljsSmart('{=a --<=} tail'), ['--'], 'dash before a highlight closer');
 assert.deepEqual(hljsSmart('{=a ----<=} tail'), ['----'], 'long dash run before a highlight closer');
 for (const source of ['{-x--} tail', '{-x<->-} tail', '{=x<=>=} tail', '{=x----=} tail']) {
