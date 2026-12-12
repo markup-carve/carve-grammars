@@ -4484,6 +4484,14 @@
           "include": "#tag"
         },
         {
+          "match": "(?<![<>=!{])(?:<===|<==)(?=\\})",
+          "name": "constant.other.smart_typography.carve"
+        },
+        {
+          "match": "(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>))(?==\\})",
+          "name": "constant.other.smart_typography.carve"
+        },
+        {
           "include": "#smart_typography"
         }
       ]
@@ -11881,6 +11889,14 @@
           "include": "#tag_in_bracket_text"
         },
         {
+          "match": "(?<![<>=!{])(?:<===|<==)(?=\\})",
+          "name": "constant.other.smart_typography.carve"
+        },
+        {
+          "match": "(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>))(?==\\})",
+          "name": "constant.other.smart_typography.carve"
+        },
+        {
           "include": "#smart_typography_in_bracket_text"
         }
       ]
@@ -12946,6 +12962,29 @@
           "name": "constant.other.smart_typography.carve"
         },
         {
+          "match": "(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>|<===|<==))(?=--\\})",
+          "name": "constant.other.smart_typography.carve"
+        },
+        {
+          "match": "(--)(<---|<--)(?=-\\})",
+          "captures": {
+            "1": {
+              "name": "constant.other.smart_typography.carve"
+            },
+            "2": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          }
+        },
+        {
+          "match": "([-<>=!]{0,2}?)(<---|<--)(?=-\\})",
+          "captures": {
+            "2": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          }
+        },
+        {
           "include": "#forced_span_content_in_closed_run"
         }
       ]
@@ -13080,6 +13119,14 @@
         },
         {
           "include": "#tag_in_closed_run"
+        },
+        {
+          "match": "(?<![<>=!{])(?:<===|<==)(?=\\})",
+          "name": "constant.other.smart_typography.carve"
+        },
+        {
+          "match": "(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>))(?==\\})",
+          "name": "constant.other.smart_typography.carve"
         },
         {
           "include": "#smart_typography_in_closed_run"
@@ -14912,8 +14959,15 @@
           "match": "(?<!-)-{4,}>(?==\\})"
         },
         {
+          "match": "(?<![<>=!])(?:<===|<==|<=)(?==\\})",
+          "name": "constant.other.smart_typography.carve"
+        },
+        {
           "match": "(?:(?:(?<!-)|(?<=\\{-))(?:--->|-->)|(?:(?<!=)|(?<=\\{=))(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?:(?!(?<==)=)|(?==\\})))(?==\\})",
           "name": "constant.other.smart_typography.carve"
+        },
+        {
+          "match": "<(?==\\})"
         },
         {
           "match": "(?<!-)(?:(?<![<>=!])|(?<=\\{=))(?:!=|<=|>=)(?==\\})",
@@ -14937,6 +14991,28 @@
         },
         {
           "match": "="
+        },
+        {
+          "match": "!(?==\\})"
+        },
+        {
+          "match": "(--)(<===|<==)(?==\\})",
+          "captures": {
+            "1": {
+              "name": "constant.other.smart_typography.carve"
+            },
+            "2": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          }
+        },
+        {
+          "match": "([-<>=!]{0,2}?)(<===|<==)(?==\\})",
+          "captures": {
+            "2": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          }
         },
         {
           "include": "#forced_span_content_in_closed_run"
@@ -15025,6 +15101,37 @@
         },
         {
           "match": "\\*"
+        },
+        {
+          "match": "(--)(<---|<--|<===|<==)(?=\\})",
+          "captures": {
+            "1": {
+              "name": "constant.other.smart_typography.carve"
+            },
+            "2": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          }
+        },
+        {
+          "match": "(?:-{4,}|={4,})>(--)(?=\\})",
+          "captures": {
+            "1": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          }
+        },
+        {
+          "match": "(?<=>)--(?=\\})",
+          "name": "constant.other.smart_typography.carve"
+        },
+        {
+          "match": "([-<>=!]{0,2}?)(<---|<--|<===|<==)(?=\\})",
+          "captures": {
+            "2": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          }
         },
         {
           "include": "#forced_span_content_in_closed_run"
