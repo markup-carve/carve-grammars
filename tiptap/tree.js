@@ -543,7 +543,7 @@ function loadLeaf(node, marks, open, state) {
     switch (node.type) {
         case 'text':
             if (node.value === '') return inlineAtom(node, marks);
-            if (node.attrs === undefined && node.data === undefined && node.metadata === undefined &&
+            if (node.id === undefined && node.attrs === undefined && node.data === undefined && node.metadata === undefined &&
                 node.dir === undefined && node.lang === undefined) return withMarks({ type: 'text', text: node.value }, marks);
             {
                 const metadata = fields(node, ['value']);

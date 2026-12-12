@@ -19,4 +19,9 @@ assert.ok(carve.treesEqual(saved, parsed), 'AST 3.0 survives ProseMirror project
 assert.ok(carve.treesEqual(carve.parse(carve.write(saved)), parsed), 'the writer reads back the mixed document')
 assert.equal(serializeToCarve(loaded, { engine: carve, source }), source, 'the source-preserving writer reads the AST 3.0 layout result')
 
+const identified = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', id: 'paragraph-1', children: [{ type: 'text', id: 'text-1', value: 'Hi' }] },
+] }
+assert.deepEqual(proseMirrorToTree(treeToProseMirror(identified)), identified, 'core AST 3.0 identities survive the editor projection')
+
 console.log('tiptap AST 3.0: direct write and mixed document round trip')
