@@ -15,6 +15,8 @@ Carve highlighting now follows the final 0.2.1 operator syntax.
 - The Tiptap kit writes and keeps AST 3.0 trees, so editor saves work again with carve-js 0.2.1 (#1070, #1071).
 - An arrow immediately before a braced highlight closer keeps its smart typography scope in Prism, highlight.js, TextMate and compact TextMate (#1072, #1077).
 - highlight.js scopes a heading directly after a frontmatter closer (#1068, #1075).
+- Smart dashes and arrows keep their scope next to a lone `>`, `=` or `!`, inside mixed operator runs, and before adjacent brackets (#1079, #1080, #1083, #1084, #1085, #1086, #1087).
+- A column-0 plus after an invalid quote or list marker stays plain text, as the engines render it (#1081, #1082).
 - The Tiptap kit preserves authored table span marks beside count-only spans, including untouched rows after an edit (#1065, #1067).
 - The Tiptap kit keeps host identity metadata on text nodes through editor conversions (#1058).
 
