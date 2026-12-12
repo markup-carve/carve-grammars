@@ -50,6 +50,8 @@ for (const [source, html, smart] of [
     ['{*a -->>=} b*}', '<p><strong>a →≥} b</strong></p>', ['-->', '>=']],
     ['{*a -->!=} b*}', '<p><strong>a →≠} b</strong></p>', ['-->', '!=']],
     ['{-a -->---}', '<p><del>a →–</del></p>', ['-->', '--']],
+    ['{-a <-->---}', '<p><del>a ↔–</del></p>', ['<-->', '--']],
+    ['{-a <--->---}', '<p><del>a ⟷–</del></p>', ['<--->', '--']],
     ['{=a ----<=}', '<p><mark>a ––&lt;</mark></p>', ['--', '--']],
 ]) {
     assert.equal(render(source).trim(), html, source);
@@ -95,4 +97,4 @@ for (let length = 2; length <= 12; length++) {
         assert.deepEqual(textmateSmart(compact, source), smart, `compact TextMate dash run ${source}`);
     }
 }
-console.log('Braced operator follow-ups: six exact fixtures, eleven boundary cases, one Prism regression, and 33 dash runs passed');
+console.log('Braced operator follow-ups: eight exact fixtures, eleven boundary cases, one Prism regression, and 33 dash runs passed');

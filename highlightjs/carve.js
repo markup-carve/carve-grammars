@@ -4555,6 +4555,7 @@ function isolateResumeMatchers(mode) {
             // valid left boundary for the next exact comparison.
             ...(mode === FORCED_HIGHLIGHT ? [] : [comparisonAfterArrow]),
             ...(mode === DELETE ? [
+                { className: 'literal', begin: /(?:<--->|<-->)(?=---\})/, relevance: 0 },
                 DELETE_OPERATOR_PREFIX,
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>|<===|<==))(?=--\})/, relevance: 0 },
