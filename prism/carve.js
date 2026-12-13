@@ -3587,9 +3587,18 @@
             };
             // A literal operator before the closer does not hide an exact
             // arrow in the deletion body.
+            var afterArrowComparison = '(?<=(?<![-<])' + notEscaped + '(?:--->|-->)|(?<![=<])' + notEscaped
+                + '(?:===>|==>)|' + notEscaped
+                + '(?:<--->|<-->|<---(?!>)|<--(?!>)|<===>|<==>|<===(?!>)|<==(?!>)))(?:!=|<=|>=)(?=-\\})';
             content.typography.pattern = new RegExp(content.typography.pattern.source
                 + '|(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==))(?!(?<==)=)(?=[<>!=]{1,2}-\\})'
+                + '|(?:(?<![-<])(?:--->|-->)|(?:<--->|<-->))(?=---\\})'
                 + '|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)(?=[-<>=!]*-\\})');
+            // Only the follow-up comparison searches across an already
+            // tokenized arrow. The other matches must retain escape boundaries.
+            content.typography = [content.typography, {
+                pattern: new RegExp(afterArrowComparison), greedy: true, alias: 'constant',
+            }];
         } else if (pair[0] !== 'highlight') {
             content.typography = { ...content.typography,
                 pattern: new RegExp(arrowBeforeBraceLike + '|' + content.typography.pattern.source) };
@@ -4680,6 +4689,22 @@ if (Prism?.languages.carve) {
             .replace('(?:!=|<=|>=)(?:(?![<>=!])|(?==\\}))', '(?:!=|<=|>=)(?:(?![<>=!])|(?==\\}))(?!\\})')) };
         grammar.highlight.inside = {
             'long-operator-text': { pattern: /(?<![-<>=!])-{4,}>=(?=\})/ },
+            // Choose the partition from the entire run. An even run that
+            // starts as pairs keeps pairs through a six-hyphen remainder.
+            'closer-dash-run': [
+                { pattern: /(?<![<-])(?:---)+(?=[<!]=\})/, inside: {
+                    typography: { pattern: /---/, alias: 'constant' },
+                } },
+                { pattern: /(?<![<-])(?:--)+(?=[<!]=\})/, inside: {
+                    typography: { pattern: /--/, alias: 'constant' },
+                } },
+                { pattern: /(?<![<-])---(?:--)+(?=[<!]=\})/, inside: {
+                    typography: [
+                        { pattern: /^(?<![\s\S])---/, greedy: true, alias: 'constant' },
+                        { pattern: /--/, alias: 'constant' },
+                    ],
+                } },
+            ],
             ...content,
         };
     }

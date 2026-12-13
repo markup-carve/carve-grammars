@@ -12946,6 +12946,9 @@
     "critic_del_content_in_closed_run": {
       "patterns": [
         {
+          "include": "#comparison_after_arrow_in_closed_run"
+        },
+        {
           "name": "constant.character.escape.carve",
           "match": "\\\\."
         },
@@ -14899,6 +14902,9 @@
     "critic_add_content_in_closed_run": {
       "patterns": [
         {
+          "include": "#comparison_after_arrow_in_closed_run"
+        },
+        {
           "name": "constant.character.escape.carve",
           "match": "\\\\."
         },
@@ -14918,6 +14924,9 @@
     "subscript_content_in_closed_run": {
       "patterns": [
         {
+          "include": "#comparison_after_arrow_in_closed_run"
+        },
+        {
           "name": "constant.character.escape.carve",
           "match": "\\\\."
         },
@@ -14936,6 +14945,9 @@
     },
     "superscript_content_in_closed_run": {
       "patterns": [
+        {
+          "include": "#comparison_after_arrow_in_closed_run"
+        },
         {
           "name": "constant.character.escape.carve",
           "match": "\\\\."
@@ -15015,12 +15027,60 @@
           }
         },
         {
+          "begin": "(?<![<-])---(?=(?:---)*[<!]=\\})",
+          "beginCaptures": {
+            "0": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          },
+          "end": "(?=[<!]=\\})",
+          "patterns": [
+            {
+              "match": "---",
+              "name": "constant.other.smart_typography.carve"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![<-])--(?=(?:--)*[<!]=\\})",
+          "beginCaptures": {
+            "0": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          },
+          "end": "(?=[<!]=\\})",
+          "patterns": [
+            {
+              "match": "--",
+              "name": "constant.other.smart_typography.carve"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![<-])---(?=(?:--)+[<!]=\\})",
+          "beginCaptures": {
+            "0": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          },
+          "end": "(?=[<!]=\\})",
+          "patterns": [
+            {
+              "match": "--",
+              "name": "constant.other.smart_typography.carve"
+            }
+          ]
+        },
+        {
           "include": "#forced_span_content_in_closed_run"
         }
       ]
     },
     "forced_strike_content_in_closed_run": {
       "patterns": [
+        {
+          "include": "#comparison_after_arrow_in_closed_run"
+        },
         {
           "name": "constant.character.escape.carve",
           "match": "\\\\."
@@ -15044,6 +15104,9 @@
     "forced_underline_content_in_closed_run": {
       "patterns": [
         {
+          "include": "#comparison_after_arrow_in_closed_run"
+        },
+        {
           "name": "constant.character.escape.carve",
           "match": "\\\\."
         },
@@ -15066,6 +15129,9 @@
     "forced_italic_content_in_closed_run": {
       "patterns": [
         {
+          "include": "#comparison_after_arrow_in_closed_run"
+        },
+        {
           "name": "constant.character.escape.carve",
           "match": "\\\\."
         },
@@ -15087,6 +15153,9 @@
     },
     "forced_strong_content_in_closed_run": {
       "patterns": [
+        {
+          "include": "#comparison_after_arrow_in_closed_run"
+        },
         {
           "name": "constant.character.escape.carve",
           "match": "\\\\."
@@ -21940,6 +22009,21 @@
           "name": "punctuation.definition.list.continuation.carve"
         }
       }
+    },
+    "comparison_after_arrow_in_closed_run": {
+      "patterns": [
+        {
+          "match": "((?:(?<![-<])(?:--->|-->)|(?<![=<])(?:===>|==>)|(?:<--->|<-->|<===>|<==>|<---(?!>)|<--(?!>)|<===(?!>)|<==(?!>))))((?:!=|<=|>=))(?![<>=!])",
+          "captures": {
+            "1": {
+              "name": "constant.other.smart_typography.carve"
+            },
+            "2": {
+              "name": "constant.other.smart_typography.carve"
+            }
+          }
+        }
+      ]
     }
   }
 }

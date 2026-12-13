@@ -4521,6 +4521,15 @@ function isolateResumeMatchers(mode) {
         mode.contains = [{ begin: new RegExp(`\\s${d}`), relevance: 0 }, DELIMITED_COMMENT, ...comparison, ...content];
     }
 
+    const unescapedArrow = '(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\)';
+    const comparisonAfterArrow = {
+        className: 'literal',
+        begin: new RegExp('(?<=(?<![-<])' + unescapedArrow + '(?:--->|-->)|(?<![=<])' + unescapedArrow
+            + '(?:===>|==>)|' + unescapedArrow
+            + '(?:<--->|<-->|<---(?!>)|<--(?!>)|<===>|<==>|<===(?!>)|<==(?!>)))(?:!=|<=|>=)(?![<>=!])'),
+        relevance: 0,
+    };
+
     // A braced span holds inline content. Its own bare delimiter is text inside
     // it while a braced span of its kind nests, a code span still open at its
     // closer ends there, and a bare opener whose closer lies only past the
@@ -4542,11 +4551,16 @@ function isolateResumeMatchers(mode) {
         mode.contains = [
             ESCAPE, CRITIC_COMMENT, DELIMITED_COMMENT, ...unscoped,
             ...(mode === FORCED_HIGHLIGHT ? [] : [ARROW_BEFORE_BRACE_LIKE]),
+            // Once an exact arrow has been scoped, its final character is a
+            // valid left boundary for the next exact comparison.
+            ...(mode === FORCED_HIGHLIGHT ? [] : [comparisonAfterArrow]),
             ...(mode === DELETE ? [
+                { className: 'literal', begin: /(?:<--->|<-->)(?=---\})/, relevance: 0 },
                 DELETE_OPERATOR_PREFIX,
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>|<===|<==))(?=--\})/, relevance: 0 },
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==))(?!(?<==)=)(?=[<>!=]{1,2}-\})/, relevance: 0 },
+                { className: 'literal', begin: /(?:(?<!-)(?:--->|-->))(?=---\})/, relevance: 0 },
                 { className: 'literal', begin: /(?<![<>=!])(?:!=|<=|>=)(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?<!-)-{2,}(?=[<!=]*-\})/, relevance: 0 },
                 DELETE_INVALID_AT_EDGE,
@@ -4586,6 +4600,14 @@ function isolateResumeMatchers(mode) {
         begin: /(?<!-)(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?==\})/,
         relevance: 0,
     };
+    const dashRunAtHighlightCloser = [
+        { begin: /(?<![<-])---(?=(?:---)*[<!]=\})/, beginScope: 'literal',
+            end: /(?=[<!]=\})/, contains: [{ className: 'literal', begin: /---/ }], relevance: 0 },
+        { begin: /(?<![<-])--(?=(?:--)*[<!]=\})/, beginScope: 'literal',
+            end: /(?=[<!]=\})/, contains: [{ className: 'literal', begin: /--/ }], relevance: 0 },
+        { begin: /(?<![<-])---(?=(?:--)+[<!]=\})/, beginScope: 'literal',
+            end: /(?=[<!]=\})/, contains: [{ className: 'literal', begin: /--/ }], relevance: 0 },
+    ];
     const dashAtHighlightCloser = { className: 'literal', begin: /-{2,}(?==\}|[<!=]=?=\}|<={4,}\})/, relevance: 0 };
     const longArrowTextAtHighlightCloser = { begin: /(?<![-<>=!])-{4,}>(?==\})/, relevance: 0 };
     const invalidAtHighlightCloser = {
@@ -4594,7 +4616,8 @@ function isolateResumeMatchers(mode) {
     };
     const terminalOperatorText = { begin: /[<>!](?==\})/, relevance: 0 };
     FORCED_HIGHLIGHT.contains.splice(FORCED_HIGHLIGHT.contains.indexOf(OPERATOR_TEXT), 1,
-        arrowAtHighlightCloser, leftEqualArrowAtHighlightCloser, signAtHighlightCloser, dashAtHighlightCloser,
+        arrowAtHighlightCloser, leftEqualArrowAtHighlightCloser, signAtHighlightCloser,
+        ...dashRunAtHighlightCloser, dashAtHighlightCloser,
         longArrowTextAtHighlightCloser, invalidAtHighlightCloser, terminalOperatorText, operatorTextAtHighlightCloser);
 
     /*
