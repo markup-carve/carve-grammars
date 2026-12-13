@@ -328,8 +328,9 @@ function loadTextblock(node, state, extra = {}) {
     const attrs = { carve: carveAttr(carve) };
     for (const key of owned) attrs[key] = node[key];
     const content = loadInlines(node.children ?? [], state);
-    if (node.type === 'paragraph' && node.role === undefined && content[0]?.type === 'image' && roleOf(node.children) === 'image') {
-        content[0].attrs.carve = { ...content[0].attrs.carve, $inline: true };
+    if (node.type === 'paragraph' && node.role === undefined && withRole({ children: [], ...node }, []).role !== undefined) {
+        const only = content.find((child) => child.type === 'image' || child.type === 'carveMath');
+        if (only !== undefined) only.attrs = { ...only.attrs, carve: { ...only.attrs?.carve, $inline: true } };
     }
     const pm = { type: name, attrs };
     if (content.length > 0) pm.content = content;
@@ -839,22 +840,31 @@ function saveTextblock(pm, ctx, ptr) {
 }
 
 /** The editor edits the content, so the role follows it: one image or display math, with at most blank text beside it. */
-function withRole({ role: _role, ...node }, content) {
+function withRole({ role: loaded, ...node }, content) {
     // The role paragraph's source cannot hold the blank text.
-    const kept = node.children.filter((child) => child.type !== 'text' || /[^ \t]/.test(child.value));
-    const role = roleOf(kept);
-    // The source wraps the label of this reference, which keeps its paragraph ordinary (C2-B-197).
-    if (role === undefined || content.some((child) => carveOf(child).$inline === true)) return node;
-    return { ...node, role, children: kept };
+    const kept = node.children.filter((child) => !isBlankText(child));
+    const only = roleTarget(kept);
+    if (only === undefined) return node;
+    // A loaded role stays with its shape. `$inline` is a loaded paragraph without one, such as a wrapped reference label (C2-B-197).
+    const role = only.type === loaded || (onOneLine(only) && !content.some((child) => carveOf(child).$inline === true))
+        ? only.type : undefined;
+    return role === undefined ? node : { ...node, role, children: kept };
 }
 
-/** The role of a paragraph with these children, when one line can spell its image or display math (C2-A-136, C2-A-184). */
-function roleOf([first, ...rest]) {
+function isBlankText(node) {
+    return node.type === 'text' && /^[ \t]*$/.test(node.value) && Object.keys(node).length === 2;
+}
+
+/** The one image or display math, when only comment lines follow it (C2-A-136, C2-A-184). */
+function roleTarget([first, ...rest]) {
     const comments = rest.length % 2 === 0 &&
         rest.every((node, at) => node.type === (at % 2 === 0 ? 'soft_break' : 'comment'));
-    if (first === undefined || !comments) return undefined;
-    if (first.type === 'math') return first.display === true && !first.value.includes('\n') ? 'math' : undefined;
-    return first.type === 'image' && first.refForm !== 'shortcut' && !(first.alt ?? '').includes('\n') ? 'image' : undefined;
+    return comments && (first?.type === 'image' || (first?.type === 'math' && first.display === true)) ? first : undefined;
+}
+
+/** Whether the node has a one-line spelling that the reader promotes. */
+function onOneLine(node) {
+    return node.type === 'math' ? !node.value.includes('\n') : node.refForm !== 'shortcut' && !(node.alt ?? '').includes('\n');
 }
 
 function saveContainer(pm, ctx, ptr) {

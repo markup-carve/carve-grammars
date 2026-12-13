@@ -47,6 +47,18 @@ for (const source of [
     assert.equal(serializeToCarve(loaded, { engine, source }), source)
 }
 
+// An unedited tree comes back as it was, also one that no source spells.
+const tree = (role, ...children) => ({ type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', ...(role && { role }), children }] })
+const node = { type: 'image', src: 'x', alt: 'a' }
+for (const loaded of [
+    tree(undefined, node, { type: 'text', value: ' ' }),
+    tree(undefined, node, { type: 'text', value: ' ', id: 'n' }),
+    tree(undefined, { type: 'text', value: ' ' }, node),
+    tree('image', { ...node, alt: 'a\nb' }),
+    tree('math', { type: 'math', display: true, value: 'x\ny' }),
+    tree(undefined, { type: 'math', display: true, value: 'x' }),
+]) assert.deepEqual(proseMirrorToTree(treeToProseMirror(loaded)).children, loaded.children)
+
 // A comment line below the image is not content.
 const commented = `${spelled}\n%% note\n`
 assert.ok(engine.treesEqual(proseMirrorToTree(load(commented)), engine.parse(commented)))
