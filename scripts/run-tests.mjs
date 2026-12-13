@@ -47,6 +47,7 @@ for (const file of [
     'tests/operator-runs-test.js',
     'tests/braced-operator-scopes-test.js',
     'tests/braced-operator-followups-test.js',
+    'tests/braced-deletion-final-test.js',
     'tests/closed-inline-time-test.js',
     'tests/prism-attribute-time-test.js',
     'tests/shiki-blank-lines-test.js',
