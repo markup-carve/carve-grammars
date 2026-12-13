@@ -42,6 +42,9 @@ function textmateSmart(tokenize, source) {
         .map(({ text }) => text);
 }
 for (const [source, html, smart] of [
+    ['{-<-------}', '<p><del>&lt;------</del></p>', []],
+    ['{-<------!-}', '<p><del>&lt;------!</del></p>', []],
+    ['{-<------<-}', '<p><del>&lt;------&lt;</del></p>', []],
     [String.raw`{-a \--->-}`, '<p><del>a -→</del></p>', ['-->']],
     ['{-a -->----}', '<p><del>a →—</del></p>', ['-->', '---']],
     ['{-a <-->----}', '<p><del>a ↔—</del></p>', ['<-->', '---']],
@@ -55,6 +58,22 @@ for (const [source, html, smart] of [
     assert.deepEqual(hljsSmart(source), smart, `highlight.js ${source}`);
     assert.deepEqual(textmateSmart(textmate, source), smart, `TextMate ${source}`);
     assert.deepEqual(textmateSmart(compact, source), smart, `compact TextMate ${source}`);
+}
+// Refused long < shafts remain text next to the deletion closer. Vary the
+// shaft length, operator or prose before it, and paragraph or quote host.
+let refusedShaftCases = 0;
+for (const prefix of ['', 'a ', '!', '>', '=', '-', '<', '!=', '<=', 'a !=', 'a <', 'x ', '  ']) {
+    for (let length = 4; length <= 13; length++) {
+        for (const host of ['', '> ']) {
+            const source = `${host}{-${prefix}<${'-'.repeat(length)}-}`;
+            assert.deepEqual(modelSmart(source), [], `model refused shaft ${source}`);
+            assert.deepEqual(prismSmart(source), [], `Prism refused shaft ${source}`);
+            assert.deepEqual(hljsSmart(source), [], `highlight.js refused shaft ${source}`);
+            assert.deepEqual(textmateSmart(textmate, source), [], `TextMate refused shaft ${source}`);
+            assert.deepEqual(textmateSmart(compact, source), [], `compact TextMate refused shaft ${source}`);
+            refusedShaftCases++;
+        }
+    }
 }
 for (const [source, smart] of [
     ['{-a -->---------}', ['-->', '--', '--', '--', '--']],
@@ -82,4 +101,4 @@ for (const [source, smart] of [
     assert.deepEqual(modelSmart(source), smart, `model ${source}`);
     assert.deepEqual(prismSmart(source), smart, `Prism escape boundary ${source}`);
 }
-console.log('Braced deletion final: sixteen cross-grammar fixtures and three Prism escape guards passed');
+console.log(`Braced deletion final: nineteen cross-grammar fixtures, ${refusedShaftCases} refused-shaft cases, and three Prism escape guards passed`);

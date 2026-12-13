@@ -21,6 +21,7 @@ Carve highlighting keeps exact arrows and refused long shafts distinct beside ot
 - An escaped hyphen no longer hides the following deletion arrow in highlight.js or TextMate (#1102).
 - Exact arrows keep their scopes before smart dash runs at deletion closers (#1103).
 - Four- and five-hyphen runs after deletion arrows receive separate exact dash scopes (#1104).
+- Prism keeps refused long `<` shafts in braced deletions as text through the closer (#1106).
 
 ## [0.2.2] - 2026-12-12
 
