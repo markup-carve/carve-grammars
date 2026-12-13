@@ -832,7 +832,23 @@ function saveTextblock(pm, ctx, ptr) {
     const node = { type: carve.$type ?? tree, ...treeFields(carve) };
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
     node.children = saveInlines(pm.content ?? [], ctx, ptr);
-    return node;
+    return node.type === 'paragraph' ? withRole(node) : node;
+}
+
+/** The editor edits the content, so the role follows it: one image or display math, with at most blank text beside it. */
+function withRole({ role: _role, ...node }) {
+    // The role paragraph's source cannot hold the blank text.
+    const kept = node.children.filter((child) => child.type !== 'text' || /[^ \t]/.test(child.value));
+    const only = roleTarget(kept);
+    if (only?.type !== 'image' && !(only?.type === 'math' && only.display === true)) return node;
+    return { ...node, role: only.type, children: kept };
+}
+
+/** The first child, when nothing but comment lines follows it. */
+function roleTarget([first, ...rest]) {
+    const comments = rest.length % 2 === 0 &&
+        rest.every((node, at) => node.type === (at % 2 === 0 ? 'soft_break' : 'comment'));
+    return comments ? first : undefined;
 }
 
 function saveContainer(pm, ctx, ptr) {

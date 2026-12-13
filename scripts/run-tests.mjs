@@ -61,6 +61,7 @@ for (const file of [
     'tests/restored-helpers-test.js',
     'tests/tiptap-kit-test.js',
     'tests/tiptap-ast-3-test.js',
+    'tests/tiptap-paragraph-role-test.js',
     'tests/tiptap-identity-test.js',
     'tests/tiptap-mapping-test.js',
     'tests/tiptap-mapped-atom-marks-test.js',

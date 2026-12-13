@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- The Tiptap kit saves an image or display math that stands alone in a paragraph, and a loaded one that gained text beside it. Both made the save throw (#1110).
+
 ## [0.2.3] - 2026-12-12
 
 Carve highlighting keeps exact arrows and refused long shafts distinct beside other operator characters.
