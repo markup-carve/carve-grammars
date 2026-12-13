@@ -366,7 +366,77 @@ function withoutDestination(extension, tag, attribute) {
     });
 }
 const CarveLink = withoutDestination(Link, 'a', 'href');
-const CarveImage = withoutDestination(Image, 'img', 'src');
+const CarveImage = withoutDestination(Image, 'img', 'src').extend({
+    addOptions() {
+        return { ...this.parent?.(), resolveSrc: null };
+    },
+    addAttributes() {
+        return {
+            ...this.parent?.(),
+            src: {
+                default: null,
+                // The original destination answers to allowBase64 on every parse path; a refused one falls back to src.
+                parseHTML: (element) => {
+                    const original = element.getAttribute('data-carve-src');
+                    return original && (this.options.allowBase64 || !original.startsWith('data:')) ? original : element.getAttribute('src');
+                },
+            },
+        };
+    },
+    parseHTML() {
+        return [
+            {
+                tag: 'img[data-carve-src]',
+                priority: OWN,
+                getAttrs: (element) => (!this.options.allowBase64 && element.getAttribute('data-carve-src').startsWith('data:') ? false : null),
+            },
+            ...(this.parent?.() ?? []),
+        ];
+    },
+    addNodeView() {
+        const parent = this.parent?.();
+        if (!parent || typeof this.options.resolveSrc !== 'function') return parent;
+        // The stock (resizable) view sets src from the node: hand it a copy carrying the resolved URL, so the
+        // original destination is never requested. The document keeps the original in node.attrs.src.
+        const shown = (node) => {
+            const src = node.attrs.src;
+            const resolved = typeof src === 'string' && src ? this.options.resolveSrc(src) : null;
+            return resolved ? node.type.create({ ...node.attrs, src: resolved }, node.content, node.marks) : node;
+        };
+        return (props) => {
+            const node = shown(props.node);
+            const view = parent({ ...props, node, HTMLAttributes: { ...props.HTMLAttributes, src: node.attrs.src } });
+            if (!view) return view;
+            const img = view.dom.matches?.('img') ? view.dom : view.dom.querySelector('img');
+            const mark = (node) => {
+                if (!img) return;
+                const src = node.attrs.src;
+                if (typeof src === 'string' && src) img.setAttribute('data-carve-src', src);
+                else img.removeAttribute('data-carve-src');
+            };
+            mark(props.node);
+            const update = view.update?.bind(view);
+            if (update) view.update = (node, ...args) => {
+                const accepted = update(shown(node), ...args);
+                if (accepted) mark(node);
+                return accepted;
+            };
+            return view;
+        };
+    },
+    renderHTML({ node, HTMLAttributes }) {
+        const src = node.attrs.src;
+        if (typeof this.options.resolveSrc !== 'function' || typeof src !== 'string' || !src) {
+            return this.parent?.({ node, HTMLAttributes });
+        }
+        const resolved = this.options.resolveSrc(src);
+        return this.parent?.({ node, HTMLAttributes: {
+            ...HTMLAttributes,
+            src: resolved || src,
+            'data-carve-src': src,
+        } });
+    },
+});
 
 // StarterKit's Bold, Italic and Strike type Markdown spellings; the kit's own rules type Carve's.
 const CarveStarterKit = StarterKit.extend({

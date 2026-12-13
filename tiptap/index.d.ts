@@ -166,7 +166,8 @@ export interface CarveKitOptions {
   /** StarterKit options; `code: false` leaves the code mark out, an object configures it. */
   starterKit: Record<string, unknown>;
   link: Record<string, unknown>;
-  image: Record<string, unknown>;
+  /** `resolveSrc` changes the displayed URL while saves keep the source destination. */
+  image: Record<string, unknown> & { resolveSrc?: (src: string) => string | null | undefined };
   table: Record<string, unknown>;
   taskItem: Record<string, unknown>;
   codeBlock: Record<string, unknown>;

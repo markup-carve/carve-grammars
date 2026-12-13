@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Features
+
+- The Tiptap kit's image takes a display-only `resolveSrc` option: a host shows an image from its own URL while the Carve source keeps the original destination.
+
 ### Fixes
 
 - The Tiptap kit saves an image or display math that stands alone in a paragraph, and a loaded one that gained text beside it. Both made the save throw (#1110).
