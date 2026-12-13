@@ -86,6 +86,13 @@ for (const [source, smart] of [
     ['{--->!= -}', ['-->', '!=']],
     [String.raw`{-a \--->---}`, ['-->', '--']],
     [String.raw`{-a \--->-----}`, ['-->', '--', '--']],
+    // A refused shaft is text up to its `>`, and the dash run behind it still counts.
+    [String.raw`{-a \\---->---}`, ['--']],
+    ['{-a ---->---}', ['--']],
+    // An exact arrow bounds the comparison after it outside a closed span too.
+    [String.raw`{-a \--->!=}`, ['-->', '!=']],
+    ['a -->!= b', ['-->', '!=']],
+    ['{+a ==>!=', ['==>', '!=']],
 ]) {
     assert.deepEqual(modelSmart(source), smart, `model ${source}`);
     assert.deepEqual(prismSmart(source), smart, `Prism ${source}`);
@@ -96,9 +103,15 @@ for (const [source, smart] of [
 for (const [source, smart] of [
     [String.raw`{-a \==>----}`, ['---']],
     [String.raw`{-a \<-->----}`, ['-->', '---']],
-    [String.raw`{-a \\---->---}`, ['--']],
 ]) {
     assert.deepEqual(modelSmart(source), smart, `model ${source}`);
     assert.deepEqual(prismSmart(source), smart, `Prism escape boundary ${source}`);
 }
-console.log(`Braced deletion final: nineteen cross-grammar fixtures, ${refusedShaftCases} refused-shaft cases, and three Prism escape guards passed`);
+// Prism does not mark the dash run in these hosts yet.
+for (const source of ['a ---->---', '{+a ---->---+}']) {
+    assert.deepEqual(modelSmart(source), ['---'], `model ${source}`);
+    assert.deepEqual(hljsSmart(source), ['---'], `highlight.js ${source}`);
+    assert.deepEqual(textmateSmart(textmate, source), ['---'], `TextMate ${source}`);
+    assert.deepEqual(textmateSmart(compact, source), ['---'], `compact TextMate ${source}`);
+}
+console.log(`Braced deletion final: nineteen cross-grammar fixtures, ${refusedShaftCases} refused-shaft cases, and two Prism escape guards passed`);
