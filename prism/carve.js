@@ -3580,6 +3580,33 @@
             }
         });
         if (pair[0] === 'deleted') {
+            // Scope an exact arrow and partition its following dash run before
+            // the deletion closer can absorb either token.
+            content['escaped-arrow-comparison'] = {
+                greedy: true,
+                pattern: new RegExp(notEscaped + /(?:(?<![-<{])(?:--->|-->)|(?<=(?<!\\)\\-)(?:--->|-->)|(?<=\{-)-->)(?:!=|<=|>=)(?![<>=!])/.source),
+                inside: { typography: [
+                    { pattern: /^(?:--->|-->)/, alias: 'constant' },
+                    { pattern: /(?:!=|<=|>=)/, alias: 'constant' },
+                ] },
+            };
+            const arrowDash = new RegExp('(?:' + notEscaped + /(?<!\{)(?<!-)(?:--->|-->)/.source
+                + '|(?<=' + notEscaped + /\\-/.source + ')(?:--->|-->)'
+                + '|' + notEscaped + /(?<!=)(?:===>|==>)/.source
+                + '|' + notEscaped + /(?:<--->|<-->|<===>|<==>)/.source + ')').source;
+            const arrowToken = { pattern: /^(?:<--->|<-->|<===>|<==>|--->|-->|===>|==>)/, alias: 'constant' };
+            content['arrow-dash-run'] = [
+                { greedy: true, pattern: new RegExp(arrowDash + '(?:---)+(?=-\})'),
+                    inside: { typography: [arrowToken, { pattern: /---/, alias: 'constant' }] } },
+                { greedy: true, pattern: new RegExp(arrowDash + '(?:--)+(?=-\})'),
+                    inside: { typography: [arrowToken, { pattern: /--/, alias: 'constant' }] } },
+                { greedy: true, pattern: new RegExp(arrowDash + '---(?:--)+(?=-\\})'),
+                    inside: {
+                        'odd-head': { pattern: /^(?:<--->|<-->|<===>|<==>|--->|-->|===>|==>)---/,
+                            inside: { typography: [arrowToken, { pattern: /---/, alias: 'constant' }] } },
+                        typography: { pattern: /--/, alias: 'constant' },
+                    } },
+            ];
             // The final hyphen is the closer; one preceding hyphen can be text.
             content.typography = {
                 pattern: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?=-\})|(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>|<===|<==))(?=--\})/,
@@ -3606,6 +3633,13 @@
         if (pair[0] === 'forced-bold') {
             var invalid = content['operator-text'];
             content['operator-text'] = { ...invalid, pattern: new RegExp('(?!(?:-{4,}|={4,})>-{2,}(?=\\}))' + invalid.pattern.source) };
+        }
+        if (pair[0] === 'deleted') {
+            const arrowDash = content['arrow-dash-run'];
+            delete content['arrow-dash-run'];
+            const escapedComparison = content['escaped-arrow-comparison'];
+            delete content['escaped-arrow-comparison'];
+            content = { 'arrow-dash-run': arrowDash, 'escaped-arrow-comparison': escapedComparison, ...content };
         }
         (inline[pair[0]] || Prism.languages.carve[pair[0]]).inside = content;
     });

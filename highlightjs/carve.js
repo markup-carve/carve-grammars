@@ -2148,7 +2148,7 @@ function isolateResumeMatchers(mode) {
         .replace('(?=[-<>=!]*[<>=!])', `(?![-<>=!]*?${DELETE_ARROW_EDGE})(?=[-<>=!]*[<>=!])`)) };
     const TYPOGRAPHY = {
         className: 'literal',
-        begin: /(?:(?:(?:(?<!-)|(?<=\{-))(?:--->|-->)(?!(?<=-)-(?!\}))|(?:(?<!=)|(?<=\{=))(?:===>|==>)(?!(?<==)=)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?!=[}])|(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)|\{--\}|\.\.\.|(?:(?<![+-])|(?<=\{\+))\+-(?:(?![+-])|(?=\+\}))|\(tm\))/,
+        begin: /(?:(?:(?:(?<!-)|(?<=\{-)|(?<=\\-))(?:--->|-->)(?!(?<=-)-(?!\}))|(?:(?<!=)|(?<=\{=))(?:===>|==>)(?!(?<==)=)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?!=[}])|(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)|\{--\}|\.\.\.|(?:(?<![+-])|(?<=\{\+))\+-(?:(?![+-])|(?=\+\}))|\(tm\))/,
         relevance: 0,
     };
     // Inside a braced span, =} can be literal text or the active closer.
@@ -4524,7 +4524,7 @@ function isolateResumeMatchers(mode) {
     const unescapedArrow = '(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\)';
     const comparisonAfterArrow = {
         className: 'literal',
-        begin: new RegExp('(?<=(?<![-<])' + unescapedArrow + '(?:--->|-->)|(?<![=<])' + unescapedArrow
+        begin: new RegExp('(?<=(?:(?<![-<])|(?<=' + unescapedArrow + '\\\\-))' + unescapedArrow + '(?:--->|-->)|(?<![=<])' + unescapedArrow
             + '(?:===>|==>)|' + unescapedArrow
             + '(?:<--->|<-->|<---(?!>)|<--(?!>)|<===>|<==>|<===(?!>)|<==(?!>)))(?:!=|<=|>=)(?![<>=!])'),
         relevance: 0,
@@ -4555,6 +4555,14 @@ function isolateResumeMatchers(mode) {
             // valid left boundary for the next exact comparison.
             ...(mode === FORCED_HIGHLIGHT ? [] : [comparisonAfterArrow]),
             ...(mode === DELETE ? [
+                // Choose one partition for the entire dash run before its closer.
+                { begin: /(?:(?<!-)(?:--->|-->)|(?<=\\-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>))(?=(?:---)+-\})/, beginScope: 'literal', end: /(?=-\})/,
+                    contains: [{ className: 'literal', begin: /---/, relevance: 0 }], relevance: 0 },
+                { begin: /(?:(?<!-)(?:--->|-->)|(?<=\\-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>))(?=(?:--)+-\})/, beginScope: 'literal', end: /(?=-\})/,
+                    contains: [{ className: 'literal', begin: /--/, relevance: 0 }], relevance: 0 },
+                { begin: [/(?:(?<!-)(?:--->|-->)|(?<=\\-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>))/, /---(?=(?:--)+-\})/],
+                    beginScope: { 1: 'literal', 2: 'literal' }, end: /(?=-\})/,
+                    contains: [{ className: 'literal', begin: /--/, relevance: 0 }], relevance: 0 },
                 { className: 'literal', begin: /(?:<--->|<-->)(?=---\})/, relevance: 0 },
                 DELETE_OPERATOR_PREFIX,
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?=-\})/, relevance: 0 },
