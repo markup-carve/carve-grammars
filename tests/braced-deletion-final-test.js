@@ -107,11 +107,15 @@ for (const [source, smart] of [
     assert.deepEqual(modelSmart(source), smart, `model ${source}`);
     assert.deepEqual(prismSmart(source), smart, `Prism escape boundary ${source}`);
 }
-// Prism does not mark the dash run in these hosts yet.
-for (const source of ['a ---->---', '{+a ---->---+}']) {
-    assert.deepEqual(modelSmart(source), ['---'], `model ${source}`);
-    assert.deepEqual(hljsSmart(source), ['---'], `highlight.js ${source}`);
-    assert.deepEqual(textmateSmart(textmate, source), ['---'], `TextMate ${source}`);
-    assert.deepEqual(textmateSmart(compact, source), ['---'], `compact TextMate ${source}`);
+// Prism does not mark these yet.
+for (const [source, smart] of [
+    ['a ---->---', ['---']],
+    ['{+a ---->---+}', ['---']],
+    [String.raw`{-a \\\\\--->!= -}`, ['-->', '!=']],
+]) {
+    assert.deepEqual(modelSmart(source), smart, `model ${source}`);
+    assert.deepEqual(hljsSmart(source), smart, `highlight.js ${source}`);
+    assert.deepEqual(textmateSmart(textmate, source), smart, `TextMate ${source}`);
+    assert.deepEqual(textmateSmart(compact, source), smart, `compact TextMate ${source}`);
 }
 console.log(`Braced deletion final: nineteen cross-grammar fixtures, ${refusedShaftCases} refused-shaft cases, and two Prism escape guards passed`);
