@@ -10,6 +10,7 @@ All notable changes to `carve-grammars` are documented here.
 
 ### Fixes
 
+- Smart typography scopes now keep dashes after refused shafts and arrows after escaped operators (#1112).
 - The Tiptap kit saves an image or display math that stands alone in a paragraph, and a loaded one that gained text beside it. Both made the save throw (#1110).
 - The highlight.js and TextMate grammars mark a dash run behind a refused long shaft, as in `{-a ---->---}` (#1108).
 - They mark a comparison directly behind an arrow outside a closed span too, as in `a -->!= b` and the unclosed `{-a \--->!=}` (#1107).
