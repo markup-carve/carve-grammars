@@ -329,8 +329,10 @@ function loadTextblock(node, state, extra = {}) {
     for (const key of owned) attrs[key] = node[key];
     const content = loadInlines(node.children ?? [], state);
     if (node.type === 'paragraph' && node.role === undefined && withRole({ children: [], ...node }, []).role !== undefined) {
-        const only = content.find((child) => child.type === 'image' || child.type === 'carveMath');
-        if (only !== undefined) only.attrs = { ...only.attrs, carve: { ...only.attrs?.carve, $inline: true } };
+        const only = content.find((child) => (child.type === 'image' || child.type === 'carveMath') && child.attrs);
+        // A host's own image node may drop the mark, so its paragraph holds it.
+        const holder = only ?? { attrs };
+        holder.attrs.carve = { ...holder.attrs.carve, $inline: true };
     }
     const pm = { type: name, attrs };
     if (content.length > 0) pm.content = content;
@@ -836,17 +838,17 @@ function saveTextblock(pm, ctx, ptr) {
     const node = { type: carve.$type ?? tree, ...treeFields(carve) };
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
     node.children = saveInlines(pm.content ?? [], ctx, ptr);
-    return node.type === 'paragraph' ? withRole(node, pm.content ?? []) : node;
+    return node.type === 'paragraph' ? withRole(node, [pm, ...pm.content ?? []]) : node;
 }
 
 /** The editor edits the content, so the role follows it: one image or display math, with at most blank text beside it. */
-function withRole({ role: loaded, ...node }, content) {
+function withRole({ role: loaded, ...node }, saved) {
     // The role paragraph's source cannot hold the blank text.
     const kept = node.children.filter((child) => !isBlankText(child));
     const only = roleTarget(kept);
     if (only === undefined) return node;
     // A loaded role stays with its shape. `$inline` is a loaded paragraph without one, such as a wrapped reference label (C2-B-197).
-    const role = only.type === loaded || (onOneLine(only) && !content.some((child) => carveOf(child).$inline === true))
+    const role = only.type === loaded || (onOneLine(only) && !saved.some((pm) => carveOf(pm).$inline === true))
         ? only.type : undefined;
     return role === undefined ? node : { ...node, role, children: kept };
 }

@@ -59,6 +59,21 @@ for (const loaded of [
     tree(undefined, { type: 'math', display: true, value: 'x' }),
 ]) assert.deepEqual(proseMirrorToTree(treeToProseMirror(loaded)).children, loaded.children)
 
+// A host's own image node keeps the same roles.
+const mapping = {
+    nodes: {
+        photo: {
+            fromTree: (tree) => tree.type === 'image' ? { type: 'photo', attrs: { tree } } : undefined,
+            toTree: (pm) => pm.attrs.tree,
+        },
+    },
+}
+for (const source of ['![a][b\nc]\n\n[b c]: x\n', `${spelled}\n`]) {
+    const loaded = carveToProseMirror(source, { engine, mapping })
+    assert.ok(JSON.stringify(loaded).includes('"photo"'))
+    assert.equal(serializeToCarve(loaded, { engine, mapping, source }), source)
+}
+
 // A comment line below the image is not content.
 const commented = `${spelled}\n%% note\n`
 assert.ok(engine.treesEqual(proseMirrorToTree(load(commented)), engine.parse(commented)))
