@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import * as engine from '@markup-carve/carve'
 import { proseMirrorToTree, treeToProseMirror } from '../tiptap/tree.js'
-import { serializeToCarve } from '../tiptap/source.js'
+import { carveToProseMirror, serializeToCarve } from '../tiptap/source.js'
 
 const image = (src, alt, title = null) => ({ type: 'image', attrs: { src, alt, title } })
 const text = (value) => ({ type: 'text', text: value })
@@ -36,6 +36,15 @@ for (const source of [`${spelled}\n`, '$$`x`\n']) {
     assert.equal(save(loaded), source)
     loaded.content[0].content.push(text(' more'))
     assert.equal(save(loaded), source.replace('\n', ' more\n'))
+}
+
+// These paragraphs are ordinary although an image or display math is all they hold (C2-B-197).
+for (const source of [
+    '![a]\n\n[a]: x\n', '![a\nb](x)\n', '![a\nb][]\n\n[a b]: x\n', '![a][b\nc]\n\n[b c]: x\n', '$$`x\ny`\n',
+]) {
+    const loaded = carveToProseMirror(source, { engine })
+    assert.ok(engine.treesEqual(proseMirrorToTree(loaded), engine.parse(source)), source)
+    assert.equal(serializeToCarve(loaded, { engine, source }), source)
 }
 
 // A comment line below the image is not content.

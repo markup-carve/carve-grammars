@@ -328,6 +328,9 @@ function loadTextblock(node, state, extra = {}) {
     const attrs = { carve: carveAttr(carve) };
     for (const key of owned) attrs[key] = node[key];
     const content = loadInlines(node.children ?? [], state);
+    if (node.type === 'paragraph' && node.role === undefined && content[0]?.type === 'image' && roleOf(node.children) === 'image') {
+        content[0].attrs.carve = { ...content[0].attrs.carve, $inline: true };
+    }
     const pm = { type: name, attrs };
     if (content.length > 0) pm.content = content;
     return pm;
@@ -832,23 +835,26 @@ function saveTextblock(pm, ctx, ptr) {
     const node = { type: carve.$type ?? tree, ...treeFields(carve) };
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
     node.children = saveInlines(pm.content ?? [], ctx, ptr);
-    return node.type === 'paragraph' ? withRole(node) : node;
+    return node.type === 'paragraph' ? withRole(node, pm.content ?? []) : node;
 }
 
 /** The editor edits the content, so the role follows it: one image or display math, with at most blank text beside it. */
-function withRole({ role: _role, ...node }) {
+function withRole({ role: _role, ...node }, content) {
     // The role paragraph's source cannot hold the blank text.
     const kept = node.children.filter((child) => child.type !== 'text' || /[^ \t]/.test(child.value));
-    const only = roleTarget(kept);
-    if (only?.type !== 'image' && !(only?.type === 'math' && only.display === true)) return node;
-    return { ...node, role: only.type, children: kept };
+    const role = roleOf(kept);
+    // The source wraps the label of this reference, which keeps its paragraph ordinary (C2-B-197).
+    if (role === undefined || content.some((child) => carveOf(child).$inline === true)) return node;
+    return { ...node, role, children: kept };
 }
 
-/** The first child, when nothing but comment lines follows it. */
-function roleTarget([first, ...rest]) {
+/** The role of a paragraph with these children, when one line can spell its image or display math (C2-A-136, C2-A-184). */
+function roleOf([first, ...rest]) {
     const comments = rest.length % 2 === 0 &&
         rest.every((node, at) => node.type === (at % 2 === 0 ? 'soft_break' : 'comment'));
-    return comments ? first : undefined;
+    if (first === undefined || !comments) return undefined;
+    if (first.type === 'math') return first.display === true && !first.value.includes('\n') ? 'math' : undefined;
+    return first.type === 'image' && first.refForm !== 'shortcut' && !(first.alt ?? '').includes('\n') ? 'image' : undefined;
 }
 
 function saveContainer(pm, ctx, ptr) {
