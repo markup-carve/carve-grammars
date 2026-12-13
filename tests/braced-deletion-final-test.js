@@ -63,6 +63,7 @@ for (const [source, smart] of [
     [String.raw`{-a \\--->---}`, ['--->', '--']],
     [String.raw`{-a \--->!= -}`, ['-->', '!=']],
     [String.raw`{-a \\--->!= -}`, ['--->', '!=']],
+    [String.raw`{-a \----->!= -}`, []],
     ['{--->!= -}', ['-->', '!=']],
     [String.raw`{-a \--->---}`, ['-->', '--']],
     [String.raw`{-a \--->-----}`, ['-->', '--', '--']],
@@ -81,4 +82,4 @@ for (const [source, smart] of [
     assert.deepEqual(modelSmart(source), smart, `model ${source}`);
     assert.deepEqual(prismSmart(source), smart, `Prism escape boundary ${source}`);
 }
-console.log('Braced deletion final: fifteen cross-grammar fixtures and three Prism escape guards passed');
+console.log('Braced deletion final: sixteen cross-grammar fixtures and three Prism escape guards passed');

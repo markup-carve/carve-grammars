@@ -4524,7 +4524,7 @@ function isolateResumeMatchers(mode) {
     const unescapedArrow = '(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\)';
     const comparisonAfterArrow = {
         className: 'literal',
-        begin: new RegExp('(?<=(?:(?<![-<])|(?<=\\-))' + unescapedArrow + '(?:--->|-->)|(?<![=<])' + unescapedArrow
+        begin: new RegExp('(?<=(?:(?<![-<])|(?<=' + unescapedArrow + '\\\\-))' + unescapedArrow + '(?:--->|-->)|(?<![=<])' + unescapedArrow
             + '(?:===>|==>)|' + unescapedArrow
             + '(?:<--->|<-->|<---(?!>)|<--(?!>)|<===>|<==>|<===(?!>)|<==(?!>)))(?:!=|<=|>=)(?![<>=!])'),
         relevance: 0,
