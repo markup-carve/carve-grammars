@@ -3491,6 +3491,10 @@
         },
 
         // Escapes and smart typography
+        'escaped-operator-text': {
+            pattern: /\\[=<>](?:!=|<=|>=)(?![<>=!])/,
+            inside: { escape: { pattern: /^\\./, alias: 'constant' } },
+        },
         'escape': {
             pattern: /\\(?:[!-\/:-@[-`{-~]| (?![ \t]*(?:\r?\n|$)))/,
             alias: 'constant',
@@ -3511,7 +3515,7 @@
         // C2-I-115 and C2-I-117: take an entire operator run before a dash or
         // comparison can claim a substring. Only the closed arrow set is scoped.
         // Consume an invalid operator as one plain-text atom before any dash.
-        'operator-text': { pattern: /(?:(?<![-<>=!{])|(?=<-{4,}))(?!!(?=[-<>=])(?!-{4,}>))(?=[-<>=!]*[<>=!])(?![-<>=!]*?(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?!(?<==)=)))(?!-{2,}=)(?!-{2,}=\})(?![>=!]-{2,}(?![-<>=!]))(?!(?![-<>=!]*?-{4,}>)(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?!(?<=-)-)(?!(?<==)=)(?!=[}]))(?!-{2,}(?!-)(?!>))[-<>=!]{2,}/ },
+        'operator-text': { pattern: /(?:(?<![-<>=!{])|(?=<-{4,}))(?!!(?=[-<>=])(?!-{4,}>))(?![=-]{4,}>[-<>=!]*-{2,})(?!<={4,}-{2,})(?=[-<>=!]*[<>=!])(?![-<>=!]*?(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?!(?<==)=)))(?!-{2,}=)(?!-{2,}=\})(?![>=!]-{2,}(?![-<>=!]))(?!(?![-<>=!]*?-{4,}>)(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?!(?<=-)-)(?!(?<==)=)(?!=[}]))(?!-{2,}(?!-)(?!>))[-<>=!]{2,}/ },
         'typography': {
             pattern: /(?:(?:(?:(?<!-)|(?<=\{-))(?:--->|-->)(?!(?<=-)-(?!\}))|(?:(?<!=)|(?<=\{=))(?:===>|==>)(?!(?<==)=)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?!=[}])|(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)|\{--\}|\.\.\.|(?:(?<![+-])|(?<=\{\+))\+-(?:(?![+-])|(?=\+\}))|\(tm\))/,
             alias: 'constant',
@@ -3541,7 +3545,7 @@
     ['math', 'literal', 'raw-inline', 'code', 'image', 'reference-image', 'inline-footnote',
         'footnote', 'cross-ref', 'url', 'span', 'critic-comment', 'forced-bold', 'forced-italic',
         'forced-underline', 'forced-strike', 'bold-italic', 'bold', 'italic', 'underline', 'strike',
-        'highlight', 'superscript', 'subscript', 'inserted', 'deleted', 'mention', 'tag', 'escape', 'operator-text', 'typography',
+        'highlight', 'superscript', 'subscript', 'inserted', 'deleted', 'mention', 'tag', 'escaped-operator-text', 'escape', 'operator-text', 'typography',
     ].forEach(function (name) { inlineContent[name] = Prism.languages.carve[name]; });
     // A bare or braced run's content is inline content too. Its own rules are
     // left out, or the run would match itself again, and inside a braced span
@@ -3583,6 +3587,7 @@
             // A refused < shaft reaches the deletion closer as one text run.
             // Consume it before the closer's dash rule can scope its tail.
             content['refused-shaft-text'] = { pattern: /<-{4,}(?=[!<>=]*-\})/ };
+            content['edge-comparison'] = { pattern: /(?:(?:(?<=\s)|(?<=\\-))(?:!=|<=|>=)|(?<=<-{4,})(?:!=|<=))(?=-\})/, inside: { typography: { pattern: /(?:!=|<=|>=)/, alias: 'constant' } } };
             // Scope an exact arrow and partition its following dash run before
             // the deletion closer can absorb either token.
             content['escaped-arrow-comparison'] = {
@@ -3596,8 +3601,9 @@
             const arrowDash = new RegExp('(?:' + notEscaped + /(?<!\{)(?<!-)(?:--->|-->)/.source
                 + '|(?<=' + notEscaped + /\\-/.source + ')(?:--->|-->)'
                 + '|' + notEscaped + /(?<!=)(?:===>|==>)/.source
-                + '|' + notEscaped + /(?:<--->|<-->|<===>|<==>)/.source + ')').source;
-            const arrowToken = { pattern: /^(?:<--->|<-->|<===>|<==>|--->|-->|===>|==>)/, alias: 'constant' };
+                + '|' + /(?<=\\=)(?:===>|==>)/.source
+                + '|' + notEscaped + /(?:<--->|<-->|<===|<==|<===>|<==>)/.source + ')').source;
+            const arrowToken = { pattern: /^(?:<--->|<-->|<===>|<==>|<===|<==|--->|-->|===>|==>)/, alias: 'constant' };
             content['arrow-dash-run'] = [
                 { greedy: true, pattern: new RegExp(arrowDash + '(?:---)+(?=-\})'),
                     inside: { typography: [arrowToken, { pattern: /---/, alias: 'constant' }] } },
@@ -3605,7 +3611,7 @@
                     inside: { typography: [arrowToken, { pattern: /--/, alias: 'constant' }] } },
                 { greedy: true, pattern: new RegExp(arrowDash + '---(?:--)+(?=-\\})'),
                     inside: {
-                        'odd-head': { pattern: /^(?:<--->|<-->|<===>|<==>|--->|-->|===>|==>)---/,
+                        'odd-head': { pattern: /^(?:<--->|<-->|<===>|<==>|<===|<==|--->|-->|===>|==>)---/,
                             inside: { typography: [arrowToken, { pattern: /---/, alias: 'constant' }] } },
                         typography: { pattern: /--/, alias: 'constant' },
                     } },
@@ -3617,7 +3623,7 @@
             };
             // A literal operator before the closer does not hide an exact
             // arrow in the deletion body.
-            var afterArrowComparison = '(?<=(?<![-<])' + notEscaped + '(?:--->|-->)|(?<![=<])' + notEscaped
+            var afterArrowComparison = '(?<=(?:(?<![-<])|(?<=\\\\<))' + notEscaped + '(?:--->|-->)|(?:(?<![=<])|(?<=\\\\[=<]))' + notEscaped
                 + '(?:===>|==>)|' + notEscaped
                 + '(?:<--->|<-->|<---(?!>)|<--(?!>)|<===>|<==>|<===(?!>)|<==(?!>)))(?:!=|<=|>=)(?=-\\})';
             content.typography.pattern = new RegExp(content.typography.pattern.source
@@ -3642,7 +3648,7 @@
             delete content['arrow-dash-run'];
             const escapedComparison = content['escaped-arrow-comparison'];
             delete content['escaped-arrow-comparison'];
-            content = { 'arrow-dash-run': arrowDash, 'escaped-arrow-comparison': escapedComparison, ...content };
+            content = { 'arrow-dash-run': arrowDash, 'escaped-arrow-comparison': escapedComparison, 'edge-comparison': content['edge-comparison'], ...content };
         }
         (inline[pair[0]] || Prism.languages.carve[pair[0]]).inside = content;
     });
@@ -3774,7 +3780,7 @@
             return set;
         }, {});
     }
-    var inlineRun = Object.assign(lineVerbatim(), { 'escape': Prism.languages.carve['escape'] },
+    var inlineRun = Object.assign(lineVerbatim(), { 'escaped-operator-text': Prism.languages.carve['escaped-operator-text'], 'escape': Prism.languages.carve['escape'] },
         pick(linkFamily), inline, pick(['mention', 'tag', 'symbol', 'operator-text', 'typography']));
     var runBetween = function (open, close) {
         return { pattern: RegExp('(' + open + ')[\\s\\S]+?(?=' + close + ')'), lookbehind: true, inside: inlineRun };
