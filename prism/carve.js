@@ -3590,7 +3590,10 @@
                     { pattern: /(?:!=|<=|>=)/, alias: 'constant' },
                 ] },
             };
-            const arrowDash = /(?:(?<!\\)(?<!\{)(?<!-)(?:--->|-->)|(?<=\\-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>))/.source.replace('(?<!\\\\)', notEscaped);
+            const arrowDash = new RegExp('(?:' + notEscaped + /(?<!\{)(?<!-)(?:--->|-->)/.source
+                + '|(?<=' + notEscaped + /\\-/.source + ')(?:--->|-->)'
+                + '|' + notEscaped + /(?<!=)(?:===>|==>)/.source
+                + '|' + notEscaped + /(?:<--->|<-->|<===>|<==>)/.source + ')').source;
             const arrowToken = { pattern: /^(?:<--->|<-->|<===>|<==>|--->|-->|===>|==>)/, alias: 'constant' };
             content['arrow-dash-run'] = [
                 { greedy: true, pattern: new RegExp(arrowDash + '(?:---)+(?=-\})'),

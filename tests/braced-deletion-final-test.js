@@ -73,4 +73,12 @@ for (const [source, smart] of [
     assert.deepEqual(textmateSmart(textmate, source), smart, `TextMate ${source}`);
     assert.deepEqual(textmateSmart(compact, source), smart, `compact TextMate ${source}`);
 }
-console.log('Braced deletion final: fifteen fixtures across four grammars and carve-js passed');
+for (const [source, smart] of [
+    [String.raw`{-a \==>----}`, ['---']],
+    [String.raw`{-a \<-->----}`, ['-->', '---']],
+    [String.raw`{-a \\---->---}`, ['--']],
+]) {
+    assert.deepEqual(modelSmart(source), smart, `model ${source}`);
+    assert.deepEqual(prismSmart(source), smart, `Prism escape boundary ${source}`);
+}
+console.log('Braced deletion final: fifteen cross-grammar fixtures and three Prism escape guards passed');
