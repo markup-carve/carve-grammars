@@ -3580,6 +3580,9 @@
             }
         });
         if (pair[0] === 'deleted') {
+            // A refused < shaft reaches the deletion closer as one text run.
+            // Consume it before the closer's dash rule can scope its tail.
+            content['refused-shaft-text'] = { pattern: /<-{4,}(?=[!<>=]*-\})/ };
             // Scope an exact arrow and partition its following dash run before
             // the deletion closer can absorb either token.
             content['escaped-arrow-comparison'] = {
@@ -3620,7 +3623,7 @@
             content.typography.pattern = new RegExp(content.typography.pattern.source
                 + '|(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==))(?!(?<==)=)(?=[<>!=]{1,2}-\\})'
                 + '|(?:(?<![-<])(?:--->|-->)|(?:<--->|<-->))(?=---\\})'
-                + '|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)(?=[-<>=!]*-\\})');
+                + '|(?<!\\{)(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)(?=[-<>=!]*-\\})');
             // Only the follow-up comparison searches across an already
             // tokenized arrow. The other matches must retain escape boundaries.
             content.typography = [content.typography, {
