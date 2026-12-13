@@ -328,6 +328,12 @@ function loadTextblock(node, state, extra = {}) {
     const attrs = { carve: carveAttr(carve) };
     for (const key of owned) attrs[key] = node[key];
     const content = loadInlines(node.children ?? [], state);
+    if (node.type === 'paragraph' && node.role === undefined && withRole({ children: [], ...node }, []).role !== undefined) {
+        const only = content.find((child) => (child.type === 'image' || child.type === 'carveMath') && child.attrs);
+        // A host's own image node may drop the mark, so its paragraph holds it.
+        const holder = only ?? { attrs };
+        holder.attrs.carve = { ...holder.attrs.carve, $inline: true };
+    }
     const pm = { type: name, attrs };
     if (content.length > 0) pm.content = content;
     return pm;
@@ -832,7 +838,35 @@ function saveTextblock(pm, ctx, ptr) {
     const node = { type: carve.$type ?? tree, ...treeFields(carve) };
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
     node.children = saveInlines(pm.content ?? [], ctx, ptr);
-    return node;
+    return node.type === 'paragraph' ? withRole(node, [pm, ...pm.content ?? []]) : node;
+}
+
+/** The editor edits the content, so the role follows it: one image or display math, with at most blank text beside it. */
+function withRole({ role: loaded, ...node }, saved) {
+    // The role paragraph's source cannot hold the blank text.
+    const kept = node.children.filter((child) => !isBlankText(child));
+    const only = roleTarget(kept);
+    if (only === undefined) return node;
+    // A loaded role stays with its shape. `$inline` is a loaded paragraph without one, such as a wrapped reference label (C2-B-197).
+    const role = only.type === loaded || (onOneLine(only) && !saved.some((pm) => carveOf(pm).$inline === true))
+        ? only.type : undefined;
+    return role === undefined ? node : { ...node, role, children: kept };
+}
+
+function isBlankText(node) {
+    return node.type === 'text' && /^[ \t]*$/.test(node.value) && Object.keys(node).length === 2;
+}
+
+/** The one image or display math, when only comment lines follow it (C2-A-136, C2-A-184). */
+function roleTarget([first, ...rest]) {
+    const comments = rest.length % 2 === 0 &&
+        rest.every((node, at) => node.type === (at % 2 === 0 ? 'soft_break' : 'comment'));
+    return comments && (first?.type === 'image' || (first?.type === 'math' && first.display === true)) ? first : undefined;
+}
+
+/** Whether the node has a one-line spelling that the reader promotes. */
+function onOneLine(node) {
+    return node.type === 'math' ? !node.value.includes('\n') : node.refForm !== 'shortcut' && !(node.alt ?? '').includes('\n');
 }
 
 function saveContainer(pm, ctx, ptr) {
