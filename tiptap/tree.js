@@ -224,18 +224,18 @@ function mappedMarks(pm, entry, position, marks) {
 }
 
 /** The host mark an inline container loads as, or undefined. */
-function loadMappedMark(node, state) {
+function loadMappedMark(node, state, depth) {
     for (const [name, entry] of state.mapping.marks) {
+        let mark;
         if (entry.as === undefined) {
-            const mark = entry.fromTree?.(node);
-            if (mark !== null && mark !== undefined) return mark;
-            continue;
+            mark = entry.fromTree?.(node);
+        } else if (declared(entry, node, 'span')) {
+            mark = { type: name };
+            const attrs = declaredAttrs(node);
+            if (attrs !== undefined) mark.attrs = attrs;
         }
-        if (!declared(entry, node, 'span')) continue;
-        const mark = { type: name };
-        const attrs = declaredAttrs(node);
-        if (attrs !== undefined) mark.attrs = attrs;
-        return mark;
+        if (mark === null || mark === undefined) continue;
+        return { ...mark, attrs: { ...mark.attrs, carve: { ...mark.attrs?.carve, $id: ++state.id, $depth: depth } } };
     }
     return undefined;
 }
@@ -519,7 +519,7 @@ function loadInlines(children, state) {
 
 function pushInlines(children, marks, open, out, state) {
     for (const child of children) {
-        const hostMark = Array.isArray(child.children) && child.children.length > 0 ? loadMappedMark(child, state) : undefined;
+        const hostMark = Array.isArray(child.children) && child.children.length > 0 ? loadMappedMark(child, state, marks.length) : undefined;
         if (hostMark !== undefined && !open.has(hostMark.type)) {
             const inner = new Set(open);
             inner.add(hostMark.type);
@@ -1128,10 +1128,34 @@ function saveCell(pm, ctx, ptr) {
     return tag({ type: 'table_cell', ...carved, header: pm.type === 'tableHeader', children }, ctx, ptr);
 }
 
-/** A mark's identity: the loaded node it came from, or for a mark the editor added, its type and attributes. */
+/** A loaded id and the attributes the editor owns identify one mark instance. */
 function markKey(mark) {
     const id = mark.attrs?.carve?.$id;
-    return id !== undefined ? `#${id}` : `${mark.type}:${JSON.stringify(mark.attrs ?? {})}`;
+    if (id === undefined) return `${mark.type}:${JSON.stringify(mark.attrs ?? {})}`;
+    const names = Object.keys(mark.attrs ?? {});
+    if (names.length === 1 && names[0] === 'carve') return `#${id}`;
+    if (names.length === 2 && Object.hasOwn(mark.attrs, 'carve')) {
+        const owned = names[0] === 'carve' ? names[1] : names[0];
+        return `#${id}:${mark.type}:${owned}:${JSON.stringify(mark.attrs[owned])}`;
+    }
+    const { carve: _carve, ...owned } = mark.attrs ?? {};
+    return `#${id}:${mark.type}:${JSON.stringify(owned)}`;
+}
+
+/** Give legacy host marks distinct free depths; editor-added kit marks stay innermost. */
+function openingDepths(fresh, openCount, mapping) {
+    let used;
+    let next = openCount;
+    for (const entry of fresh) {
+        const depth = entry.mark.attrs?.carve?.$depth;
+        if (Number.isInteger(depth)) entry.depth = depth;
+        else if (mapping.marks.has(entry.mark.type)) {
+            used ??= new Set(fresh.map(({ mark }) => mark.attrs?.carve?.$depth).filter((value) => Number.isInteger(value)));
+            while (used.has(next)) next++;
+            entry.depth = next;
+            used.add(next);
+        } else entry.depth = Infinity;
+    }
 }
 
 /** Whitespace around a line feed in text, which one soft break replaces. */
@@ -1208,10 +1232,9 @@ function saveInlines(content, ctx, base, textblock = false) {
         const opened = new Set(stack.map((entry) => entry.key));
         const fresh = leaf.marks
             .map((mark, order) => ({ mark, order, key: leaf.keys[order], ptr: leaf.markPtrs[order] }))
-            .filter((entry) => !opened.has(entry.key))
-            .sort((a, b) => runs[index].get(b.key) - runs[index].get(a.key) ||
-                (a.mark.attrs?.carve?.$depth ?? Infinity) - (b.mark.attrs?.carve?.$depth ?? Infinity) ||
-                a.order - b.order);
+            .filter((entry) => !opened.has(entry.key));
+        openingDepths(fresh, stack.length, ctx.mapping);
+        fresh.sort((a, b) => runs[index].get(b.key) - runs[index].get(a.key) || a.depth - b.depth || a.order - b.order);
         for (const entry of fresh) {
             const node = tag(markNode(entry.mark, ctx), ctx, entry.ptr);
             (stack[stack.length - 1]?.node ?? root).children.push(node);

@@ -59,11 +59,13 @@ const STOCK_TYPES = [
     'bold', 'italic', 'underline', 'strike', 'highlight', 'subscript', 'superscript', 'code', 'link',
 ];
 
-/** Adds the `carve` attribute to the stock Tiptap nodes and marks the kit maps to. */
+/** Adds the `carve` attribute to stock nodes and every mark in the editor schema. */
 export const CarveAttributes = Extension.create({
     name: 'carveAttributes',
     addGlobalAttributes() {
-        return [{ types: STOCK_TYPES, attributes: { carve: carveAttribute } }];
+        // Tiptap 2 needs explicit type names; Tiptap 3 also accepts the `marks` group.
+        const marks = this.extensions.filter((extension) => extension.type === 'mark').map((extension) => extension.name);
+        return [{ types: [...new Set([...STOCK_TYPES, ...marks])], attributes: { carve: carveAttribute } }];
     },
     addCommands() {
         return {
