@@ -25,27 +25,33 @@ const tree = {
 const json = treeToProseMirror(tree)
 const schema = getSchema([CarveKit])
 PMNode.fromJSON(schema, json).check()
-assert.deepEqual(proseMirrorToTree(json), tree, 'a declared identity on blocks, marks and text survives the projection')
+const migrated = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', id: 'p-1', children: [{ type: 'text', value: 'First.', id: 't-1' }] },
+    { type: 'paragraph', id: 'p-2', children: [{ type: 'strong', id: 'strong-2', children: [{ type: 'text', value: 'Second.', id: 't-2' }] }] },
+] }
+assert.deepEqual(proseMirrorToTree(json), migrated, 'legacy identity migrates on blocks, marks and text')
 
 const future = structuredClone(tree)
 future.extensions[0].version = '2'
 future.children[0].children[0].data = { 'carve.identity': { opaque: 12 } }
-assert.deepEqual(proseMirrorToTree(treeToProseMirror(future)), future, 'an optional future version remains opaque')
+assert.deepEqual(proseMirrorToTree(treeToProseMirror(future)), { ...migrated, children: [
+    { ...migrated.children[0], children: [{ type: 'text', value: 'First.' }] }, migrated.children[1],
+] }, 'the removed namespace is dropped even with an unknown version')
 
 const editor = new Editor({ extensions: [CarveKit] })
 editor.commands.setCarveContent(json, { emitUpdate: false })
-assert.deepEqual(proseMirrorToTree(editor.getJSON()), tree, 'the Tiptap schema keeps the identities')
+assert.deepEqual(proseMirrorToTree(editor.getJSON()), migrated, 'the Tiptap schema keeps migrated identities')
 
 const html = editor.getHTML()
 assert.match(html, /data-carve-type="text-data"/, 'the internal text metadata mark survives the HTML cycle')
 editor.commands.setContent(html, { emitUpdate: false })
-assert.equal(proseMirrorToTree(editor.getJSON()).children[0].children[0].data['carve.identity'].id, 't-1')
+assert.equal(proseMirrorToTree(editor.getJSON()).children[0].children[0].id, 't-1')
 
 editor.commands.setCarveContent(json, { emitUpdate: false })
 editor.commands.insertContentAt(editor.state.doc.content.size, { type: 'paragraph', content: [{ type: 'text', text: 'New.' }] })
 const inserted = proseMirrorToTree(editor.getJSON())
-assert.equal(inserted.children[0].data['carve.identity'].id, 'p-1')
-assert.equal(inserted.children[1].data['carve.identity'].id, 'p-2')
+assert.equal(inserted.children[0].id, 'p-1')
+assert.equal(inserted.children[1].id, 'p-2')
 assert.equal(inserted.children[2].data, undefined, 'a new node gets no borrowed id')
 
 editor.commands.setCarveContent(json, { emitUpdate: false })
@@ -53,9 +59,9 @@ editor.commands.setTextSelection({ from: 4, to: 7 })
 editor.commands.toggleBold()
 const split = proseMirrorToTree(editor.getJSON())
 const first = split.children[0].children
-assert.equal(first[0].data['carve.identity'].id, 't-1', 'the first text fragment keeps its id')
+assert.equal(first[0].id, 't-1', 'the first text fragment keeps its id')
 assert.equal(first[1].children[0].data, undefined, 'another fragment does not duplicate that id')
-assert.equal(split.children[1].children[0].children[0].data['carve.identity'].id, 't-2')
+assert.equal(split.children[1].children[0].children[0].id, 't-2')
 
 const clearTree = {
     ...tree,
@@ -65,7 +71,7 @@ editor.commands.setCarveContent(treeToProseMirror(clearTree), { emitUpdate: fals
 editor.commands.setTextSelection({ from: 1, to: 7 })
 editor.commands.unsetAllMarks()
 assert.deepEqual(proseMirrorToTree(editor.getJSON()).children[0].children,
-    [{ type: 'text', data: identity('clear-1'), value: 'First.' }],
+    [{ type: 'text', id: 'clear-1', value: 'First.' }],
     'clearing formatting keeps the text identity')
 
 const codeTree = { ...tree, children: [{ type: 'paragraph', children: [{ type: 'text', value: 'First.', data: identity('text-before-code') }] }] }

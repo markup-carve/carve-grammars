@@ -25,6 +25,47 @@ const identified = { type: 'document', astVersion: '3.0', children: [
 ] }
 assert.deepEqual(proseMirrorToTree(treeToProseMirror(identified)), identified, 'core AST 3.0 identities survive the editor projection')
 
+const legacy = { type: 'document', astVersion: '3.0',
+    extensions: [{ name: 'carve.identity', version: '1', required: false, slots: [] }],
+    children: [{ type: 'paragraph', data: { 'carve.identity': { id: 'legacy' } }, children: [{ type: 'text', value: 'x' }] }],
+}
+const migrated = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', id: 'legacy', children: [{ type: 'text', value: 'x' }] },
+] }
+assert.deepEqual(proseMirrorToTree(treeToProseMirror(legacy)), migrated)
+assert.deepEqual(proseMirrorToTree(treeToProseMirror(migrated)), migrated)
+assert.ok(carve.treesEqual(carve.parse(carve.write(migrated)), carve.parse('x\n')))
+
+const nestedLegacy = { type: 'document', astVersion: '2.0', children: [
+    { type: 'block_quote', data: { 'carve.identity': { id: 'quote' }, note: true }, children: [
+        { type: 'paragraph', children: [{ type: 'strong', data: { 'carve.identity': { id: 'mark' } }, children: [
+            { type: 'text', value: 'x', data: { 'carve.identity': { id: 'text' } } },
+        ] }] },
+    ] },
+] }
+const nested = proseMirrorToTree(treeToProseMirror(nestedLegacy))
+assert.equal(nested.astVersion, '3.0')
+assert.equal(nested.children[0].id, 'quote')
+assert.deepEqual(nested.children[0].data, { note: true })
+assert.equal(nested.children[0].children[0].children[0].id, 'mark')
+assert.equal(nested.children[0].children[0].children[0].children[0].id, 'text')
+assert.ok(!JSON.stringify(nested).includes('carve.identity'))
+
+for (let variant = 0; variant < 1000; variant++) {
+    const id = `id-${variant}`
+    const child = { type: 'paragraph', children: [{ type: 'text', value: 'x', data: { 'carve.identity': { id } } }] }
+    if (variant % 2 === 0) child.data = { 'carve.identity': { id: `block-${variant}` }, other: variant }
+    if (variant % 3 === 0) child.children = [{ type: 'strong', data: { 'carve.identity': { id: `mark-${variant}` } }, children: child.children }]
+    const input = { type: 'document', astVersion: variant % 2 ? '2.0' : '3.0',
+        extensions: [{ name: 'carve.identity', version: '1', required: false, slots: [] }],
+        children: variant % 5 === 0 ? [{ type: 'block_quote', children: [child] }] : [child] }
+    const output = proseMirrorToTree(treeToProseMirror(input))
+    assert.equal(output.astVersion, '3.0')
+    assert.ok(!JSON.stringify(output).includes('carve.identity'), `variant ${variant}`)
+    assert.ok(JSON.stringify(output).includes(`"id":"${id}"`), `variant ${variant}`)
+    assert.deepEqual(proseMirrorToTree(treeToProseMirror(output)), output, `variant ${variant}`)
+}
+
 const separateLoss = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [{ type: 'link', key: 'label', href: '/u', children: [{ type: 'text', value: 'x' }] }] },
     { type: 'paragraph', children: [{ type: 'code', value: 'a\nb' }] },

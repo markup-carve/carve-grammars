@@ -629,7 +629,7 @@ export function proseMirrorToTreeWithOrigins(doc, options = {}) {
         const index = carveOf(pm).$index;
         origins.push(Number.isInteger(index) ? index : undefined);
     }
-    const tree = { type: 'document', astVersion: '3.0', ...treeFields(carveOf(doc)), children };
+    const tree = { type: 'document', ...treeFields(carveOf(doc)), astVersion: '3.0', children };
     ctx.from.set(tree, '');
     return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(doc, ctx.mapping) };
 }
@@ -639,6 +639,17 @@ function pointersOf(tree, from) {
     const out = {};
     let seenIds;
     const visit = (node, path) => {
+        const legacy = node.data?.['carve.identity'];
+        if (typeof legacy?.id === 'string' && typeof node.id !== 'string') node.id = legacy.id;
+        if (node.data && Object.hasOwn(node.data, 'carve.identity')) {
+            const { 'carve.identity': ignored, ...data } = node.data;
+            if (Object.keys(data).length > 0) node.data = data;
+            else delete node.data;
+        }
+        if (node.type === 'document' && Array.isArray(node.extensions)) {
+            node.extensions = node.extensions.filter((entry) => entry?.name !== 'carve.identity');
+            if (node.extensions.length === 0) delete node.extensions;
+        }
         if (typeof node.id === 'string') {
             seenIds ??= new Set();
             if (seenIds.has(node.id)) delete node.id;
