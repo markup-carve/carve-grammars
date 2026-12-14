@@ -4,16 +4,20 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
-### Features
+## [0.2.4] - 2026-12-14
 
-- The Tiptap kit's image takes a display-only `resolveSrc` option: a host shows an image from its own URL while the Carve source keeps the original destination.
+Carve highlighting now matches the parser's smart typography around long shafts and escaped arrows, and the Tiptap kit saves lone images and display math.
 
 ### Fixes
 
-- Smart typography scopes now keep dashes after refused shafts and arrows after escaped operators (#1112).
-- The Tiptap kit saves an image or display math that stands alone in a paragraph, and a loaded one that gained text beside it. Both made the save throw (#1110).
+- Prism, highlight.js, TextMate and compact TextMate scope smart typography around long shafts and escaped arrows exactly as the Carve 0.2.1 parser does: the dash run behind a refused shaft, an arrow behind an escaped `=` or `<`, and a comparison before a deletion closer (#1112).
 - The highlight.js and TextMate grammars mark a dash run behind a refused long shaft, as in `{-a ---->---}` (#1108).
 - They mark a comparison directly behind an arrow outside a closed span too, as in `a -->!= b` and the unclosed `{-a \--->!=}` (#1107).
+- The Tiptap kit saves an image or display math that stands alone in a paragraph, and a loaded one that gained text beside it. Both made the save throw (#1110).
+
+### Features
+
+- The Tiptap kit's image takes a display-only `resolveSrc` option: a host shows an image from its own URL while the Carve source keeps the original destination (#1114).
 
 ## [0.2.3] - 2026-12-12
 
