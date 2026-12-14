@@ -4,13 +4,24 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-15
+
+The Tiptap kit keeps authored source spelling and mapped host mark identity through more editor changes.
+
 ### Fixes
 
-- An edited numbered list keeps its numbers in the Tiptap kit. The writer spells a decimal list with bare `.` markers and a `{start=N}` line, so editing an item of `1. eins` saved `. eins`. The edited block now takes the markers its source spelled (`3.`, `01.`, a bare `.`) and their item indentation; an item added with Enter is counted on.
-- The Tiptap kit saves a paragraph split at a line boundary. Enter, or a block inserted where a soft break meets the caret, left a soft break at the edge of a block: the writer refused it with a loss report, or inside a mark wrote it back as a line feed. A break a link spells at its edge, such as `[\nx](u)`, stays.
-- The Tiptap kit saves an edited paragraph that uses an abbreviation whose definition sits in another block. The changed blocks were written without the definition, so the writer refused the abbreviation with a loss report.
-- An edited block keeps more of its source spelling in the Tiptap kit: a `#` heading stays `#` instead of turning into `=`, and the line feeds between it and an unchanged neighbouring block stay as written.
-- The Tiptap kit saves a block the editor turned into another type: a heading made a paragraph or code block kept its generated id, and an image paragraph made a heading kept its role, both refused by the writer.
+- An edited numbered list keeps its original markers and indentation, including added items (#1122).
+- A paragraph split at a soft break saves, including when a link spells that break at its edge (#1119).
+- Edited paragraphs can use abbreviations defined in another block, and retyped blocks save with their source identity intact (#1121).
+- Edited `#` headings keep their marker and the line feeds around neighbouring blocks (#1121).
+- Legacy mark identity migrates to AST 3.0 core ids, and the published TypeScript types describe that shape (#1120, #1118).
+- Mapped host marks retain identity, nesting and partial edits. Reserved or ignored editor attributes cannot silently change their source spelling (#1124, #1125).
+
+### Improvements
+
+- The pinned Carve specification advances to its published 0.2.2 tag.
+
+**Full Changelog**: https://github.com/markup-carve/carve-grammars/compare/v0.2.4...v0.2.5
 
 ## [0.2.4] - 2026-12-14
 
