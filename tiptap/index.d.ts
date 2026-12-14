@@ -15,21 +15,13 @@ export type {} from '@tiptap/extension-underline';
 export type {} from '@tiptap/extension-bullet-list';
 export type {} from '@tiptap/extension-ordered-list';
 
-/** A node of the Carve 0.2 tree, as carve-js `parse` returns it. */
+/** A node of the Carve AST 3.0 tree, as carve-js `parse` returns it (C2-A-229). */
 export interface CarveTreeNode {
   type: string;
+  /** Optional core identity, unique within the tree (C2-A-229). */
   id?: string;
+  /** Opaque host data; old `carve.identity` data must be migrated to the core `id` field. */
   data?: Record<string, unknown>;
-}
-
-/** Host supplied node id under the declared `carve.identity` version 1 namespace (C2-A-224). */
-export interface CarveIdentityData {
-  id: string;
-}
-
-/** A node with a version 1 host identity; other optional versions keep opaque data. */
-export interface CarveIdentityNode extends CarveTreeNode {
-  data: Record<string, unknown> & { 'carve.identity': CarveIdentityData };
 }
 
 /** The engine's `parse`. Pass the engine module: `import * as carve from '@markup-carve/carve'`. */
