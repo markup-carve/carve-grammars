@@ -642,9 +642,8 @@ function pointersOf(tree, from) {
         const legacy = node.data?.['carve.identity'];
         if (typeof legacy?.id === 'string' && typeof node.id !== 'string') node.id = legacy.id;
         if (node.data && Object.hasOwn(node.data, 'carve.identity')) {
-            const { 'carve.identity': ignored, ...data } = node.data;
-            if (Object.keys(data).length > 0) node.data = data;
-            else delete node.data;
+            delete node.data['carve.identity'];
+            if (Object.keys(node.data).length === 0) delete node.data;
         }
         if (node.type === 'document' && Array.isArray(node.extensions)) {
             node.extensions = node.extensions.filter((entry) => entry?.name !== 'carve.identity');
