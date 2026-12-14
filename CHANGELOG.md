@@ -7,6 +7,9 @@ All notable changes to `carve-grammars` are documented here.
 ### Fixes
 
 - The Tiptap kit saves a paragraph split at a line boundary. Enter, or a block inserted where a soft break meets the caret, left a soft break at the edge of a block: the writer refused it with a loss report, or inside a mark wrote it back as a line feed. A break a link spells at its edge, such as `[\nx](u)`, stays.
+- The Tiptap kit saves an edited paragraph that uses an abbreviation whose definition sits in another block. The changed blocks were written without the definition, so the writer refused the abbreviation with a loss report.
+- An edited block keeps more of its source spelling in the Tiptap kit: a `#` heading stays `#` instead of turning into `=`, and the line feeds between it and an unchanged neighbouring block stay as written.
+- The Tiptap kit saves a block the editor turned into another type: a heading made a paragraph or code block kept its generated id, and an image paragraph made a heading kept its role, both refused by the writer.
 
 ## [0.2.4] - 2026-12-14
 
