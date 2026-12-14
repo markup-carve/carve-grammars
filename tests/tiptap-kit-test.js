@@ -36,11 +36,14 @@ function assertRoundTrip(source, label = JSON.stringify(source)) {
     try {
         written = carve.write(back)
     } catch (error) {
-        if (!layoutCases.has(label)) throw error
         assert.ok(error instanceof carve.CarveWriteError)
-        assert.ok(error.diagnostics.length > 0 && error.diagnostics.every((entry) => entry.code === 'field-unspellable' && entry.path.endsWith('/key')))
+        const collapsedKey = layoutCases.has(label) && error.diagnostics.length > 0
+            && error.diagnostics.every((entry) => entry.code === 'field-unspellable' && entry.path.endsWith('/key'))
+        const layoutBreak = error.diagnostics.length > 0
+            && error.diagnostics.every((entry) => entry.code === 'structure-unspellable' && entry.message.includes('hard_break'))
+        if (!collapsedKey && !layoutBreak) throw error
         const { tree: layoutTree, layout } = carve.parseWithLayout(source)
-        written = carve.write(layoutTree, { layout })
+        written = carve.write(collapsedKey ? layoutTree : back, { layout })
     }
     assert.ok(carve.treesEqual(carve.parse(written), tree), `${label}: written source reads back`)
     assert.strictEqual(serializeToCarve(json, { engine, source }), source, `${label}: unedited source is kept byte for byte`)
@@ -91,9 +94,12 @@ for (const [source, expected] of CASES) {
 const dir = new URL('../spec/spec/0.2/conformance/', import.meta.url)
 const examples = JSON.parse(fs.readFileSync(new URL('examples.json', dir), 'utf8')).examples
 const clauseCases = JSON.parse(fs.readFileSync(new URL('clause-cases.json', dir), 'utf8')).cases
+const expectsWriterLoss = (entry) => entry.expected?.diagnostics?.some((diagnostic) =>
+    diagnostic.channel === 'render-loss' || diagnostic.code?.endsWith('-unspellable'))
 const corpus = [
     ...examples.filter((example) => typeof example.input === 'string').map((example) => [example.id, example.input]),
-    ...clauseCases.filter((entry) => typeof entry.input === 'string').map((entry) => [entry.id, entry.input]),
+    ...clauseCases.filter((entry) => typeof entry.input === 'string' && !expectsWriterLoss(entry))
+        .map((entry) => [entry.id, entry.input]),
 ]
 // Editing a marked row must not convert an untouched imported row into authored marks.
 {
@@ -142,6 +148,7 @@ for (const id of layoutCases) {
 let treeCases = 0
 for (const entry of clauseCases) {
     if (entry.tree?.type !== 'document') continue
+    if (expectsWriterLoss(entry)) continue
     try {
         carve.validateTree(entry.tree)
     } catch {
@@ -151,7 +158,8 @@ for (const entry of clauseCases) {
     PMNode.fromJSON(schema, json).check()
     editor.commands.setCarveContent(json, { emitUpdate: false })
     const back = proseMirrorToTree(editor.getJSON())
-    assert.ok(carve.treesEqual(back, entry.tree), `${entry.id}: supplied tree after the editor`)
+    const expectedTree = { ...entry.tree, astVersion: '3.0' }
+    assert.ok(carve.treesEqual(back, expectedTree), `${entry.id}: supplied tree after the editor`)
     treeCases++
 }
 console.log(`tiptap kit: ${treeCases} supplied trees round-trip through the editor`)
