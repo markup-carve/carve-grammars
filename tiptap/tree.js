@@ -1211,12 +1211,20 @@ function saveInlines(content, ctx, base, textblock = false) {
             .filter((entry) => !opened.has(entry.key));
         if (fresh.length > 1) {
             const depths = leaf.marks.map(mark => mark.attrs?.carve?.$depth);
-            const usedDepths = new Set(depths.filter(depth => depth != null));
-            let nextDepth = 0;
+            const following = new Array(depths.length);
+            let right = null;
+            for (let at = depths.length - 1; at >= 0; at--) {
+                following[at] = right;
+                if (depths[at] != null) right = depths[at];
+            }
+            let left = null;
             for (let at = 0; at < depths.length; at++) {
-                if (depths[at] != null) continue;
-                while (usedDepths.has(nextDepth)) nextDepth++;
-                depths[at] = nextDepth++;
+                if (depths[at] != null) { left = depths[at]; continue; }
+                const next = following[at];
+                depths[at] = left != null && next != null ? (left + next) / 2
+                    : left != null ? left + 0.5
+                    : next != null ? next > 0 ? next - 0.5 : next + 0.5
+                    : at;
             }
             fresh.sort((a, b) => runs[index].get(b.key) - runs[index].get(a.key) ||
                 depths[a.order] - depths[b.order] || a.order - b.order);

@@ -108,6 +108,13 @@ const kitOutsideDoc = { type: 'doc', content: [{ type: 'paragraph', content: [
     ] },
 ] }] }
 assert.equal(serializeToCarve(kitOutsideDoc, { engine: carve, mapping }), '*[x]{.text-style color=#c00}*\n')
+const deletedOuterDoc = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'x', marks: [
+        { type: 'bold', attrs: { carve: { $depth: 1 } } },
+        { type: 'textStyle', attrs: { color: '#c00' } },
+    ] },
+] }] }
+assert.equal(serializeToCarve(deletedOuterDoc, { engine: carve, mapping }), '*[x]{.text-style color=#c00}*\n')
 for (let variant = 0; variant < 1000; variant++) {
     const word = `mark${variant}`
     const color = variant % 2 ? '#c00' : '#f00'
