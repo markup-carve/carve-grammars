@@ -70,6 +70,7 @@ for (const file of [
     'tests/tiptap-identity-test.js',
     'tests/tiptap-mapping-test.js',
     'tests/tiptap-host-mark-metadata-test.js',
+    'tests/tiptap-host-mark-save-key-test.js',
     'tests/tiptap-mapped-atom-marks-test.js',
     'tests/tiptap-reserved-mapping-test.js',
     'tests/tiptap-editing-commands-test.js',
