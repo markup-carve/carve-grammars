@@ -642,8 +642,11 @@ function pointersOf(tree, from) {
         const legacy = node.data?.['carve.identity'];
         if (typeof legacy?.id === 'string' && typeof node.id !== 'string') node.id = legacy.id;
         if (node.data && Object.hasOwn(node.data, 'carve.identity')) {
-            delete node.data['carve.identity'];
-            if (Object.keys(node.data).length === 0) delete node.data;
+            if (Object.keys(node.data).length === 1) delete node.data;
+            else {
+                node.data = { ...node.data };
+                delete node.data['carve.identity'];
+            }
         }
         if (node.type === 'document' && Array.isArray(node.extensions)) {
             node.extensions = node.extensions.filter((entry) => entry?.name !== 'carve.identity');
@@ -657,6 +660,14 @@ function pointersOf(tree, from) {
         if (from.has(node)) out[path] = from.get(node);
         for (const [key, value] of Object.entries(node)) {
             if (key === 'data' || key === 'attrs' || key === 'metadata' || key === 'resources') continue;
+            if (key === 'slots' && value !== null && typeof value === 'object') {
+                for (const [name, nodes] of Object.entries(value)) {
+                    if (Array.isArray(nodes)) for (const [index, item] of nodes.entries()) {
+                        if (typeof item?.type === 'string') visit(item, `${path}/slots/${name}/${index}`);
+                    }
+                }
+                continue;
+            }
             if (Array.isArray(value)) {
                 for (const [index, item] of value.entries()) if (typeof item?.type === 'string') visit(item, `${path}/${key}/${index}`);
             } else if (typeof value?.type === 'string') {

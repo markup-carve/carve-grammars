@@ -51,6 +51,15 @@ assert.equal(nested.children[0].children[0].children[0].id, 'mark')
 assert.equal(nested.children[0].children[0].children[0].children[0].id, 'text')
 assert.ok(!JSON.stringify(nested).includes('carve.identity'))
 
+const slotted = { type: 'document', astVersion: '3.0', children: [
+    { type: 'block_extension', name: 'box', slots: { body: [
+        { type: 'paragraph', data: { 'carve.identity': { id: 'slot' } }, children: [{ type: 'text', value: 'x' }] },
+    ] } },
+] }
+const savedSlot = proseMirrorToTree(treeToProseMirror(slotted))
+assert.equal(savedSlot.children[0].slots.body[0].id, 'slot')
+assert.ok(!JSON.stringify(savedSlot).includes('carve.identity'))
+
 for (let variant = 0; variant < 1000; variant++) {
     const id = `id-${variant}`
     const child = { type: 'paragraph', children: [{ type: 'text', value: 'x', data: { 'carve.identity': { id } } }] }
