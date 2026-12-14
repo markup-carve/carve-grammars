@@ -99,10 +99,17 @@ function carveAttr(carve) {
 }
 
 /** The tree fields of a `carve` attribute, without the kit's own keys. */
-function treeFields(carve) {
+/** Fields only one node type holds: a block the editor turned into another type leaves them behind. */
+const FIELD_OWNER = { generatedId: 'heading', role: 'paragraph' };
+
+function treeFields(carve, type = null) {
     const out = {};
     if (carve === null || typeof carve !== 'object') return out;
-    for (const [key, value] of Object.entries(carve)) if (!key.startsWith('$')) out[key] = value;
+    for (const [key, value] of Object.entries(carve)) {
+        if (key.startsWith('$')) continue;
+        if (type !== null && FIELD_OWNER[key] !== undefined && FIELD_OWNER[key] !== type) continue;
+        out[key] = value;
+    }
     return out;
 }
 
@@ -786,7 +793,7 @@ function saveBlockOf(pm, ctx, ptr) {
         }
         case 'codeBlock': {
             const text = textOf(pm);
-            const node = { type: 'code_block', ...treeFields(carve), value: text + (carve.$newline === false || text.endsWith('\n') ? '' : '\n') };
+            const node = { type: 'code_block', ...treeFields(carve, 'code_block'), value: text + (carve.$newline === false || text.endsWith('\n') ? '' : '\n') };
             const language = pm.attrs?.language;
             if (typeof language === 'string' && language !== '') node.syntax = language;
             return node;
@@ -856,7 +863,8 @@ function textOf(pm) {
 function saveTextblock(pm, ctx, ptr) {
     const { tree, owned } = TREE_OF_TEXTBLOCK.get(pm.type);
     const carve = carveOf(pm);
-    const node = { type: carve.$type ?? tree, ...treeFields(carve) };
+    const type = carve.$type ?? tree;
+    const node = { type, ...treeFields(carve, type) };
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
     node.children = saveInlines(pm.content ?? [], ctx, ptr, true);
     return node.type === 'paragraph' ? withRole(node, [pm, ...pm.content ?? []]) : node;

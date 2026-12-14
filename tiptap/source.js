@@ -111,7 +111,7 @@ function splice(tree, origins, original, layout, source, engine, writeOptions) {
             const start = offsets.get(before[matches[index]].pos.startOffset);
             const end = offsets.get(before[matches[last]].pos.endOffset);
             if (start === undefined || end === undefined) return null;
-            parts.push(source.slice(start, end));
+            parts.push({ text: source.slice(start, end), first: matches[index], last: matches[last] });
             index = last + 1;
             continue;
         }
@@ -123,15 +123,43 @@ function splice(tree, origins, original, layout, source, engine, writeOptions) {
         let written = null;
         if (layout !== null && olds.length === run.length && olds.every((node, at) => node.type === run[at].type)) {
             try {
-                written = engine.write(document, { ...writeOptions, layout: runLayout(layout, from, run.length) });
+                written = writeInScope(engine, tree, document, { ...writeOptions, layout: runLayout(layout, from, run.length) });
             } catch {
                 written = null;
             }
         }
-        parts.push((written ?? engine.write(document, writeOptions)).replace(/\n+$/, ''));
+        let out = (written ?? writeInScope(engine, tree, document, writeOptions)).replace(/\n+$/, '');
+        // The writer spells every heading `=`; a single edited heading keeps the `#` its source used.
+        if (run.length === 1 && olds.length === 1 && run[0].type === 'heading' && olds[0].type === 'heading') {
+            const start = offsets.get(olds[0].pos?.startOffset);
+            const level = run[0].level;
+            if (start !== undefined && source.startsWith(`${'#'.repeat(level)} `, start) && out.startsWith(`${'='.repeat(level)} `)) {
+                out = `${'#'.repeat(level)}${out.slice(level)}`;
+            }
+        }
+        // A run that replaces its old blocks one for one, each keeping its type, stands where they stood.
+        const aligned = olds.length === run.length && olds.length > 0 && olds.every((node, at) => node.type === run[at].type);
+        parts.push({ text: out, first: aligned ? from : -1, last: aligned ? from + olds.length - 1 : -1 });
         index = last;
     }
-    return `${parts.join('\n\n')}\n`;
+    // Between two parts that follow on from neighbouring old blocks the source's own gap stays, so
+    // `## A\n## B` keeps its single line feed; elsewhere (a block that changed its type) a blank line separates.
+    let joined = '';
+    for (const [at, part] of parts.entries()) {
+        if (at > 0) {
+            const previous = parts[at - 1];
+            let gap = '\n\n';
+            if (previous.last >= 0 && part.first === previous.last + 1) {
+                const end = offsets.get(before[previous.last].pos.endOffset);
+                const start = offsets.get(before[part.first].pos.startOffset);
+                const between = end === undefined || start === undefined ? '' : source.slice(end, start);
+                if (/^\n+$/.test(between)) gap = between;
+            }
+            joined += gap;
+        }
+        joined += part.text;
+    }
+    return `${joined}\n`;
 }
 
 const LINE_FEEDS = /[ \t]*\n[ \t\n]*/g;
@@ -161,6 +189,25 @@ function lineFedInLineBlock(tree, pointer, found) {
             return;
         }
         path = path.slice(0, path.lastIndexOf('/'));
+    }
+}
+
+/**
+ * Writes a run of changed blocks. An abbreviation in the run is spelled only where its definition is in the
+ * written document, which may sit in a block outside the run: on a refusal the run is written again with
+ * the document's definitions after it, and their own spelling is cut off the end.
+ */
+function writeInScope(engine, tree, document, options) {
+    try {
+        return engine.write(document, options);
+    } catch (error) {
+        const definitions = (tree.children ?? []).filter((node) => node.type === 'abbreviation_def' && !document.children.includes(node));
+        if (definitions.length === 0) throw error;
+        const { layout: _layout, ...plain } = options ?? {};
+        const tail = engine.write({ ...tree, children: definitions }, plain).replace(/\n+$/, '');
+        const both = engine.write({ ...document, children: [...document.children, ...definitions] }, plain).replace(/\n+$/, '');
+        if (!both.endsWith(`\n\n${tail}`)) throw error;
+        return `${both.slice(0, -(tail.length + 2))}\n`;
     }
 }
 
