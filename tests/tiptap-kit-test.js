@@ -95,7 +95,7 @@ const dir = new URL('../spec/spec/0.2/conformance/', import.meta.url)
 const examples = JSON.parse(fs.readFileSync(new URL('examples.json', dir), 'utf8')).examples
 const clauseCases = JSON.parse(fs.readFileSync(new URL('clause-cases.json', dir), 'utf8')).cases
 const expectsWriterLoss = (entry) => entry.expected?.diagnostics?.some((diagnostic) =>
-    diagnostic.channel === 'render-loss' || diagnostic.code?.endsWith('-unspellable'))
+    diagnostic.code?.endsWith('-unspellable'))
 const corpus = [
     ...examples.filter((example) => typeof example.input === 'string').map((example) => [example.id, example.input]),
     ...clauseCases.filter((entry) => typeof entry.input === 'string' && !expectsWriterLoss(entry))
