@@ -55,7 +55,7 @@ const second = current.children.find((node) => node.id === 'paragraph-2')
 
 The kit keeps opaque `data` and core ids in its `carve` attribute on nodes and marks. ProseMirror text nodes have no attributes, so the kit uses an internal `carveTextData` mark to keep their metadata through an editor round trip. Clearing formatting keeps that mark. If an edit splits a node, its id stays on the first fragment; the host supplies fresh ids for the others. Turning text into a code node changes its type and does not carry the old text id. A newly inserted node has no id until the host supplies one. A custom `mapping` callback handles its own nodes and must copy their `id` if it wants to keep those ids.
 
-Carve source has no identity spelling. `serializeToCarve` writes the source without ids, and a plain parse of that source has none. Keep the editor tree as the identity-bearing state, or pass its prior tree to an engine editing session when reparsing source. `carveToProseMirror(source, { engine })` starts from a plain parse and therefore does not mint ids. Migrate stored AST 2.0 trees before loading them; their old `carve.identity` data is not an AST 3.0 core id.
+Carve source has no identity spelling. `serializeToCarve` writes the source without ids, and a plain parse of that source has none. Keep the editor tree as the identity-bearing state, or pass its prior tree to an engine editing session when reparsing source. `carveToProseMirror(source, { engine })` starts from a plain parse and therefore does not mint ids. When an older tree is loaded, the Tiptap projection moves its `carve.identity` ids to AST 3.0 core ids and removes the old namespace on save.
 
 ## Denied destinations
 
