@@ -67,7 +67,7 @@ const hostDoc = {
         { type: 'poll', attrs: { question: 'Lunch?', votes: 3 } },
     ],
 }
-const expected = 'Dear []{.placeholder name=first}, [red]{.text-style color=#f00} and *[bold red]{.text-style color=#f00}*\n\n{question=Lunch? votes=3}\n::: poll\n\n:::\n'
+const expected = 'Dear []{.placeholder name=first}, [red]{.text-style color=#f00} and [*bold red*]{.text-style color=#f00}\n\n{question=Lunch? votes=3}\n::: poll\n\n:::\n'
 
 // Save, then load the source with the same mapping, through the editor, and save again.
 PMNode.fromJSON(schema, hostDoc).check()
@@ -79,7 +79,9 @@ editor.commands.setCarveContent(loaded, { emitUpdate: false })
 const edited = JSON.parse(JSON.stringify(editor.getJSON()))
 assert.equal(edited.content[0].content[1].type, 'placeholderToken')
 assert.deepEqual(edited.content[0].content[1].attrs, { name: 'first' })
-assert.deepEqual(edited.content[0].content[3].marks, [{ type: 'textStyle', attrs: { color: '#f00' } }])
+assert.equal(edited.content[0].content[3].marks[0].type, 'textStyle')
+assert.equal(edited.content[0].content[3].marks[0].attrs.color, '#f00')
+assert.deepEqual(Object.keys(edited.content[0].content[3].marks[0].attrs.carve).sort(), ['$depth', '$id'])
 // Attributes load back as strings: the key/value pair holds text.
 assert.deepEqual(edited.content[1], { type: 'poll', attrs: { question: 'Lunch?', votes: '3' } })
 assert.equal(serializeToCarve(edited, { engine: carve, mapping }), expected)

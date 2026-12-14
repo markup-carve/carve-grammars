@@ -68,13 +68,13 @@ export interface CarveDeclaredMapping {
   content?: boolean;
   /** A mapped inline atom inherits surrounding marks; default false. */
   marks?: boolean;
-  /** The host node type has a `carve` attribute, so a top-level node keeps its place in the loaded source. */
+  /** Nodes: the host type has a `carve` attribute and keeps its source place. Marks: accepted but ignored; all mapped marks record metadata. */
   carve?: boolean;
 }
 
 /** A host node or mark converted by the host: `fromTree` returns `null` for a tree node that is not its own. */
 export interface CarveCallbackMapping {
-  /** The host node type has a `carve` attribute, so a top-level node keeps its place in the loaded source. */
+  /** Nodes: the host type has a `carve` attribute and keeps its source place. Marks: accepted but ignored; all mapped marks record metadata. */
   carve?: boolean;
   /** Inherit surrounding marks when fromTree returns an inline atom without its own marks. */
   marks?: boolean;
