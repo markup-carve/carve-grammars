@@ -85,6 +85,31 @@ assert.deepEqual(edited.content[1], { type: 'poll', attrs: { question: 'Lunch?',
 assert.equal(serializeToCarve(edited, { engine: carve, mapping }), expected)
 assert.equal(serializeToCarve(edited, { engine: carve, mapping, source: expected }), expected)
 
+const hostOutside = 'note [*marked*]{.text-style color=#c00} end\n'
+const hostOutsideDoc = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'note ' },
+    { type: 'text', text: 'marked', marks: [{ type: 'textStyle', attrs: { color: '#c00' } }, { type: 'bold' }] },
+    { type: 'text', text: ' end' },
+] }] }
+assert.equal(serializeToCarve(hostOutsideDoc, { engine: carve, mapping }), hostOutside)
+assert.equal(serializeToCarve(carveToProseMirror(hostOutside, { engine: carve, mapping }), { engine: carve, mapping }), hostOutside)
+for (let variant = 0; variant < 1000; variant++) {
+    const word = `mark${variant}`
+    const color = variant % 2 ? '#c00' : '#f00'
+    const marks = variant % 2
+        ? [{ type: 'bold' }, { type: 'textStyle', attrs: { color } }]
+        : [{ type: 'textStyle', attrs: { color } }, { type: 'bold' }]
+    const content = [
+        { type: 'text', text: `before${variant} ` },
+        { type: 'text', text: word, marks },
+        { type: 'text', text: ` after${variant}` },
+    ]
+    const doc = { type: 'doc', content: [{ type: 'paragraph', content }] }
+    const first = serializeToCarve(doc, { engine: carve, mapping })
+    const second = serializeToCarve(carveToProseMirror(first, { engine: carve, mapping }), { engine: carve, mapping })
+    assert.equal(second, first, `host mark variant ${variant}`)
+}
+
 // A span that is not exactly the declared shape stays a kit span, so nothing it carries is lost.
 for (const source of ['[x]{.text-style .big color=red}\n', '[x]{.text-style #id}\n', '[x]{.text-style size=2}\n', '[x]{.placeholder name=a}\n', '::: poll\nx\n:::\n']) {
     const json = treeToProseMirror(carve.parse(source, { positions: false }), { mapping })

@@ -1210,7 +1210,8 @@ function saveInlines(content, ctx, base, textblock = false) {
             .map((mark, order) => ({ mark, order, key: leaf.keys[order], ptr: leaf.markPtrs[order] }))
             .filter((entry) => !opened.has(entry.key))
             .sort((a, b) => runs[index].get(b.key) - runs[index].get(a.key) ||
-                (a.mark.attrs?.carve?.$depth ?? Infinity) - (b.mark.attrs?.carve?.$depth ?? Infinity) ||
+                (a.mark.attrs?.carve?.$depth != null && b.mark.attrs?.carve?.$depth != null
+                    ? a.mark.attrs.carve.$depth - b.mark.attrs.carve.$depth : 0) ||
                 a.order - b.order);
         for (const entry of fresh) {
             const node = tag(markNode(entry.mark, ctx), ctx, entry.ptr);
