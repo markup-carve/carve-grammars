@@ -837,7 +837,7 @@ function saveTextblock(pm, ctx, ptr) {
     const carve = carveOf(pm);
     const node = { type: carve.$type ?? tree, ...treeFields(carve) };
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
-    node.children = saveInlines(pm.content ?? [], ctx, ptr);
+    node.children = saveInlines(pm.content ?? [], ctx, ptr, true);
     return node.type === 'paragraph' ? withRole(node, [pm, ...pm.content ?? []]) : node;
 }
 
@@ -1139,10 +1139,27 @@ function withLineFeeds(content, ctx) {
     return out.filter((entry, index) => !(fed(entry) && out[index - 1]?.pm.type === 'carveSoftBreak'));
 }
 
-function saveInlines(content, ctx, base) {
+/**
+ * An unmarked soft break at either end of a textblock has no source spelling: a line feed there ends or
+ * opens the block. Splitting a paragraph at a line boundary (Enter, or a block inserted there) leaves one,
+ * so it is dropped as withLineFeeds drops an imported one. A marked break sits in a container such as a
+ * link (`[\nx](u)`), which spells it, and stays.
+ */
+function edgeSoftBreaksDropped(entries) {
+    const bare = (entry) => entry.pm?.type === 'carveSoftBreak' && !(entry.pm.marks?.length > 0);
+    let first = 0;
+    let last = entries.length;
+    while (first < last && bare(entries[first])) first++;
+    while (last > first && bare(entries[last - 1])) last--;
+    return first === 0 && last === entries.length ? entries : entries.slice(first, last);
+}
+
+function saveInlines(content, ctx, base, textblock = false) {
     const fed = withLineFeeds(content, ctx);
-    const leaves = (fed ?? content).map((entry, index) => {
-        const { pm, at } = fed === null ? { pm: entry, at: index } : entry;
+    const loaded = fed ?? content.map((pm, at) => ({ pm, at }));
+    const entries = textblock ? edgeSoftBreaksDropped(loaded) : loaded;
+    const leaves = entries.map((entry) => {
+        const { pm, at } = entry;
         const ptr = `${base}/content/${at}`;
         const kept = [...(pm.marks ?? []).entries()].filter(([, mark]) => mark.type !== 'code' && mark.type !== 'carveTextData');
         const marks = kept.map(([, mark]) => mark);

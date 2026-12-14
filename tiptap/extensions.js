@@ -1,4 +1,6 @@
 import { Extension, Mark, Node } from '@tiptap/core';
+import { Plugin } from '@tiptap/pm/state';
+import { Mapping } from '@tiptap/pm/transform';
 import StarterKit from '@tiptap/starter-kit';
 import Code from '@tiptap/extension-code';
 import CodeBlock from '@tiptap/extension-code-block';
@@ -292,7 +294,47 @@ export const CarveSoftBreak = Node.create({
     parseHTML: () => [{ tag: 'span[data-carve-soft-break]', priority: OWN }],
     renderHTML: ({ HTMLAttributes }) => ['span', { ...HTMLAttributes, 'data-carve-soft-break': '' }, ' '],
     renderText: () => ' ',
+    addProseMirrorPlugins: () => [new Plugin({ appendTransaction: strandedSoftBreaksDropped })],
 });
+
+/**
+ * A split at a line boundary (Enter, or a block inserted there) strands a soft break at the edge of a
+ * textblock, where a line feed has no source spelling; inside a mark it would come back as a spelled
+ * edge break (`{*\nx*}`). A break is stranded only when the neighbour it had on that side still exists
+ * but now sits in another textblock: a deleted neighbour (`[a\nb](u)` without `a`), a break already at
+ * an edge and a replaced document keep theirs, which a link can spell (`[\nx](u)`).
+ */
+function strandedSoftBreaksDropped(transactions, old, state) {
+    if (!transactions.some((tr) => tr.docChanged)) return null;
+    const mapping = new Mapping();
+    for (const tr of transactions) mapping.appendMapping(tr.mapping);
+    const inverse = mapping.invert();
+    const doomed = [];
+    state.doc.descendants((node, pos) => {
+        if (!node.isTextblock) return true;
+        const edges = [];
+        if (node.firstChild?.type.name === 'carveSoftBreak') edges.push([pos + 1, -1]);
+        if (node.lastChild?.type.name === 'carveSoftBreak' && node.childCount > 1) edges.push([pos + node.content.size, 1]);
+        for (const [at, side] of edges) {
+            const was = inverse.mapResult(at, 1);
+            if (was.deleted || old.doc.nodeAt(was.pos)?.type.name !== 'carveSoftBreak') continue;
+            const $was = old.doc.resolve(was.pos);
+            // The old neighbour on the outer side: the node before a leading break, after a trailing one.
+            const neighbour = side < 0 ? $was.nodeBefore : old.doc.resolve(was.pos + 1).nodeAfter;
+            if (neighbour === null || !$was.parent.isTextblock) continue;
+            const edge = side < 0 ? was.pos : was.pos + 1;
+            const moved = mapping.mapResult(edge, side);
+            if (moved.deleted) continue;
+            const $now = state.doc.resolve(moved.pos);
+            if ($now.parent.isTextblock && $now.start() !== pos + 1) doomed.push(at);
+        }
+        return false;
+    });
+    if (doomed.length === 0) return null;
+    const tr = state.tr;
+    for (const at of doomed.sort((x, y) => y - x)) tr.delete(at, at + 1);
+    return tr;
+}
 
 export const CarveMath = Node.create({
     name: 'carveMath',
