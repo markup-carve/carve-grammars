@@ -1221,7 +1221,7 @@ function saveInlines(content, ctx, base, textblock = false) {
             for (let at = 0; at < depths.length; at++) {
                 if (depths[at] != null) { left = depths[at]; continue; }
                 const next = following[at];
-                depths[at] = left != null && next != null ? (left < next ? (left + next) / 2 : left + 0.5)
+                depths[at] = left != null && next != null ? (next - left > 1 ? (left + next) / 2 : Math.max(left, next) + 0.5)
                     : left != null ? left + 0.5
                     : next != null ? next > 0 ? next - 0.5 : next + 0.5
                     : at;

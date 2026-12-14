@@ -123,6 +123,14 @@ const normalizedThreeMarks = { type: 'doc', content: [{ type: 'paragraph', conte
     ] },
 ] }] }
 assert.equal(serializeToCarve(normalizedThreeMarks, { engine: carve, mapping }), '*/[x]{.text-style color=#c00}/*\n')
+const noDepthGapDoc = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'x', marks: [
+        { type: 'bold', attrs: { carve: { $depth: 0 } } },
+        { type: 'textStyle', attrs: { color: '#c00' } },
+        { type: 'italic', attrs: { carve: { $depth: 1 } } },
+    ] },
+] }] }
+assert.equal(serializeToCarve(noDepthGapDoc, { engine: carve, mapping }), '*/[x]{.text-style color=#c00}/*\n')
 for (let variant = 0; variant < 1000; variant++) {
     const word = `mark${variant}`
     const color = variant % 2 ? '#c00' : '#f00'
