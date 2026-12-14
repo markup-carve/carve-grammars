@@ -137,6 +137,11 @@ function splice(tree, origins, original, layout, source, engine, writeOptions) {
                 out = `${'#'.repeat(level)}${out.slice(level)}`;
             }
         }
+        if (run.length === 1 && olds.length === 1 && run[0].type === 'list' && olds[0].type === 'list') {
+            const start = offsets.get(olds[0].pos?.startOffset);
+            const end = offsets.get(olds[0].pos?.endOffset);
+            if (start !== undefined && end !== undefined) out = numberedMarkers(out, source.slice(start, end));
+        }
         // A run that replaces its old blocks one for one, each keeping its type, stands where they stood.
         const aligned = olds.length === run.length && olds.length > 0 && olds.every((node, at) => node.type === run[at].type);
         parts.push({ text: out, first: aligned ? from : -1, last: aligned ? from + olds.length - 1 : -1 });
@@ -190,6 +195,126 @@ function lineFedInLineBlock(tree, pointer, found) {
         }
         path = path.slice(0, path.lastIndexOf('/'));
     }
+}
+
+/**
+ * The writer spells a decimal list with bare `.` markers and a `{start=N}` line. The edited block takes
+ * the markers its source spelled, in order (`3.`, `01.`, a bare `.`). With items added or removed that
+ * order is lost: the numbers are counted per list then, and only when the source numbered every item
+ * one after the other. The caller's reparse check rejects a result that reads differently.
+ */
+function numberedMarkers(text, old) {
+    const ORDERED = /^( *)(\d+\.|\.) /;
+    const oldLines = old.split('\n');
+    const oldCode = fencedLines(oldLines);
+    const was = oldLines.map((line, at) => (oldCode[at] ? undefined : ORDERED.exec(line)?.[2])).filter((marker) => marker !== undefined);
+    const lines = text.split('\n');
+    const code = fencedLines(lines);
+    const written = lines.filter((line, at) => !code[at] && ORDERED.test(line)).length;
+    let spelled;
+    if (written === was.length) spelled = was;
+    else if (was.length > 0 && was.every((marker) => marker !== '.') && counted(old)) spelled = null;
+    else return text;
+    if (spelled !== null && spelled.every((marker) => marker === '.')) return text;
+    const next = new Map();
+    // Open items as [marker indent, extra width of the marker]: their later lines move right with it.
+    const open = [];
+    const out = [];
+    let at = 0;
+    for (const [index, raw] of lines.entries()) {
+        if (code[index]) {
+            const shift = raw === '' ? 0 : open.reduce((sum, [, extra]) => sum + extra, 0);
+            out.push(' '.repeat(shift) + raw);
+            continue;
+        }
+        const startLine = /^( *)\{start=(\d+)\}$/.exec(raw);
+        const marker = ORDERED.exec(raw);
+        const item = /^( *)(?:[-*]|\d+[.)]|[a-zA-Z]+[.)]|\.) /.exec(raw);
+        const indent = (startLine ?? item)?.[1].length;
+        if (indent !== undefined) {
+            while (open.length > 0 && open[open.length - 1][0] >= indent) open.pop();
+            for (const deeper of [...next.keys()]) if (deeper > indent) next.delete(deeper);
+        } else if (raw.trim() !== '') {
+            // Text at or left of an item's marker is outside that item: it ends there, and so does its list.
+            const text = /^ */.exec(raw)[0].length;
+            while (open.length > 0 && open[open.length - 1][0] >= text) open.pop();
+            for (const deeper of [...next.keys()]) if (deeper >= text) next.delete(deeper);
+        }
+        const shift = raw === '' ? 0 : open.reduce((sum, [, extra]) => sum + extra, 0);
+        if (startLine !== null) {
+            if (spelled === null) next.set(indent, Number(startLine[2]));
+            // A start line stays only where the source's own marker does not carry the number.
+            else if (spelled[at] === '.') out.push(' '.repeat(shift) + raw);
+            continue;
+        }
+        if (marker === null) {
+            if (item !== null) {
+                open.push([indent, 0]);
+                next.delete(indent);
+            }
+            out.push(raw === '' ? raw : ' '.repeat(shift) + raw);
+            continue;
+        }
+        let spelling;
+        if (spelled === null) {
+            const number = next.get(indent) ?? 1;
+            next.set(indent, number + 1);
+            spelling = `${number}.`;
+        } else {
+            spelling = spelled[at];
+        }
+        at++;
+        open.push([indent, spelling.length - 1]);
+        out.push(`${' '.repeat(shift)}${marker[1]}${spelling}${raw.slice(marker[1].length + 1)}`);
+    }
+    return out.join('\n');
+}
+
+/** For each line, whether it is the content of a fenced block (`` ``` `` or `~~~`), whose lines are no markers. */
+function fencedLines(lines) {
+    const inside = [];
+    let fence = null;
+    for (const line of lines) {
+        const opener = /^ *(`{3,}|~{3,})/.exec(line);
+        if (fence === null) {
+            inside.push(false);
+            if (opener !== null) fence = opener[1];
+            continue;
+        }
+        const closes = opener !== null && opener[1][0] === fence[0] && opener[1].length >= fence.length && line.trim() === opener[1];
+        inside.push(!closes);
+        if (closes) fence = null;
+    }
+    return inside;
+}
+
+/** Whether every list of `source` numbers its items one after the other. */
+function counted(source) {
+    const next = new Map();
+    const lines = source.split('\n');
+    const code = fencedLines(lines);
+    for (const [index, line] of lines.entries()) {
+        if (code[index]) continue;
+        const item = /^( *)(?:[-*]|(\d+)\.|[a-zA-Z]+[.)]|\d+\)) /.exec(line);
+        if (item === null) {
+            // Other text at or left of a list's indent ends that list: a later one counts from its own start.
+            const text = /^( *)\S/.exec(line);
+            if (text !== null) for (const indent of [...next.keys()]) if (indent >= text[1].length) next.delete(indent);
+            continue;
+        }
+        const indent = item[1].length;
+        for (const deeper of [...next.keys()]) if (deeper > indent) next.delete(deeper);
+        // Another kind of item at this indent is another list: the next numbered one counts from its own start.
+        if (item[2] === undefined) {
+            next.delete(indent);
+            continue;
+        }
+        const number = Number(item[2]);
+        if (item[2] !== String(number)) return false;
+        if (next.has(indent) && next.get(indent) !== number) return false;
+        next.set(indent, number + 1);
+    }
+    return true;
 }
 
 /**
