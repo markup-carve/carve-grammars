@@ -159,6 +159,9 @@ function mappingEntry(kind, name, entry) {
         throw new TypeError(`mapping: the ${kind === 'marks' ? 'mark' : 'node'} "${name}" needs "as" (${allowed.join(' or ')}), a "class" and string "attributes", or "toTree" and "fromTree"`);
     }
     for (const attribute of attributes) {
+        if (kind === 'marks' && attribute === 'carve') {
+            throw new TypeError(`mapping: the mark "${name}" cannot keep the attribute "carve": it is reserved for source metadata`);
+        }
         if (/^(?:id|class)$/i.test(attribute)) {
             throw new TypeError(`mapping: the ${kind === 'marks' ? 'mark' : 'node'} "${name}" cannot keep the attribute "${attribute}": Carve folds a key named id or class into the node's id and classes (C2-A-034). Map it with toTree and fromTree, for example as data-id.`);
         }
@@ -235,7 +238,11 @@ function loadMappedMark(node, state, depth) {
             if (attrs !== undefined) mark.attrs = attrs;
         }
         if (mark === null || mark === undefined) continue;
-        return { ...mark, attrs: { ...mark.attrs, carve: { ...mark.attrs?.carve, $id: ++state.id, $depth: depth } } };
+        const carve = mark.attrs?.carve;
+        if (carve !== undefined && (carve === null || typeof carve !== 'object' || Array.isArray(carve))) {
+            throw new TypeError(`the mark "${name}" cannot use a scalar "carve" attribute: it is reserved for source metadata`);
+        }
+        return { ...mark, attrs: { ...mark.attrs, carve: { ...carve, $id: ++state.id, $depth: depth } } };
     }
     return undefined;
 }
@@ -1128,18 +1135,28 @@ function saveCell(pm, ctx, ptr) {
     return tag({ type: 'table_cell', ...carved, header: pm.type === 'tableHeader', children }, ctx, ptr);
 }
 
-/** A loaded id and the attributes the editor owns identify one mark instance. */
-function markKey(mark) {
-    const id = mark.attrs?.carve?.$id;
-    if (id === undefined) return `${mark.type}:${JSON.stringify(mark.attrs ?? {})}`;
-    const names = Object.keys(mark.attrs ?? {});
-    if (names.length === 1 && names[0] === 'carve') return `#${id}`;
-    if (names.length === 2 && Object.hasOwn(mark.attrs, 'carve')) {
-        const owned = names[0] === 'carve' ? names[1] : names[0];
-        return `#${id}:${mark.type}:${owned}:${JSON.stringify(mark.attrs[owned])}`;
+/** Values that the mapping or built-in mark writes, excluding editor-only attributes. */
+function savedMarkValues(mark, mapping) {
+    const host = mapping.marks.get(mark.type);
+    if (host?.as !== undefined) return mappedAttrs(host, mark.attrs).keyValues ?? [];
+    if (host !== undefined) {
+        const outer = Object.entries(mark.attrs ?? {}).filter(([name]) => name !== 'carve' && !host.ignoredAttributes?.includes(name));
+        return [outer.sort(([a], [b]) => a.localeCompare(b)), Object.entries(treeFields(mark.attrs?.carve)).sort(([a], [b]) => a.localeCompare(b))];
     }
-    const { carve: _carve, ...owned } = mark.attrs ?? {};
-    return `#${id}:${mark.type}:${JSON.stringify(owned)}`;
+    const spec = TREE_OF_MARK.get(mark.type);
+    const values = treeFields(mark.attrs?.carve);
+    for (const name of spec?.owned ?? []) {
+        const value = mark.attrs?.[name];
+        if (value !== null && value !== undefined) values[name] = value;
+    }
+    return values;
+}
+
+/** A loaded id and the attributes the editor owns identify one mark instance. */
+function markKey(mark, mapping) {
+    const id = mark.attrs?.carve?.$id;
+    const values = savedMarkValues(mark, mapping);
+    return JSON.stringify([mark.type, id ?? null, values]);
 }
 
 /** Give legacy host marks distinct free depths; editor-added kit marks stay innermost. */
@@ -1216,7 +1233,7 @@ function saveInlines(content, ctx, base, textblock = false) {
         const ptr = `${base}/content/${at}`;
         const kept = [...(pm.marks ?? []).entries()].filter(([, mark]) => mark.type !== 'code' && mark.type !== 'carveTextData');
         const marks = kept.map(([, mark]) => mark);
-        return { pm, ptr, marks, markPtrs: kept.map(([index]) => `${ptr}/marks/${index}`), keys: marks.map(markKey) };
+        return { pm, ptr, marks, markPtrs: kept.map(([index]) => `${ptr}/marks/${index}`), keys: marks.map((mark) => markKey(mark, ctx.mapping)) };
     });
     // How far each mark runs from each leaf: a longer run opens outside a shorter one.
     const runs = leaves.map(() => new Map());
