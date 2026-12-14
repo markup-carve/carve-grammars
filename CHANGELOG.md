@@ -6,6 +6,7 @@ All notable changes to `carve-grammars` are documented here.
 
 ### Fixes
 
+- An edited numbered list keeps its numbers in the Tiptap kit. The writer spells a decimal list with bare `.` markers and a `{start=N}` line, so editing an item of `1. eins` saved `. eins`. The edited block now takes the markers its source spelled (`3.`, `01.`, a bare `.`) and their item indentation; an item added with Enter is counted on.
 - The Tiptap kit saves a paragraph split at a line boundary. Enter, or a block inserted where a soft break meets the caret, left a soft break at the edge of a block: the writer refused it with a loss report, or inside a mark wrote it back as a line feed. A break a link spells at its edge, such as `[\nx](u)`, stays.
 - The Tiptap kit saves an edited paragraph that uses an abbreviation whose definition sits in another block. The changed blocks were written without the definition, so the writer refused the abbreviation with a loss report.
 - An edited block keeps more of its source spelling in the Tiptap kit: a `#` heading stays `#` instead of turning into `=`, and the line feeds between it and an unchanged neighbouring block stay as written.
