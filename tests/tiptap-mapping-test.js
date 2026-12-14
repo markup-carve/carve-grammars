@@ -100,7 +100,7 @@ const mixedDepthDoc = { type: 'doc', content: [{ type: 'paragraph', content: [
         { type: 'bold', attrs: { carve: { $depth: 0 } } },
     ] },
 ] }] }
-assert.equal(serializeToCarve(mixedDepthDoc, { engine: carve, mapping }), '*[[x](https://example.com)]{.text-style color=#c00}*\n')
+assert.equal(serializeToCarve(mixedDepthDoc, { engine: carve, mapping }), '*[[x]{.text-style color=#c00}](https://example.com)*\n')
 const kitOutsideDoc = { type: 'doc', content: [{ type: 'paragraph', content: [
     { type: 'text', text: 'x', marks: [
         { type: 'textStyle', attrs: { color: '#c00' } },
@@ -115,6 +115,14 @@ const deletedOuterDoc = { type: 'doc', content: [{ type: 'paragraph', content: [
     ] },
 ] }] }
 assert.equal(serializeToCarve(deletedOuterDoc, { engine: carve, mapping }), '*[x]{.text-style color=#c00}*\n')
+const normalizedThreeMarks = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'x', marks: [
+        { type: 'italic', attrs: { carve: { $depth: 1 } } },
+        { type: 'textStyle', attrs: { color: '#c00' } },
+        { type: 'bold', attrs: { carve: { $depth: 0 } } },
+    ] },
+] }] }
+assert.equal(serializeToCarve(normalizedThreeMarks, { engine: carve, mapping }), '*/[x]{.text-style color=#c00}/*\n')
 for (let variant = 0; variant < 1000; variant++) {
     const word = `mark${variant}`
     const color = variant % 2 ? '#c00' : '#f00'
