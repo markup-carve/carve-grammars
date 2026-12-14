@@ -306,7 +306,7 @@ for (const [source, attribute] of [
 
 // A loaded empty paragraph is content, not a placeholder.
 {
-    const tree = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [] }, { type: 'paragraph', children: [{ type: 'text', value: 'x' }] }] }
+    const tree = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [] }, { type: 'paragraph', children: [{ type: 'text', value: 'x' }] }] }
     assert.ok(carve.treesEqual(proseMirrorToTree(treeToProseMirror(tree)), tree))
 }
 
