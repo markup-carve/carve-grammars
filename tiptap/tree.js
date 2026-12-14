@@ -1206,13 +1206,19 @@ function saveInlines(content, ctx, base, textblock = false) {
         while (keep < stack.length && leaf.keys.includes(stack[keep].key)) keep++;
         stack.length = keep;
         const opened = new Set(stack.map((entry) => entry.key));
+        const depths = leaf.marks.map(mark => mark.attrs?.carve?.$depth);
+        const usedDepths = new Set(depths.filter(depth => depth != null));
+        let nextDepth = 0;
+        for (let at = 0; at < depths.length; at++) {
+            if (depths[at] != null) continue;
+            while (usedDepths.has(nextDepth)) nextDepth++;
+            depths[at] = nextDepth++;
+        }
         const fresh = leaf.marks
-            .map((mark, order) => ({ mark, order, key: leaf.keys[order], ptr: leaf.markPtrs[order] }))
+            .map((mark, order) => ({ mark, order, depth: depths[order], key: leaf.keys[order], ptr: leaf.markPtrs[order] }))
             .filter((entry) => !opened.has(entry.key))
             .sort((a, b) => runs[index].get(b.key) - runs[index].get(a.key) ||
-                (a.mark.attrs?.carve?.$depth != null && b.mark.attrs?.carve?.$depth != null
-                    ? a.mark.attrs.carve.$depth - b.mark.attrs.carve.$depth : 0) ||
-                a.order - b.order);
+                a.depth - b.depth || a.order - b.order);
         for (const entry of fresh) {
             const node = tag(markNode(entry.mark, ctx), ctx, entry.ptr);
             (stack[stack.length - 1]?.node ?? root).children.push(node);

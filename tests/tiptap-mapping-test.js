@@ -93,6 +93,21 @@ const hostOutsideDoc = { type: 'doc', content: [{ type: 'paragraph', content: [
 ] }] }
 assert.equal(serializeToCarve(hostOutsideDoc, { engine: carve, mapping }), hostOutside)
 assert.equal(serializeToCarve(carveToProseMirror(hostOutside, { engine: carve, mapping }), { engine: carve, mapping }), hostOutside)
+const mixedDepthDoc = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'x', marks: [
+        { type: 'link', attrs: { href: 'https://example.com', carve: { $depth: 2 } } },
+        { type: 'textStyle', attrs: { color: '#c00' } },
+        { type: 'bold', attrs: { carve: { $depth: 0 } } },
+    ] },
+] }] }
+assert.equal(serializeToCarve(mixedDepthDoc, { engine: carve, mapping }), '*[[x](https://example.com)]{.text-style color=#c00}*\n')
+const kitOutsideDoc = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'text', text: 'x', marks: [
+        { type: 'textStyle', attrs: { color: '#c00' } },
+        { type: 'bold', attrs: { carve: { $depth: 0 } } },
+    ] },
+] }] }
+assert.equal(serializeToCarve(kitOutsideDoc, { engine: carve, mapping }), '*[x]{.text-style color=#c00}*\n')
 for (let variant = 0; variant < 1000; variant++) {
     const word = `mark${variant}`
     const color = variant % 2 ? '#c00' : '#f00'
