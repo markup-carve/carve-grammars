@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- The Tiptap kit saves a paragraph split at a line boundary. Enter, or a block inserted where a soft break meets the caret, left a soft break at the edge of a block: the writer refused it with a loss report, or inside a mark wrote it back as a line feed. A break a link spells at its edge, such as `[\nx](u)`, stays.
+
 ## [0.2.4] - 2026-12-14
 
 Carve highlighting now matches the parser's smart typography around long shafts and escaped arrows, and the Tiptap kit saves lone images and display math.
