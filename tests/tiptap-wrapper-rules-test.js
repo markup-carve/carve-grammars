@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import { Window } from 'happy-dom'
+import * as engine from '@markup-carve/carve'
+
+const window = new Window()
+for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'ClipboardEvent']) {
+    if (globalThis[name] === undefined) {
+        Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name], configurable: true, writable: true })
+    }
+}
+const { Editor } = await import('@tiptap/core')
+const { CarveKit, carveToProseMirror, serializeToCarve } = await import('@markup-carve/carve-grammars/tiptap')
+
+function caret(editor, text, offset = 0) {
+    let at
+    editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === text) at = pos + offset
+    })
+    assert.ok(at, text)
+    editor.commands.setTextSelection(at)
+}
+
+function key(editor, name) {
+    const event = new window.KeyboardEvent('keydown', { key: name, keyCode: name === 'Enter' ? 13 : 8 })
+    assert.ok(editor.view.someProp('handleKeyDown', handle => handle(editor.view, event)))
+}
+
+function edit(source, action, expected, editingRules = true) {
+    const extensions = [editingRules ? CarveKit : CarveKit.configure({ editingRules })]
+    const editor = new Editor({ extensions, content: carveToProseMirror(source, { engine }) })
+    try {
+        action(editor)
+        const saved = serializeToCarve(editor.getJSON(), { engine, source })
+        assert.equal(saved, expected, source)
+        assert.equal(serializeToCarve(carveToProseMirror(saved, { engine }), { engine }), expected)
+    } finally {
+        editor.destroy()
+    }
+}
+
+// Wrapper conversions, partial lifts, joins and refusal when both slots are taken.
+for (const [source, text, command, expected] of [
+    ['{#z .test}\n> Zitat\n', 'Zitat', 'toggleBlockquote', '{#z .test}\nZitat\n'],
+    ['{#q}\n> Erster\n>\n> Zweiter\n', 'Erster', 'toggleBlockquote', 'Erster\n\n{#q}\n> Zweiter\n'],
+    ['{#q .k}\n> Eins\n>\n> Zwei\n>\n> Drei\n', 'Zwei', 'toggleBlockquote', '{#q .k}\n> Eins\n\nZwei\n\n{.k}\n> Drei\n'],
+    ['{#Plan}\n- Punkt\n\n= Plan\n', 'Punkt', 'toggleBulletList', '{#Plan}\nPunkt\n\n= Plan\n'],
+    ['-{#one .flag} First\n', 'First', 'toggleBulletList', '{#one .flag}\nFirst\n'],
+    ['- First\n\n{#two}\n1. Second\n\nAfter\n', 'Second', 'toggleBulletList', '{#two}\n- First\n- Second\n\nAfter\n'],
+    ['Erstens\n\n{#todo .hot}\n- Zweitens\n', 'Erstens', 'toggleBulletList', '{#todo .hot}\n- Erstens\n- Zweitens\n'],
+    ['{.first}\n- Eins\n\nMitte\n\n{#todo .hot}\n- Drei\n', 'Mitte', 'toggleBulletList', '{#todo .first .hot}\n- Eins\n- Mitte\n- Drei\n'],
+    ['{#a}\n- Alpha\n\nMitte\n\n{#b}\n- Beta\n', 'Mitte', 'toggleBulletList', '{#a}\n- Alpha\n- Mitte\n-{#b} Beta\n'],
+    ['{#first}\n- One\n\nMitte\n\n{#second}\n-{#item} Two\n', 'Mitte', 'toggleBulletList'],
+    ['{#all}\n-{#first} One\n', 'One', 'toggleBulletList'],
+    ['- [x] Eins\n- Zwei\n', 'Zwei', 'toggleTaskList', '- [x] Eins\n- [ ] Zwei\n'],
+]) {
+    edit(source, editor => {
+        caret(editor, text)
+        editor.commands[command]()
+    }, expected ?? source)
+}
+
+for (const [source, text, offset, expected] of [
+    ['Eins zwei.\n', 'Eins zwei.', 4, 'Eins\n\nzwei.\n'],
+    ['{#ziel}\n== Drei vier\n', 'Drei vier', 5, '{#ziel}\n== Drei\n\n== vier\n'],
+    ['{#ziel}\nAbsatz.\n', 'Absatz.', 0, 'Null\n\n{#ziel}\nAbsatz.\n'],
+    ['- {#li}\n  Hallo Welt\n', 'Hallo Welt', 5, '- {#li}\n  Hallo\n- Welt\n'],
+    ['- {#li}\n  One Two\n', 'One Two', 0, '- Null\n- {#li}\n  One Two\n'],
+    ['-{#one} FirstSecond\n', 'FirstSecond', 5, '-{#one} First\n- Second\n'],
+]) {
+    edit(source, editor => {
+        caret(editor, text, offset)
+        key(editor, 'Enter')
+        if (!offset) editor.chain().setTextSelection(text === 'Absatz.' ? 1 : 3).insertContent('Null').run()
+    }, expected)
+}
+
+for (const [source, text, expected] of [
+    ['-{#one .flag} Punkt\n', 'Punkt', '{#one .flag}\nPunkt\n'],
+    ['{#q}\n> Quoted\n', 'Quoted', '{#q}\nQuoted\n'],
+]) {
+    edit(source, editor => {
+        caret(editor, text)
+        key(editor, 'Backspace')
+    }, expected)
+}
+
+edit('Text\n\n- [x] Fertig\n- Offen\n', editor => editor.chain().selectAll().toggleTaskList().run(),
+    '- [ ] Text\n- [x] Fertig\n- [ ] Offen\n')
+edit('- [x] Fertig\n\nAbsatz\n', editor => {
+    caret(editor, 'Fertig')
+    editor.commands.updateAttributes('taskItem', { checked: false })
+    editor.chain().selectAll().toggleTaskList().run()
+}, '- [ ] Fertig\n- [ ] Absatz\n')
+edit('{#q}\n> Quoted\n', editor => editor.commands.toggleBlockquote(), 'Quoted\n', false)
+
+edit('{#q .wide lang=en}\n> {.lead lang=de}\n> Quoted\n\n![Logo](logo.png)\n^ Caption\n', editor => {
+    caret(editor, 'Quoted')
+    editor.commands.toggleBlockquote()
+}, '{#q .lead .wide lang=de}\nQuoted\n\n![Logo](logo.png)\n^ Caption\n')
+
+edit('{#a}\n- Alpha\n\nMitte\n\n{#b}\n- Beta\n', editor => {
+    caret(editor, 'Mitte')
+    editor.commands.toggleBulletList()
+    editor.commands.undo()
+    editor.commands.redo()
+}, '{#a}\n- Alpha\n- Mitte\n-{#b} Beta\n')

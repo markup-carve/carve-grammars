@@ -22,6 +22,7 @@ import ListItem from '@tiptap/extension-list-item';
 import { CarveMarkRules, withoutMarkdownRules } from './mark-rules.js';
 import { withCarveToggle } from './list-toggle.js';
 import { resolveLabels } from './labels.js';
+import { CarveWrapperRules } from './wrapper-rules.js';
 import { carveDivView } from './panel-bar.js';
 import { DEFAULT_FRONTMATTER_FIELDS, frontmatterView } from './frontmatter-view.js';
 
@@ -509,7 +510,7 @@ const CarveStarterKit = StarterKit.extend({
 export const CarveKit = Extension.create({
     name: 'carveKit',
     addOptions() {
-        return { starterKit: {}, link: {}, image: {}, table: {}, taskItem: {}, codeBlock: {}, carveFrontmatter: {}, labels: {} };
+        return { editingRules: true, starterKit: {}, link: {}, image: {}, table: {}, taskItem: {}, codeBlock: {}, carveFrontmatter: {}, labels: {} };
     },
     addExtensions() {
         const options = this.options;
@@ -550,6 +551,7 @@ export const CarveKit = Extension.create({
                 if (node === CarveDiv) return node.configure({ labels: options.labels });
                 return node;
             }),
+            ...(options.editingRules ? [CarveWrapperRules] : []),
             ...CARVE_MARKS,
             CarveAttributes,
         ];
