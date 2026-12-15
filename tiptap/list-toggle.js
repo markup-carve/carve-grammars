@@ -39,13 +39,19 @@ function carry(type, attrs) {
 }
 
 /** The list rebuilt as `listType`, or null when an item's content does not fit. */
-function convertedList(list, listType, itemType, listAttrs = {}, itemAttrs = () => ({})) {
+function convertedList(list, listType, itemType, editingRules) {
     const items = [];
     list.forEach((item) => items.push(item));
     if (!items.every((item) => itemType.validContent(item.content))) return null;
     return listType.create(
-        { ...carry(listType, list.attrs), ...listAttrs },
-        items.map((item, index) => itemType.create({ ...carry(itemType, item.attrs), ...itemAttrs(index) }, item.content, item.marks)),
+        carry(listType, list.attrs),
+        items.map(item => {
+            const attrs = carry(itemType, item.attrs);
+            if (editingRules && itemType.name === 'taskItem' && attrs.checked === undefined) {
+                attrs.checked = /^[xX]$/.test(attrs.carve?.task?.mark);
+            }
+            return itemType.create(attrs, item.content, item.marks);
+        }),
         list.marks,
     );
 }
@@ -66,8 +72,8 @@ function joinListsAt(tr, pos, listType) {
     }
 }
 
-function swapListType(tr, pos, list, listType, itemType, listAttrs = {}, itemAttrs = () => ({})) {
-    const swapped = convertedList(list, listType, itemType, listAttrs, itemAttrs);
+function swapListType(tr, pos, list, listType, itemType, editingRules) {
+    const swapped = convertedList(list, listType, itemType, editingRules);
     if (!swapped) return false;
     if (!tr) return true;
     const selection = tr.selection.toJSON();
@@ -101,7 +107,7 @@ function selectedList(state, lists) {
 }
 
 /** A selection inside one list of another type: that list converts in place, keeping its nesting. */
-function convertListType(listName, itemName) {
+function convertListType(listName, itemName, editingRules) {
     return ({ state, tr, dispatch, editor }) => {
         const { selection, schema } = state;
         const parent = selectedList(state, editor.extensionManager.extensions);
@@ -113,7 +119,7 @@ function convertListType(listName, itemName) {
             parent.node.type === listType || !listType || !itemType) {
             return false;
         }
-        return swapListType(dispatch ? tr : null, parent.pos, parent.node, listType, itemType);
+        return swapListType(dispatch ? tr : null, parent.pos, parent.node, listType, itemType, editingRules);
     };
 }
 
@@ -172,7 +178,7 @@ function wrapped(blocks, types, lists, keep, at) {
         const list = isList(node.type.name, lists);
         const wraps = !list && node.type === paragraph;
         let converted = node;
-        if (list && node.type !== listType) converted = convertedList(node, listType, itemType);
+        if (list && node.type !== listType) converted = convertedList(node, listType, itemType, types.editingRules);
         else if (wraps) converted = itemType.validContent(Fragment.from(node)) && listType.create(null, itemType.create(null, node));
         if (!converted) return null;
         keep(pos, node.nodeSize, wraps ? 2 : 0);
@@ -193,11 +199,11 @@ function restoreSelection(tr, selection, map, from, to) {
  * A range mixing lists with other blocks: each list converts in place and each paragraph becomes an item;
  * where nothing is left to convert, the lists unwrap one level. Null means the range is not this command's.
  */
-function toggleMixedRange(listName, itemName) {
+function toggleMixedRange(listName, itemName, editingRules) {
     return ({ state, tr, dispatch, editor }) => {
         const { selection, schema } = state;
         const lists = editor.extensionManager.extensions;
-        const types = { listType: schema.nodes[listName], itemType: schema.nodes[itemName], paragraph: schema.nodes.paragraph };
+        const types = { editingRules, listType: schema.nodes[listName], itemType: schema.nodes[itemName], paragraph: schema.nodes.paragraph };
         const range = selection.$from.blockRange(selection.$to);
         if (!range || !types.listType || !types.itemType || isList(range.parent.type.name, lists)) return null;
         const blocks = rangeBlocks(range);
@@ -244,9 +250,9 @@ function liftAround(chain, parent, itemName) {
 }
 
 /** The toggle command of `listName`: `fallback` is the stock command, used where no list is in the way. */
-export function toggleCarveList(listName, itemName, fallback) {
+export function toggleCarveList(listName, itemName, fallback, editingRules) {
     return (props) => {
-        if (convertListType(listName, itemName)(props)) return true;
+        if (convertListType(listName, itemName, editingRules)(props)) return true;
         const { state, editor, chain } = props;
         const { selection } = state;
         const lists = editor.extensionManager.extensions;
@@ -260,20 +266,20 @@ export function toggleCarveList(listName, itemName, fallback) {
         });
         if (togglingOff && parent.around) return liftAround(chain, parent, itemName);
         if (togglingOff || !touchesList) return fallback(props);
-        const mixed = toggleMixedRange(listName, itemName)(props);
+        const mixed = toggleMixedRange(listName, itemName, editingRules)(props);
         if (mixed !== null) return mixed;
         return chain().clearNodes().command(fallback).run();
     };
 }
 
 /** `extension` (BulletList, OrderedList or TaskList) with its toggle command replaced by `toggleCarveList`. */
-export function withCarveToggle(extension, command) {
+export function withCarveToggle(extension, command, editingRules) {
     return extension.extend({
         addCommands() {
             const parent = this.parent?.() ?? {};
             return {
                 ...parent,
-                [command]: () => toggleCarveList(this.name, this.options.itemTypeName, (props) => parent[command]()(props)),
+                [command]: () => toggleCarveList(this.name, this.options.itemTypeName, (props) => parent[command]()(props), editingRules),
             };
         },
     });

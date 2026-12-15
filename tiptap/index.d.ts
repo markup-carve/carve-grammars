@@ -183,6 +183,8 @@ export interface CarveLabelOverrides {
 export interface CarveKitOptions {
   /** Omitted messages keep their English defaults. */
   labels?: CarveLabelOverrides;
+  /** Preserve authored fields and task state during structural edits. Defaults to true. */
+  editingRules?: boolean;
   /** StarterKit options; `code: false` leaves the code mark out, an object configures it. */
   starterKit: Record<string, unknown>;
   link: Record<string, unknown>;

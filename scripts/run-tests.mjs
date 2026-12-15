@@ -76,6 +76,7 @@ for (const file of [
     'tests/tiptap-mapped-atom-marks-test.js',
     'tests/tiptap-reserved-mapping-test.js',
     'tests/tiptap-editing-commands-test.js',
+    'tests/tiptap-wrapper-rules-test.js',
     'tests/tiptap-html-cycle-test.js',
     'tests/tiptap-html-whitespace-test.js',
     'tests/tiptap-html-line-feed-test.js',
