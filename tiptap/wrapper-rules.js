@@ -50,7 +50,7 @@ function relocate(change, pos, wrapper) {
 }
 
 function removeCopiedId(change, pos) {
-    const { attrs, generatedId, ...fields } = change.doc.nodeAt(pos).attrs.carve;
+    const { attrs = {}, generatedId, ...fields } = change.doc.nodeAt(pos).attrs.carve;
     const { id, ...rest } = attrs;
     if (Object.keys(rest).length) fields.attrs = rest;
     setFields(change, pos, fields);
@@ -99,7 +99,12 @@ function repairs(before, doc) {
 }
 
 function structural(step, doc) {
-    if (step instanceof ReplaceAroundStep) return true;
+    if (step instanceof ReplaceAroundStep) {
+        // setNodeMarkup replaces only the shell. Respect an intentional rename or reset.
+        const sameShell = step.gapFrom === step.from + 1 && step.gapTo === step.to - 1 &&
+            step.slice.size === 2 && step.slice.content.firstChild?.type === doc.nodeAt(step.from)?.type;
+        return !sameShell;
+    }
     if (!(step instanceof ReplaceStep)) return false;
     return step.slice.content.firstChild?.isBlock || !doc.resolve(step.from).sameParent(doc.resolve(step.to));
 }
@@ -152,6 +157,7 @@ function enter(editor) {
     if (start === end && !authored(block) && !block.attrs.carve?.generatedId) return false;
     if (!canSplit(tr.doc, start)) return false;
     tr.delete(start, end).split(start);
+    if (block.attrs.carve?.generatedId) removeCopiedId(tr, start + 1);
     tr.setSelection(TextSelection.create(tr.doc, start + 2));
     editor.view.dispatch(tr.scrollIntoView());
     return true;

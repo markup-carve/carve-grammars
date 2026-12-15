@@ -104,3 +104,14 @@ edit('{#a}\n- Alpha\n\nMitte\n\n{#b}\n- Beta\n', editor => {
     editor.commands.undo()
     editor.commands.redo()
 }, '{#a}\n- Alpha\n- Mitte\n-{#b} Beta\n')
+
+// A host editing the attributes themselves is not lifting or joining the wrapper.
+edit('{#old}\n> Quoted\n', editor => {
+    editor.commands.updateAttributes('blockquote', { carve: { attrs: { id: 'new' } } })
+}, '{#new}\n> Quoted\n')
+edit('{#old}\n> Quoted\n', editor => editor.commands.resetAttributes('blockquote', 'carve'), '> Quoted\n')
+edit('== Alpha beta\n', editor => {
+    caret(editor, 'Alpha beta', 5)
+    key(editor, 'Enter')
+    assert.equal(editor.state.doc.child(1).attrs.carve?.generatedId, undefined)
+}, '== Alpha\n\n== beta\n')
