@@ -19,3 +19,17 @@ export const DEFAULT_CARVE_LABELS = Object.freeze({
         remove: 'Remove this code block',
     }),
 });
+
+// Tiptap merges explicit undefined values over defaults, including entire groups.
+function panelLabels(defaults, overrides) {
+    return Object.fromEntries(Object.entries(defaults).map(([key, text]) => [key, overrides?.[key] ?? text]));
+}
+
+export function resolveLabels(labels = {}) {
+    return {
+        frontmatter: labels.frontmatter ?? DEFAULT_CARVE_LABELS.frontmatter,
+        untitled: labels.untitled ?? DEFAULT_CARVE_LABELS.untitled,
+        tabs: panelLabels(DEFAULT_CARVE_LABELS.tabs, labels.tabs),
+        codeBlocks: panelLabels(DEFAULT_CARVE_LABELS.codeBlocks, labels.codeBlocks),
+    };
+}

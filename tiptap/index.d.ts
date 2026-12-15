@@ -150,6 +150,7 @@ export interface CarveFrontmatterField {
 }
 
 export interface CarveFrontmatterOptions {
+  labels?: CarveLabelOverrides;
   /** Default: `title`, `lang`, `author` and a multiline `description`. */
   fields: CarveFrontmatterField[];
 }
@@ -172,14 +173,16 @@ export interface CarveKitLabels {
 
 export const DEFAULT_CARVE_LABELS: Readonly<CarveKitLabels>;
 
+export interface CarveLabelOverrides {
+  frontmatter?: string;
+  untitled?: string;
+  tabs?: Partial<CarvePanelLabels>;
+  codeBlocks?: Partial<CarvePanelLabels>;
+}
+
 export interface CarveKitOptions {
   /** Omitted messages keep their English defaults. */
-  labels?: {
-    frontmatter?: string;
-    untitled?: string;
-    tabs?: Partial<CarvePanelLabels>;
-    codeBlocks?: Partial<CarvePanelLabels>;
-  };
+  labels?: CarveLabelOverrides;
   /** StarterKit options; `code: false` leaves the code mark out, an object configures it. */
   starterKit: Record<string, unknown>;
   link: Record<string, unknown>;
@@ -188,7 +191,7 @@ export interface CarveKitOptions {
   table: Record<string, unknown>;
   taskItem: Record<string, unknown>;
   codeBlock: Record<string, unknown>;
-  carveFrontmatter: Partial<CarveFrontmatterOptions>;
+  carveFrontmatter: Partial<Pick<CarveFrontmatterOptions, 'fields'>>;
 }
 
 export const CarveKit: Extension<CarveKitOptions>;
@@ -207,7 +210,7 @@ export const CarveDefinitionDescription: Node;
 export const CarveDefinitionList: Node;
 export const CarveDefinitionTerm: Node;
 export const CarveDirective: Node;
-export const CarveDiv: Node;
+export const CarveDiv: Node<{ labels?: CarveLabelOverrides }>;
 export const CarveFigureGroup: Node;
 export const CarveFootnote: Node;
 export const CarveFootnoteRef: Node;

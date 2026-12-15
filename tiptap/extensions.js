@@ -21,7 +21,7 @@ import OrderedList from '@tiptap/extension-ordered-list';
 import ListItem from '@tiptap/extension-list-item';
 import { CarveMarkRules, withoutMarkdownRules } from './mark-rules.js';
 import { withCarveToggle } from './list-toggle.js';
-import { DEFAULT_CARVE_LABELS } from './labels.js';
+import { resolveLabels } from './labels.js';
 import { carveDivView } from './panel-bar.js';
 import { DEFAULT_FRONTMATTER_FIELDS, frontmatterView } from './frontmatter-view.js';
 
@@ -212,9 +212,10 @@ function atomLabel(node) {
 }
 
 export const CarveDiv = containerNode('carveDiv', 'div', { content: 'carveTitle? block+' }).extend({
-    addOptions: () => ({ labels: DEFAULT_CARVE_LABELS }),
+    addOptions: () => ({ labels: {} }),
     addNodeView() {
-        return (props) => carveDivView(props, this.options.labels);
+        const labels = resolveLabels(this.options.labels);
+        return (props) => carveDivView(props, labels);
     },
 });
 export const CarveAdmonition = containerNode('carveAdmonition', 'admonition', {
@@ -246,9 +247,9 @@ export const CarveComment = codeNode('carveComment', 'comment');
 export const CarveRawBlock = codeNode('carveRawBlock', 'raw_block');
 /** Configured with `fields`: the quick fields shown above the frontmatter text (see frontmatter-view.js). */
 export const CarveFrontmatter = codeNode('carveFrontmatter', 'frontmatter').extend({
-    addOptions: () => ({ fields: DEFAULT_FRONTMATTER_FIELDS, labels: DEFAULT_CARVE_LABELS }),
+    addOptions: () => ({ fields: DEFAULT_FRONTMATTER_FIELDS, labels: {} }),
     addNodeView() {
-        return frontmatterView(this.options.fields, this.options.labels);
+        return frontmatterView(this.options.fields, resolveLabels(this.options.labels));
     },
 });
 
@@ -508,7 +509,7 @@ const CarveStarterKit = StarterKit.extend({
 export const CarveKit = Extension.create({
     name: 'carveKit',
     addOptions() {
-        return { starterKit: {}, link: {}, image: {}, table: {}, taskItem: {}, codeBlock: {}, carveFrontmatter: {}, labels: DEFAULT_CARVE_LABELS };
+        return { starterKit: {}, link: {}, image: {}, table: {}, taskItem: {}, codeBlock: {}, carveFrontmatter: {}, labels: {} };
     },
     addExtensions() {
         const options = this.options;

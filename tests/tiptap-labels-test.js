@@ -69,3 +69,6 @@ check(CarveKit.configure({ labels: { tabs: { add: german.tabs.add } } }), {
 })
 check(CarveKit, english)
 assert.deepEqual(DEFAULT_CARVE_LABELS, english)
+check(CarveKit.configure({ labels: {
+    frontmatter: undefined, untitled: undefined, tabs: undefined, codeBlocks: { moveLeft: undefined },
+} }), english)
