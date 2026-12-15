@@ -21,6 +21,7 @@ import OrderedList from '@tiptap/extension-ordered-list';
 import ListItem from '@tiptap/extension-list-item';
 import { CarveMarkRules, withoutMarkdownRules } from './mark-rules.js';
 import { withCarveToggle } from './list-toggle.js';
+import { DEFAULT_CARVE_LABELS } from './labels.js';
 import { carveDivView } from './panel-bar.js';
 import { DEFAULT_FRONTMATTER_FIELDS, frontmatterView } from './frontmatter-view.js';
 
@@ -211,7 +212,10 @@ function atomLabel(node) {
 }
 
 export const CarveDiv = containerNode('carveDiv', 'div', { content: 'carveTitle? block+' }).extend({
-    addNodeView: () => carveDivView,
+    addOptions: () => ({ labels: DEFAULT_CARVE_LABELS }),
+    addNodeView() {
+        return (props) => carveDivView(props, this.options.labels);
+    },
 });
 export const CarveAdmonition = containerNode('carveAdmonition', 'admonition', {
     content: 'carveTitle? block+',
@@ -242,9 +246,9 @@ export const CarveComment = codeNode('carveComment', 'comment');
 export const CarveRawBlock = codeNode('carveRawBlock', 'raw_block');
 /** Configured with `fields`: the quick fields shown above the frontmatter text (see frontmatter-view.js). */
 export const CarveFrontmatter = codeNode('carveFrontmatter', 'frontmatter').extend({
-    addOptions: () => ({ fields: DEFAULT_FRONTMATTER_FIELDS }),
+    addOptions: () => ({ fields: DEFAULT_FRONTMATTER_FIELDS, labels: DEFAULT_CARVE_LABELS }),
     addNodeView() {
-        return frontmatterView(this.options.fields);
+        return frontmatterView(this.options.fields, this.options.labels);
     },
 });
 
@@ -504,7 +508,7 @@ const CarveStarterKit = StarterKit.extend({
 export const CarveKit = Extension.create({
     name: 'carveKit',
     addOptions() {
-        return { starterKit: {}, link: {}, image: {}, table: {}, taskItem: {}, codeBlock: {}, carveFrontmatter: {} };
+        return { starterKit: {}, link: {}, image: {}, table: {}, taskItem: {}, codeBlock: {}, carveFrontmatter: {}, labels: DEFAULT_CARVE_LABELS };
     },
     addExtensions() {
         const options = this.options;
@@ -540,7 +544,11 @@ export const CarveKit = Extension.create({
             TableHeader,
             TableCell,
             CarveMarkRules,
-            ...CARVE_NODES.map((node) => (node === CarveFrontmatter ? CarveFrontmatter.configure(options.carveFrontmatter) : node)),
+            ...CARVE_NODES.map((node) => {
+                if (node === CarveFrontmatter) return node.configure({ ...options.carveFrontmatter, labels: options.labels });
+                if (node === CarveDiv) return node.configure({ labels: options.labels });
+                return node;
+            }),
             ...CARVE_MARKS,
             CarveAttributes,
         ];

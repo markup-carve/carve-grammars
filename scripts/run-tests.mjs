@@ -61,6 +61,7 @@ for (const file of [
     'tests/kroki-test.js',
     'tests/restored-helpers-test.js',
     'tests/tiptap-kit-test.js',
+    'tests/tiptap-labels-test.js',
     'tests/tiptap-ast-3-test.js',
     'tests/tiptap-paragraph-role-test.js',
     'tests/tiptap-image-display-src-test.js',

@@ -154,7 +154,32 @@ export interface CarveFrontmatterOptions {
   fields: CarveFrontmatterField[];
 }
 
+export interface CarvePanelLabels {
+  rename: string;
+  renameHint: string;
+  moveLeft: string;
+  moveRight: string;
+  add: string;
+  remove: string;
+}
+
+export interface CarveKitLabels {
+  frontmatter: string;
+  untitled: string;
+  tabs: Readonly<CarvePanelLabels>;
+  codeBlocks: Readonly<CarvePanelLabels>;
+}
+
+export const DEFAULT_CARVE_LABELS: Readonly<CarveKitLabels>;
+
 export interface CarveKitOptions {
+  /** Omitted messages keep their English defaults. */
+  labels?: {
+    frontmatter?: string;
+    untitled?: string;
+    tabs?: Partial<CarvePanelLabels>;
+    codeBlocks?: Partial<CarvePanelLabels>;
+  };
   /** StarterKit options; `code: false` leaves the code mark out, an object configures it. */
   starterKit: Record<string, unknown>;
   link: Record<string, unknown>;

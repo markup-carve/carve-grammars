@@ -172,14 +172,14 @@ function fieldControl(descriptor) {
 }
 
 /** The NodeView of `carveFrontmatter` for the configured `fields`. */
-export function frontmatterView(fields) {
+export function frontmatterView(fields, labels) {
     const descriptors = normalizeFrontmatterFields(fields);
     return ({ node, editor, getPos }) => {
         let current = node;
         const format = () => current.attrs.carve?.format ?? 'yaml';
         const dom = document.createElement('section');
         dom.className = 'carve-frontmatter-card';
-        dom.setAttribute('aria-label', 'Document metadata');
+        dom.setAttribute('aria-label', labels.frontmatter);
         const chrome = document.createElement('div');
         chrome.contentEditable = 'false';
         const toggle = document.createElement('button');
@@ -221,9 +221,9 @@ export function frontmatterView(fields) {
         };
         const render = () => {
             const source = current.textContent;
-            const title = frontmatterField(source, 'title', format()) || 'Untitled';
+            const title = frontmatterField(source, 'title', format()) || labels.untitled;
             const lang = frontmatterField(source, 'lang', format());
-            toggle.textContent = `Document metadata · ${title}${lang ? ` · ${lang}` : ''}`;
+            toggle.textContent = `${labels.frontmatter} · ${title}${lang ? ` · ${lang}` : ''}`;
             const editable = editor.isEditable && (format() !== 'json' || parseJson(source) !== null);
             for (const [key, input] of inputs) {
                 if (input !== document.activeElement) input.value = frontmatterField(source, key, format());
