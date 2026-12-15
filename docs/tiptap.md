@@ -110,6 +110,26 @@ A field descriptor has `key` and optional `label`, `placeholder`, `multiline` an
 
 The HTML the editor writes (`getHTML()`) reads back through `setContent()` as the same nodes: a raw block, a comment and frontmatter stay themselves, and a link or image without a destination (an unresolved reference, a denied URL) keeps its mark or node. Text keeps its runs of spaces, in code spans, line block lines and plain text alike, and a code span keeps its line ends. HTML from elsewhere, such as a pasted web page, still collapses its source indentation as a browser shows it. A lone carriage return in text is the one exception: HTML reads it as a line feed, so after the cycle it saves as the HTML importer reads it, a soft break in a paragraph, a new line in a line block, and a space in a title or a cell that no data table can spell.
 
+## Translating the editor controls
+
+Pass complete messages to `CarveKit.configure`. Each omitted key keeps its English text, including keys within a group.
+
+```js
+CarveKit.configure({
+  labels: {
+    frontmatter: 'Dokument-Metadaten',
+    untitled: 'Ohne Titel',
+    tabs: { rename: 'Reiter umbenennen', add: 'Reiter hinzufügen' },
+    codeBlocks: { rename: 'Codeblock umbenennen' },
+  },
+})
+```
+
+The Tiptap entry exports the full English map as `DEFAULT_CARVE_LABELS` and its type as `CarveKitLabels`.
+Both groups accept `rename` for the input's accessible name, `renameHint` for the tooltip, and
+`moveLeft`, `moveRight`, `add` and `remove` for the buttons' accessible names.
+Use `carveFrontmatter.fields` for field labels and placeholders.
+
 ## Content from a stock Tiptap editor
 
 The way back also reads what a Tiptap setup without the kit's own content makes:

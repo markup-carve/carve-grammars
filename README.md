@@ -29,6 +29,6 @@ const html = Prism.highlight(source, Prism.languages.carve, 'carve')
 
 - [Carve documentation](https://markup-carve.github.io/carve/)
 - [Highlighter and helper reference](docs/reference.md)
-- [Tiptap kit](docs/tiptap.md)
+- [Tiptap kit](docs/tiptap.md) and [translated controls](docs/tiptap.md#translating-the-editor-controls), for example `CarveKit.configure({ labels: { untitled: "Ohne Titel" } })`
 - [0.2 migration guide](docs/migration-0.2.md)
 - [Development](docs/development.md)

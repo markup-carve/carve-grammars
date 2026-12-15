@@ -15,6 +15,7 @@
  *
  * @module @markup-carve/carve-grammars/tiptap
  */
+export { DEFAULT_CARVE_LABELS } from './labels.js';
 export { proseMirrorPointer, proseMirrorToTree, proseMirrorToTreeWithOrigins, treeToProseMirror } from './tree.js';
 export { carveToProseMirror, serializeToCarve } from './source.js';
 export {

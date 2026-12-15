@@ -76,7 +76,7 @@ function removePanel({ tr, node, index, childPos }) {
 
 const TABS = {
     kind: 'tabset',
-    noun: 'tab',
+    labelKey: 'tabs',
     labelOf: titleOf,
     fallbackLabel: (index) => `Tab ${index + 1}`,
     setLabel: ({ tr, state, node, index, value, childPos }) => {
@@ -101,7 +101,7 @@ const TABS = {
 
 const CODE_GROUP = {
     kind: 'codegroup',
-    noun: 'code block',
+    labelKey: 'codeBlocks',
     labelOf: (child) => child?.attrs.carve?.groupLabel ?? child?.attrs.language ?? null,
     fallbackLabel: (index) => `Block ${index + 1}`,
     // The label, not the language: renaming a tab must not change the block's highlighting.
@@ -139,9 +139,10 @@ function button(text, className, label) {
 }
 
 /** The NodeView of `carveDiv`: a panel bar for tab sets and code groups, the plain rendering for any other div. */
-export function carveDivView({ node, editor, getPos }) {
+export function carveDivView({ node, editor, getPos }, kitLabels) {
     const spec = panelKind(node);
     if (spec === null) return defaultView(node);
+    const messages = kitLabels[spec.labelKey];
     injectStyle(editor, 0);
     let current = node;
     const prefix = `carve-${spec.kind}`;
@@ -192,7 +193,7 @@ export function carveDivView({ node, editor, getPos }) {
         input.type = 'text';
         input.className = `${prefix}-rename`;
         input.value = spec.labelOf(current.maybeChild(index + panelOffset(current))) ?? '';
-        input.setAttribute('aria-label', `Rename ${spec.noun}`);
+        input.setAttribute('aria-label', messages.rename);
         let settled = false;
         const commit = (keep) => {
             if (settled) return;
@@ -238,7 +239,7 @@ export function carveDivView({ node, editor, getPos }) {
             const tab = button(label, `${prefix}-tab`);
             tab.setAttribute('role', 'tab');
             tab.dataset.index = String(index);
-            if (editable()) tab.title = `Double-click to rename this ${spec.noun}`;
+            if (editable()) tab.title = messages.renameHint;
             return tab;
         }), ...(editable() ? [controls] : []));
     };
@@ -271,10 +272,10 @@ export function carveDivView({ node, editor, getPos }) {
     const controls = document.createElement('span');
     controls.className = `${prefix}-controls`;
     for (const [action, text, className, label] of [
-        ['left', '‹', 'move', `Move this ${spec.noun} left`],
-        ['right', '›', 'move', `Move this ${spec.noun} right`],
-        ['add', '+', 'add', `Add a ${spec.noun}`],
-        ['remove', '×', 'remove', `Remove this ${spec.noun}`],
+        ['left', '‹', 'move', messages.moveLeft],
+        ['right', '›', 'move', messages.moveRight],
+        ['add', '+', 'add', messages.add],
+        ['remove', '×', 'remove', messages.remove],
     ]) {
         const control = button(text, `${prefix}-${className}`, label);
         control.dataset.action = action;
