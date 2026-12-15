@@ -1,14 +1,19 @@
 import { Extension } from '@tiptap/core';
-import { isHistoryTransaction } from '@tiptap/pm/history';
+import * as History from '@tiptap/pm/history';
 import { Plugin } from '@tiptap/pm/state';
 import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, pasteFigure, repairFigures } from './figure-edits.js';
+
+// Tiptap 2 also supports prosemirror-history before the public predicate.
+const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
 
 function staysInContext(tr, state) {
     const { $from, $to } = state.selection;
     // A block insertion can split a title into a shorter title and a body
     // without violating the schema. Keep edits inside the original line.
     if (['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name) && $from.sameParent($to)) {
+        // Panel reordering deletes and reinserts the whole title's owner.
+        if (tr.mapping.mapResult($from.before()).deletedAcross) return true;
         const mapped = tr.doc.resolve(tr.mapping.map($from.start(), -1));
         if (mapped.depth !== $from.depth || mapped.parent.type !== $from.parent.type) return false;
         if (!mapped.sameParent(tr.doc.resolve(tr.mapping.map($from.end(), 1)))) return false;
@@ -29,6 +34,7 @@ function allowed(tr, state) {
     if (start === null) return true;
     const end = tr.before.content.findDiffEnd(tr.doc.content);
     // A document replacement (setContent) is independent of the old cursor.
+    if (tr.getMeta('carveSetContent')) return true;
     if (tr.getMeta('preventUpdate') !== undefined && tr.steps[0]?.from === 0 && tr.steps[0].to === tr.before.content.size) return true;
     if (!staysInContext(tr, state)) return false;
     const back = tr.mapping.invert();

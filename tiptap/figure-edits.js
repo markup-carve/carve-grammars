@@ -42,12 +42,13 @@ function figureBody(body) {
     body.forEach(child => {
         if (!child.isText || child.text.trim()) children.push(child);
     });
-    return children.length % 2 === 1 && media(children[0]) &&
+    return children.length % 2 === 1 && media(children[0]) && !children[0].marks.length &&
         children.slice(1).every((child, i) => i % 2 ? comment(child) : child.type.name === 'carveSoftBreak');
 }
 
 export function invalidMedia(node, previous) {
     if (node.type.name !== 'carveCaptioned' || node.firstChild.type.name !== 'paragraph') return false;
+    if (previous?.type === node.type && previous.firstChild.type.name === 'blockquote') return false;
     let marked = false;
     let present = false;
     node.firstChild.forEach(child => {
@@ -66,11 +67,16 @@ export function invalidMedia(node, previous) {
 function captionNumbers(doc) {
     const counts = new Map();
     const numbers = new Map();
-    doc.descendants(node => {
+    doc.descendants((node, pos, parent) => {
         if (node.type.name !== 'carveCaptioned') return;
+        const panel = parent.type.name === 'carveFigureGroup';
         let prefix = '';
         node.lastChild.firstChild?.forEach(child => {
             if (child.attrs.carve?.type === 'caption_number') {
+                if (panel) {
+                    numbers.set(child, '#');
+                    return;
+                }
                 const key = prefix.trim();
                 const number = (counts.get(key) ?? 0) + 1;
                 counts.set(key, number);

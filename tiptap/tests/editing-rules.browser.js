@@ -176,3 +176,16 @@ check('> Hello\n^ Example #\n  second\n', ({ select, commands }) => {
     commands.toggleBlockquote();
     commands.undo();
 });
+check('::: note "News"\nBody\n:::\n', ({ select, commands }) => {
+    select('News');
+    commands.setCarveContent(carveToProseMirror(':: First\n   second\n: Body\n', { engine }));
+}, ':: First\n   second\n: Body\n');
+check('> Hello [![x](x.png)](https://example.com)\n^ Author\n', ({ select, commands }) => {
+    select('Hello ');
+    commands.toggleBlockquote();
+}, 'Hello [![x](x.png)](https://example.com)\n\nAuthor\n');
+const group = '::: figure\n![x](x.png)\n^ Example #: panel\n:::\n^ Group #\n\n';
+check(group + '> == Hello\n^ Example #: text\n', ({ select, commands }) => {
+    select('Hello');
+    commands.toggleBlockquote();
+}, group + '== Hello\n\nExample 1: text\n');
