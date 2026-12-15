@@ -180,10 +180,19 @@ export interface CarveLabelOverrides {
   codeBlocks?: Partial<CarvePanelLabels>;
 }
 
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    carveTable: {
+      /** Set the alignment of the selected column, including its declaration when present. */
+      alignColumn: (alignment: 'left' | 'center' | 'right') => ReturnType;
+    };
+  }
+}
+
 export interface CarveKitOptions {
   /** Omitted messages keep their English defaults. */
   labels?: CarveLabelOverrides;
-  /** Guard one-line content, caption owners, authored fields and task state. Defaults to true. */
+  /** Guard one-line content, figures, authored fields, tasks, tables and links, and resolve live labels. Defaults to true. */
   editingRules?: boolean;
   /** StarterKit options; `code: false` leaves the code mark out, an object configures it. */
   starterKit: Record<string, unknown>;

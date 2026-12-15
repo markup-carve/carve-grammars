@@ -1,0 +1,174 @@
+import { isInTable, selectedRect, TableMap } from '@tiptap/pm/tables';
+import { Decoration } from '@tiptap/pm/view';
+import { placeTableRows } from './table-headers.js';
+
+const alignments = new Set(['left', 'center', 'right']);
+
+// Match the serializer's section assignment after header toggles and row
+// insertion. A synthetic padding cell in a short row is never a marker.
+function headRows(table) {
+    const data = table.attrs.carve;
+    const sections = data?.$sections?.slice() ?? [{ type: 'table_body' }];
+    const rows = [];
+    table.forEach((row) => {
+        const cells = [];
+        row.forEach((cell) => {
+            if (!cell.attrs.carve?.$pad || cell.textContent) cells.push({ type: cell.type.name });
+        });
+        rows.push({ cells, carve: row.attrs.carve ?? {} });
+    });
+    return placeTableRows(rows, sections, data?.$explicitHeader)
+        .map((row) => sections[row.section]?.type === 'table_head');
+}
+
+// Visit each cell once at its logical origin. A span never contributes to
+// a second column, nor does a row span vote twice for an alignment.
+class Columns {
+    constructor(table) {
+        const map = TableMap.get(table);
+        this.columns = Array.from({ length: map.width }, (_, index) => ({
+            fields: table.attrs.carve?.columns?.[index] ?? { type: 'table_column' },
+            cells: [],
+        }));
+        const heads = headRows(table);
+        table.forEach((row, rowOffset, y) => {
+            let x = 0;
+            row.forEach((cell, offset) => {
+                const at = rowOffset + 1 + offset;
+                while (x < map.width && map.map[y * map.width + x] !== at) x++;
+                if (x === map.width) return;
+                if (cell.attrs.carve?.$pad && !cell.textContent) return;
+                const head = heads[y];
+                const column = this.columns[x];
+                const align = cell.attrs.carve?.align;
+                column.cells.push({ cell, at, y, head, align });
+                if (head && alignments.has(align)) column.marker = align;
+                if (head && cell.attrs.carve?.valign) column.vertical = cell.attrs.carve.valign;
+            });
+        });
+    }
+
+    decorate(start, decorations) {
+        for (const column of this.columns) {
+            for (const { cell, at, align } of column.cells) {
+                const value = align ?? column.marker ?? column.fields.align;
+                const vertical = cell.attrs.carve?.valign ?? column.vertical ?? column.fields.valign;
+                const styles = [];
+                if (alignments.has(value)) styles.push('text-align: ' + value);
+                if (['top', 'middle', 'bottom', 'baseline'].includes(vertical)) styles.push('vertical-align: ' + vertical);
+                if (styles.length) decorations.push(Decoration.node(start + at, start + at + cell.nodeSize, { style: styles.join('; ') }));
+            }
+        }
+    }
+
+    inherit(tr, start, row) {
+        for (const { cells, marker, fields } of this.columns) {
+            if (marker || fields.align) continue;
+            const target = cells.find((entry) => entry.y === row);
+            if (!target || target.head) continue;
+            const others = cells.filter((entry) => !entry.head && entry !== target);
+            const value = others[0]?.align;
+            if (alignments.has(value) && others.every((entry) => entry.align === value)) {
+                setMarker(tr, start, target, value);
+            }
+        }
+    }
+
+    align(tr, start, index, value) {
+        const column = this.columns[index];
+        const header = column.cells.find((entry) => entry.head);
+        const marker = value === 'left' ? undefined : value;
+        for (const entry of column.cells) {
+            setMarker(tr, start, entry, header && header !== entry ? undefined : marker);
+        }
+        const fields = { ...column.fields };
+        if (fields.align !== undefined) fields.align = value;
+        if (header && marker) fields.resolvedAlign = marker;
+        else delete fields.resolvedAlign;
+        column.fields = fields;
+        writeColumns(tr, start, this.columns.map((item) => item.fields));
+    }
+}
+
+function setMarker(tr, start, { cell, at, align }, value) {
+    if (align === value) return;
+    const carve = { ...cell.attrs.carve };
+    if (value) carve.align = value;
+    else delete carve.align;
+    tr.setNodeMarkup(start + at, null, { ...cell.attrs, carve });
+}
+
+function writeColumns(tr, start, columns) {
+    const { attrs } = tr.doc.nodeAt(start - 1);
+    tr.setNodeMarkup(start - 1, null, { ...attrs, carve: { ...attrs.carve, columns } });
+}
+
+function shiftColumns(tr, rect, edge) {
+    const { tableStart, table, left, right } = rect;
+    const fields = table.attrs.carve?.columns;
+    if (!fields) return;
+    const columns = [...fields];
+    if (!edge) {
+        columns.splice(left, right - left);
+    } else {
+        const at = rect[edge];
+        const adjacent = edge === 'left' ? left : right - 1;
+        const neighbor = columns[adjacent];
+        const added = { type: 'table_column' };
+        // A declaration is a prefix. Never create an aligned entry after a gap.
+        if (columns[0]?.align && columns.slice(0, at).every((column) => column.align)) added.align = 'left';
+        if (columns[0]?.valign && columns.slice(0, at).every((column) => column.valign)) added.valign = 'top';
+        if (typeof neighbor?.width === 'number') {
+            added.width = neighbor.width / 2;
+            columns[adjacent] = { ...neighbor, width: added.width };
+        }
+        columns.splice(at, 0, added);
+    }
+    writeColumns(tr, tableStart, columns);
+}
+
+function resize(command, edge) {
+    return () => (props) => {
+        const { state, tr, dispatch } = props;
+        if (!isInTable(state)) return false;
+        const rect = selectedRect(state);
+        if (!edge && rect.right - rect.left === rect.map.width) return false;
+        if (!command()(props)) return false;
+        if (!dispatch) return true;
+        if (edge === 'top' || edge === 'bottom') {
+            const table = tr.doc.nodeAt(rect.tableStart - 1);
+            new Columns(table).inherit(tr, rect.tableStart, rect[edge]);
+        } else {
+            shiftColumns(tr, rect, edge);
+        }
+        return true;
+    };
+}
+
+export function tableDecorations(doc, decorations) {
+    doc.descendants((node, pos) => {
+        if (node.type.spec.tableRole === 'table') new Columns(node).decorate(pos + 1, decorations);
+    });
+}
+
+export function withTableCommands(table) {
+    return table.extend({
+        addCommands() {
+            const commands = this.parent();
+            return {
+                ...commands,
+                addColumnBefore: resize(commands.addColumnBefore, 'left'),
+                addColumnAfter: resize(commands.addColumnAfter, 'right'),
+                deleteColumn: resize(commands.deleteColumn),
+                addRowBefore: resize(commands.addRowBefore, 'top'),
+                addRowAfter: resize(commands.addRowAfter, 'bottom'),
+                alignColumn: (value) => ({ state, tr, dispatch }) => {
+                    if (!alignments.has(value) || !isInTable(state)) return false;
+                    const rect = selectedRect(state);
+                    if (dispatch) new Columns(rect.table).align(tr, rect.tableStart, rect.left, value);
+                    return true;
+                },
+            };
+        },
+    });
+}
