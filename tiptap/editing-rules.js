@@ -1,13 +1,9 @@
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
-import { besideFigure, figureDepth, markedMedia, pasteFigure, repairFigures } from './figure-edits.js';
+import { besideFigure, figureDepth, invalidMedia, pasteFigure, repairFigures } from './figure-edits.js';
 
-function allowed(tr, state) {
-    if (!tr.docChanged) return true;
-    const start = tr.before.content.findDiffStart(tr.doc.content);
-    if (start === null) return true;
-    const end = tr.before.content.findDiffEnd(tr.doc.content);
+function staysInContext(tr, state) {
     const { $from, $to } = state.selection;
     // A block insertion can split a title into a shorter title and a body
     // without violating the schema. Keep edits inside the original line.
@@ -23,9 +19,22 @@ function allowed(tr, state) {
         const owner = tr.doc.nodeAt(tr.mapping.map($from.before(figureDepth($from))));
         if (owner?.type.name === 'carveCaptioned' && owner.firstChild.type.name !== 'paragraph') return false;
     }
+    return true;
+}
+
+function allowed(tr, state) {
+    if (!tr.docChanged) return true;
+    const start = tr.before.content.findDiffStart(tr.doc.content);
+    if (start === null) return true;
+    const end = tr.before.content.findDiffEnd(tr.doc.content);
+    // A document replacement (setContent) is independent of the old cursor.
+    if (tr.getMeta('preventUpdate') !== undefined && tr.steps[0]?.from === 0 && tr.steps[0].to === tr.before.content.size) return true;
+    if (!staysInContext(tr, state)) return false;
+    const back = tr.mapping.invert();
     let valid = true;
-    tr.doc.nodesBetween(start, Math.max(start, end.b), node => {
-        if (!validLine(node) || markedMedia(node)) valid = false;
+    tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
+        const previous = tr.before.nodeAt(back.map(pos));
+        if (!validLine(node, previous) || invalidMedia(node, previous)) valid = false;
         return valid && !node.isTextblock;
     });
     return valid;

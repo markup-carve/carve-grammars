@@ -145,3 +145,29 @@ unguarded.commands.selectAll();
 unguarded.commands.toggleBold();
 if (!unguarded.state.doc.firstChild.firstChild.firstChild.marks.length) throw Error('editingRules opt-out');
 unguarded.destroy();
+
+check('| a | b |\n', ({ positions, commands, paste }) => {
+    const [anchorCell, headCell] = positions('tableCell');
+    commands.setCellSelection({ anchorCell, headCell });
+    paste('<p>One</p><p>Two</p>');
+}, '| One Two | One Two |\n');
+check('| a |\n', ({ select, paste }) => {
+    select('a');
+    paste('<table><tr><td>One<br>Two</td><td>Three</td></tr></table>');
+}, '| One Two | Three |\n');
+check(':: First\n   second\n: Body\n', ({ select, commands }) => {
+    select('second');
+    commands.insertContent('!');
+}, ':: First\n   second!\n: Body\n');
+check('::: note "News"\nBody\n:::\n', ({ select, commands }) => {
+    select('News');
+    commands.setContent('<p>New</p>');
+}, 'New\n');
+check(figure, ({ positions, commands }) => {
+    commands.setTextSelection(positions('image')[0] + 1);
+    commands.setHardBreak();
+});
+check('![a](a.png)\n%% keep\n^ Author\n', ({ positions, commands, paste }) => {
+    commands.setNodeSelection(positions('carveInline')[0]);
+    paste('<p>New</p>');
+});

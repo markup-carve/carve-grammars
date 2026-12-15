@@ -1,6 +1,6 @@
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
-import { TableMap } from '@tiptap/pm/tables';
+import { CellSelection, TableMap } from '@tiptap/pm/tables';
 
 const cells = new Set(['tableCell', 'tableHeader']);
 const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
@@ -13,14 +13,21 @@ export function lineDepth($pos) {
     return 0;
 }
 
-export function validLine(node) {
+function breaks(node) {
+    let count = 0;
+    node.descendants(child => {
+        if (isBreak(child)) count++;
+        if (child.isText) count += child.text.match(/[\r\n]/g)?.length ?? 0;
+    });
+    return count;
+}
+
+export function validLine(node, previous) {
     if (!lines.has(node.type.name)) return true;
     if (!node.isTextblock && (node.childCount !== 1 || node.firstChild.type.name !== 'paragraph')) return false;
-    let valid = true;
-    node.descendants(child => {
-        if (isBreak(child) || (child.isText && /[\r\n]/.test(child.text))) valid = false;
-    });
-    return valid;
+    // Already authored continuations remain editable. Do not introduce new ones.
+    const count = breaks(node);
+    return !count || (previous?.type === node.type && count <= breaks(previous));
 }
 
 // Delay separators until the next inline, so empty blocks and trailing breaks
@@ -61,14 +68,19 @@ function normalizeCells(fragment, schema) {
 }
 
 export function transformPasted(slice, view) {
-    return new Slice(normalizeCells(slice.content, view.state.schema), slice.openStart, slice.openEnd);
+    const { schema, selection } = view.state;
+    if (selection instanceof CellSelection && !slice.content.firstChild?.type.spec.tableRole) {
+        const paragraph = schema.nodes.paragraph.create(null, inlineContent(slice.content, schema));
+        return new Slice(Fragment.from(paragraph), 1, 1);
+    }
+    return new Slice(normalizeCells(slice.content, schema), slice.openStart, slice.openEnd);
 }
 
 export function pasteLine(view, slice) {
     const { selection, schema, tr } = view.state;
     const { $from, $to } = selection;
     const depth = lineDepth($from);
-    if (!depth || !$from.sameParent($to)) return false;
+    if (selection instanceof CellSelection || !depth || !$from.sameParent($to)) return false;
     // Leave rectangular table pastes to prosemirror-tables.
     if (cells.has($from.node(depth).type.name) && slice.content.firstChild?.type.spec.tableRole) return false;
     const content = inlineContent(slice.content, schema);

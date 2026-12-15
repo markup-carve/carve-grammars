@@ -27,6 +27,8 @@ export function pasteFigure(view, slice) {
     const { $from, $to } = selection;
     const depth = figureDepth($from);
     if (!depth || !$from.sameParent($to) || !slice.size) return false;
+    // A selected trailing comment is not a selection of the media.
+    if (!selection.empty && $from.parentOffset > 0) return true;
     const start = selection.empty && $from.parentOffset ? $from.after(depth) : $from.before(depth);
     const end = selection.empty ? start : $from.after(depth);
     tr.replaceRange(start, end, slice);
@@ -44,13 +46,19 @@ function figureBody(body) {
         children.slice(1).every((child, i) => i % 2 ? comment(child) : child.type.name === 'carveSoftBreak');
 }
 
-export function markedMedia(node) {
+export function invalidMedia(node, previous) {
     if (node.type.name !== 'carveCaptioned' || node.firstChild.type.name !== 'paragraph') return false;
     let marked = false;
+    let present = false;
     node.firstChild.forEach(child => {
-        if (media(child) && child.marks.length) marked = true;
+        if (!media(child)) return;
+        present = true;
+        if (child.marks.length) marked = true;
     });
-    return marked;
+    // A direct break or inline insertion must not silently strip the caption
+    // while the media is still there. A lifted quote is repaired separately.
+    return marked || (present && previous?.type === node.type && previous.firstChild.type.name === 'paragraph'
+        && !figureBody(node.firstChild));
 }
 
 // A caption number becomes ordinary text when its owner is lifted. Count
