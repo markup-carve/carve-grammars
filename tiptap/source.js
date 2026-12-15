@@ -318,15 +318,17 @@ function counted(source) {
 }
 
 /**
- * Writes a run of changed blocks. An abbreviation in the run is spelled only where its definition is in the
- * written document, which may sit in a block outside the run: on a refusal the run is written again with
- * the document's definitions after it, and their own spelling is cut off the end.
+ * Writes a run of changed blocks. An abbreviation or a reference link in the run is spelled only where its
+ * definition is in the written document, which may sit in a block outside the run: on a refusal the run is
+ * written again with the document's definitions after it, and their own spelling is cut off the end.
  */
+const SCOPED_DEFINITIONS = new Set(['abbreviation_def', 'link_reference_definition']);
+
 function writeInScope(engine, tree, document, options) {
     try {
         return engine.write(document, options);
     } catch (error) {
-        const definitions = (tree.children ?? []).filter((node) => node.type === 'abbreviation_def' && !document.children.includes(node));
+        const definitions = (tree.children ?? []).filter((node) => SCOPED_DEFINITIONS.has(node.type) && !document.children.includes(node));
         if (definitions.length === 0) throw error;
         const { layout: _layout, ...plain } = options ?? {};
         const tail = engine.write({ ...tree, children: definitions }, plain).replace(/\n+$/, '');

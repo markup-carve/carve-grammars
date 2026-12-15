@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- The Tiptap kit saves an edited paragraph with a reference link (`[Text][ref]`, `[Text][]`) whose definition sits in another block. The changed blocks were written without the definition, so the writer refused the link with a loss report.
+
 ## [0.2.5] - 2026-12-15
 
 The Tiptap kit keeps authored source spelling and mapped host mark identity through more editor changes.
