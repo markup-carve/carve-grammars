@@ -388,9 +388,14 @@ export function serializeToCarve(doc, options = {}) {
     const engine = requireEngine(options.engine, ['write']);
     const explicit = new Set();
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit });
-    const output = serializeTree(tree, origins, engine, options);
-    if (output === options.source) return output;
-    return restoreHeaders(output, tree, explicit, engine, options.parse);
+    if (explicit.size) {
+        const writer = { ...engine, write(document, settings) {
+            const write = () => engine.write(document, settings);
+            return restoreHeaders(write(), document, explicit, write);
+        } };
+        return serializeTree(tree, origins, writer, options);
+    }
+    return serializeTree(tree, origins, engine, options);
 }
 
 function serializeTree(tree, origins, engine, options) {

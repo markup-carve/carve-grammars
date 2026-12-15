@@ -2,15 +2,12 @@
 export function explicitHeader(table, lines) {
     const first = table.children.find((group) => group.type !== 'comment' && group.pos)?.pos?.startLine;
     if (!table.pos || table.attrs?.keyValues?.some(([key]) => key === 'header-rows')) return false;
-    const prefix = lines.slice(table.pos.startLine - 1, (first ?? table.pos.startLine + 1) - 1).join('\n');
+    const start = table.pos.startLine - 1;
+    let end = first ? first - 1 : start;
+    // Delimited tables have no group positions. Stop before the opening fence.
+    if (!first) while (end < table.pos.endLine && lines[end]?.trimEnd().endsWith('}')) end++;
+    const prefix = lines.slice(start, end).join('\n');
     return /(?:^|[\s{])header-rows(?=[\s}=])/.test(prefix.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ''));
-}
-
-function tables(node, out = []) {
-    if (node.type === 'table') out.push(node);
-    else for (const child of node.children ?? []) tables(child, out);
-    if (node.caption) tables(node.caption, out);
-    return out;
 }
 
 function headCount(table) {
@@ -18,33 +15,35 @@ function headCount(table) {
     return head?.children.filter((row) => row.type === 'table_row').length ?? 0;
 }
 
-/** The engine omits a count implied by the cells. Restore an explicit choice at the written table's position. */
-export function restoreHeaders(source, tree, explicit, engine, parse) {
-    if (!explicit.size) return source;
-    // A standalone pipe table needs no second parse to locate its first row.
+/**
+ * Have the writer place an attribute in its own container, including the continuation indent.
+ * A temporary key avoids colliding with the engine's own generated header-rows. Only the
+ * fresh save tree is annotated, never the editor document or its shared attribute arrays.
+ */
+export function restoreHeaders(source, tree, explicit, write) {
     if (tree.children.length === 1 && explicit.has(tree.children[0]) && source.startsWith('|')) {
         return `{header-rows=${headCount(tree.children[0])}}\n${source}`;
     }
-    if (typeof engine.parse !== 'function') return source;
-    const original = tables(tree);
-    const written = tables(engine.parse(source, { ...parse, positions: true }));
-    if (written.length !== original.length) return source;
-    const lines = source.split('\n');
-    for (const [at, table] of written.entries()) {
-        if (!explicit.has(original[at]) || !table.pos || explicitHeader(table, lines)) continue;
-        const count = headCount(original[at]);
-        const index = table.pos.startLine - 1;
-        const line = lines[index];
-        const prefix = line.slice(0, table.pos.startColumn - 1);
-        const block = line.slice(prefix.length);
-        const key = `header-rows=${count}`;
-        if (block.startsWith('{')) lines[index] = `${prefix}{${key} ${block.slice(1)}`;
-        else if (block.startsWith('|')) {
-            const indent = prefix.replace(/[^> \t]/g, ' ');
-            lines[index] = `${prefix}{${key}}\n${indent}${block}`;
+    let key = 'carve-kit-head';
+    for (const [used] of source.matchAll(/carve-kit-headx*/g)) {
+        if (used.length >= key.length) key = used + 'x';
+    }
+    const original = new Map();
+    for (const table of explicit) {
+        original.set(table, table.attrs);
+        const keys = table.attrs?.keyValues ?? [];
+        table.attrs = { ...table.attrs, keyValues: [...keys, [key, String(headCount(table))]] };
+    }
+    // Generated table keys follow user attributes. Leave an existing count in its writer position.
+    const marker = new RegExp(`${key}=\\d+ (?=(?:[^}\\n]* )?header-rows=)|${key}=`, 'g');
+    try {
+        return write().replace(marker, (match) => match.endsWith(' ') ? '' : 'header-rows=');
+    } finally {
+        for (const [table, attrs] of original) {
+            if (attrs === undefined) delete table.attrs;
+            else table.attrs = attrs;
         }
     }
-    return lines.join('\n');
 }
 
 /** Assign editable rows to their saved table sections, including an inferred leading head. */
@@ -75,6 +74,7 @@ export function placeTableRows(pmRows, sections, explicit) {
     if (current < 0) current = sections.findIndex((section) => section.$node === undefined);
     let pastHead = false;
     return pmRows.map((row, index) => {
+        const previous = current;
         if (index < lead) {
             current = head;
         } else if (Number.isInteger(row.carve.$section) && sections[sectionOf(row.carve.$section)] !== undefined) {
@@ -83,7 +83,7 @@ export function placeTableRows(pmRows, sections, explicit) {
             current = sections.findIndex((section, at) => at > current && section.type === 'table_body');
         }
         // A head can only be a prefix. A moved head row must not jump back over a body row.
-        if (pastHead && current === head && head >= 0) current = body;
+        if (pastHead && current === head && head >= 0) current = previous;
         if (current !== head) pastHead = true;
         return { ...row, section: current };
     });

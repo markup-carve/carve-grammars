@@ -42,3 +42,25 @@ assert.equal(save(load('{header-rows=0}\n| a |\n| ^ |\n')), '{header-rows=0}\n| 
 const delimited = load('{header-rows=2}\n|= a |\n|= b |\n')
 delimited.content[0].content[0].content[0].content[0].content[0].text = ' a '
 assert.equal(save(delimited).match(/header-rows=2/g)?.length, 1)
+
+const partitioned = load('{header-rows=2 body-rows=1,1}\n| A |\n| B |\n| C |\n| D |\n')
+const grouped = partitioned.content[0].content
+grouped.push(...grouped.splice(1, 1))
+assert.equal(save(partitioned), '{header-rows=1 body-rows=1,2}\n| A |\n| C |\n| D |\n| B |\n')
+
+for (const key of ['a>b', '😀']) {
+    const input = `[^${key}]: {header-rows=0}\n  | A |\n  | B |\n`
+    const edited = load(input)
+    edited.content[0].content.at(-1).content[0].content[0].attrs.carve = { align: 'right' }
+    const output = save(edited, input)
+    assert.equal(output, input.replace('| A |', '|{>} A |'))
+    assert.ok(engine.treesEqual(engine.parse(output), engine.parse(input.replace('| A |', '|{>} A |'))))
+}
+const multi = 'Hello\n\n{header-rows=0}\n|= A | x |\n'
+assert.equal(serializeToCarve(load(multi), { engine: { write: engine.write } }), multi)
+assert.equal(save(load('{table}\n{header-rows=0}\n```csv\na\n```\n')), '{header-rows=0}\n| a |\n')
+
+const sibling = 'Other\n\n{header-rows=0}\n|   a    |\n'
+const changed = load(sibling)
+changed.content[0].content[0].text = 'carve-kit-head=2'
+assert.equal(save(changed, sibling), sibling.replace('Other', 'carve-kit-head=2'))
