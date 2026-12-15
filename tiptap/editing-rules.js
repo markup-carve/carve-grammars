@@ -1,0 +1,67 @@
+import { Extension } from '@tiptap/core';
+import { Plugin } from '@tiptap/pm/state';
+import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
+import { besideFigure, figureDepth, markedMedia, pasteFigure, repairFigures } from './figure-edits.js';
+
+function allowed(tr, state) {
+    if (!tr.docChanged) return true;
+    const start = tr.before.content.findDiffStart(tr.doc.content);
+    if (start === null) return true;
+    const end = tr.before.content.findDiffEnd(tr.doc.content);
+    const { $from, $to } = state.selection;
+    // A block insertion can split a title into a shorter title and a body
+    // without violating the schema. Keep edits inside the original line.
+    if (['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name) && $from.sameParent($to)) {
+        const mapped = tr.doc.resolve(tr.mapping.map($from.start(), -1));
+        if (mapped.depth !== $from.depth || mapped.parent.type !== $from.parent.type) return false;
+        if (!mapped.sameParent(tr.doc.resolve(tr.mapping.map($from.end(), 1)))) return false;
+    }
+    if (figureDepth($from) && $from.sameParent($to)) {
+        const left = tr.doc.resolve(tr.mapping.map($from.start(), -1));
+        const right = tr.doc.resolve(tr.mapping.map($from.end(), 1));
+        if (figureDepth(left) && !left.sameParent(right)) return false;
+        const owner = tr.doc.nodeAt(tr.mapping.map($from.before(figureDepth($from))));
+        if (owner?.type.name === 'carveCaptioned' && owner.firstChild.type.name !== 'paragraph') return false;
+    }
+    let valid = true;
+    tr.doc.nodesBetween(start, Math.max(start, end.b), node => {
+        if (!validLine(node) || markedMedia(node)) valid = false;
+        return valid && !node.isTextblock;
+    });
+    return valid;
+}
+
+export const CarveEditingRules = Extension.create({
+    name: 'carveEditingRules',
+    priority: 1100,
+    addKeyboardShortcuts() {
+        const guarded = () => {
+            const { $from } = this.editor.state.selection;
+            return Boolean(lineDepth($from) || figureDepth($from));
+        };
+        return {
+            'Shift-Enter': guarded,
+            'Mod-Enter': guarded,
+            Enter: () => {
+                const depth = lineDepth(this.editor.state.selection.$from);
+                return depth ? enterLine(this.editor, depth) : besideFigure(this.editor.view, '');
+            },
+        };
+    },
+    addProseMirrorPlugins() {
+        return [new Plugin({
+            filterTransaction: allowed,
+            appendTransaction: repairFigures,
+            props: {
+                transformPasted,
+                handlePaste: (view, event, slice) => pasteLine(view, slice) || pasteFigure(view, slice),
+                handleTextInput(view, from, to, text) {
+                    if (from === to && besideFigure(view, text)) return true;
+                    if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
+                    view.dispatch(view.state.tr.insertText(text, from, to));
+                    return true;
+                },
+            },
+        })];
+    },
+});
