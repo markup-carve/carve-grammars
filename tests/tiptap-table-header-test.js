@@ -31,5 +31,14 @@ for (const input of [
     '> {header-rows=0}\n> |= A | x |\n',
     '- {header-rows=0}\n  |= A | x |\n',
     '{header-rows=1}\n|= A |= B |\n',
+    'first\rsecond\n\n{header-rows=0}\n| a |\n',
     '| A |\n\nText\n\n{header-rows=0}\n| B |\n',
 ]) assert.equal(save(load(input)), input)
+
+assert.equal(save(load("{title='ignore header-rows=2'}\n| a |\n")), '{title="ignore header-rows=2"}\n| a |\n')
+assert.equal(save(load('{header-rows=0 body-rows=0,1}\n| a |\n')), '{header-rows=0 body-rows=0,1}\n| a |\n')
+assert.equal(save(load('{header-rows=0}\n| a |\n| ^ |\n')), '{header-rows=0}\n| a |\n| ^ |\n')
+
+const delimited = load('{header-rows=2}\n|= a |\n|= b |\n')
+delimited.content[0].content[0].content[0].content[0].content[0].text = ' a '
+assert.equal(save(delimited).match(/header-rows=2/g)?.length, 1)

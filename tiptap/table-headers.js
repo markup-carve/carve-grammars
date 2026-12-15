@@ -1,9 +1,9 @@
 /** A valid count disappears from attrs on parse. Look only above the first row, skipping quoted values. */
 export function explicitHeader(table, lines) {
-    const first = table.children.find((group) => group.type !== 'comment')?.pos?.startLine;
-    if (!first || !table.pos || table.attrs?.keyValues?.some(([key]) => key === 'header-rows')) return false;
-    const prefix = lines.slice(table.pos.startLine - 1, first - 1).join('\n');
-    return /(?:^|[\s{])header-rows(?=[\s}=])/.test(prefix.replace(/"(?:\\.|[^"\\])*"/g, ''));
+    const first = table.children.find((group) => group.type !== 'comment' && group.pos)?.pos?.startLine;
+    if (!table.pos || table.attrs?.keyValues?.some(([key]) => key === 'header-rows')) return false;
+    const prefix = lines.slice(table.pos.startLine - 1, (first ?? table.pos.startLine + 1) - 1).join('\n');
+    return /(?:^|[\s{])header-rows(?=[\s}=])/.test(prefix.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ''));
 }
 
 function tables(node, out = []) {

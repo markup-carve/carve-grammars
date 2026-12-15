@@ -465,7 +465,10 @@ function loadTable(node, state) {
         if (before.length > 0) entry.$after = before;
         if (!(section.children ?? []).some((row) => row.type !== 'comment')) entry.$empty = true;
     }
-    if (rows.length === 0 || rows.some((row) => row.content.length === 0)) return blockAtom(node);
+    const explicit = state.lines && explicitHeader(node, state.lines);
+    if (rows.length === 0 || rows.some((row) => row.content.length === 0)) {
+        return blockAtom(explicit ? { ...node, $explicitHeader: true } : node);
+    }
     // ProseMirror tables are rectangular: short rows get marked padding cells, which the way back drops while empty.
     const widths = gridWidths(rows.map((row) => row.content.map((cell) => [cell.attrs.colspan ?? 1, cell.attrs.rowspan ?? 1])));
     const width = Math.max(...widths);
@@ -475,7 +478,7 @@ function loadTable(node, state) {
         }
     }
     const carve = { ...fields(node, ['children']), $sections: sections };
-    if (state.lines && explicitHeader(node, state.lines)) carve.$explicitHeader = true;
+    if (explicit) carve.$explicitHeader = true;
     if (hasMarks) {
         carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
@@ -797,8 +800,10 @@ function saveBlockOf(pm, ctx, ptr) {
             return node;
         }
         case 'carveBlock': {
-            const { $index: _index, ...node } = carve;
-            return clean(node);
+            const { $index: _index, $explicitHeader, ...node } = carve;
+            const saved = clean(node);
+            if ($explicitHeader && saved.type === 'table') ctx.explicit?.add(saved);
+            return saved;
         }
         case 'codeBlock': {
             const text = textOf(pm);

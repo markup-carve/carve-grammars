@@ -50,7 +50,7 @@ function sameTree(a, b) {
 export function carveToProseMirror(source, options = {}) {
     const engine = requireEngine(options.engine, ['parse']);
     const text = String(source ?? '');
-    const lines = text.includes('header-rows') ? text.split(/\r\n?|\n/) : undefined;
+    const lines = text.includes('header-rows') ? text.split('\n') : undefined;
     const tree = engine.parse(text, { ...options.parse, positions: !!lines });
     return treeToProseMirror(tree, { lines, urlPolicy: options.urlPolicy, mapping: options.mapping });
 }
