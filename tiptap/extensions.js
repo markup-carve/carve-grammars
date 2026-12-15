@@ -533,7 +533,7 @@ export const CarveKit = Extension.create({
             withCarveToggle(BulletList, 'toggleBulletList'),
             withCarveToggle(OrderedList, 'toggleOrderedList'),
             ListItem,
-            withCarveToggle(TaskList, 'toggleTaskList'),
+            withCarveToggle(TaskList, 'toggleTaskList', options.editingRules),
             TaskItem.configure({ nested: true, ...options.taskItem }),
             withoutMarkdownRules(Underline),
             CarveLink.configure({ openOnClick: false, autolink: false, ...options.link }),

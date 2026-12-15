@@ -58,22 +58,36 @@ function removeCopiedId(change, pos) {
 
 // A list conversion rebuilds wrappers but reuses their children. Lifting a middle
 // block instead reuses the wrapper fields on both remaining halves.
-function repairs(before, doc) {
+function retainedBlock(tr, positions, wrapper, start) {
+    let child = wrapper.firstChild;
+    let pos = start + 1;
+    while (child && family(child)) {
+        child = child.firstChild;
+        pos++;
+    }
+    if (positions.has(child)) return positions.get(child);
+    // Retyping or editing the lifted block in the same chain replaces its node.
+    if (!child?.isTextblock) return undefined;
+    const mapped = tr.mapping.mapResult(pos + 1);
+    if (mapped.deletedAcross) return undefined;
+    const at = tr.doc.resolve(mapped.pos);
+    return at.parent.isTextblock ? at.before() : undefined;
+}
+
+function repairs(tr, surviving) {
+    const { before, doc } = tr;
     const change = new Transform(doc);
     const wrappers = [];
-    const tasks = new Set();
     const counts = new Map();
-    before.descendants(node => {
+    before.descendants((node, start) => {
         if (!node.isBlock) return false;
         const attrs = authored(node);
         if (attrs?.id) counts.set(attrs.id, (counts.get(attrs.id) ?? 0) + 1);
-        if (family(node) && attrs) wrappers.push(node);
-        if (node.type.name === 'listItem' && /^[xX]$/.test(node.attrs.carve?.task?.mark)) tasks.add(node.attrs.carve);
+        if (family(node) && attrs) wrappers.push({ wrapper: node, start });
         return !node.isTextblock;
     });
-    if (!wrappers.length && !counts.size && !tasks.size) return change;
+    if (!wrappers.length && !counts.size) return change;
 
-    const surviving = new Set();
     const positions = new Map();
     const seen = new Set();
     doc.descendants((node, pos) => {
@@ -81,28 +95,24 @@ function repairs(before, doc) {
         const attrs = authored(node);
         if (family(node) && attrs) surviving.add(attrs);
         if (wrappers.length) positions.set(node, pos);
-        if (counts.get(attrs?.id) === 1 && seen.has(attrs.id)) removeCopiedId(change, pos);
-        if (attrs?.id) seen.add(attrs.id);
-        if (node.type.name === 'taskItem' && !node.attrs.checked && tasks.has(node.attrs.carve)) {
-            change.setNodeMarkup(pos, undefined, { ...node.attrs, checked: true });
-        }
+        if (counts.get(attrs?.id) === 1 && seen.has(attrs)) removeCopiedId(change, pos);
+        if (attrs?.id) seen.add(attrs);
         return !node.isTextblock;
     });
-    for (const wrapper of wrappers) {
+    for (const { wrapper, start } of wrappers) {
         if (surviving.has(authored(wrapper))) continue;
-        let child = wrapper.firstChild;
-        while (child && family(child)) child = child.firstChild;
-        const pos = positions.get(child);
+        const pos = retainedBlock(tr, positions, wrapper, start);
         if (pos !== undefined && !relocate(change, pos, wrapper)) return null;
     }
     return change;
 }
 
-function structural(step, doc) {
+function structural(step, doc, edited) {
     if (step instanceof ReplaceAroundStep) {
         // setNodeMarkup replaces only the shell. Respect an intentional rename or reset.
         const sameShell = step.gapFrom === step.from + 1 && step.gapTo === step.to - 1 &&
             step.slice.size === 2 && step.slice.content.firstChild?.type === doc.nodeAt(step.from)?.type;
+        if (sameShell) edited.add(authored(doc.nodeAt(step.from)));
         return !sameShell;
     }
     if (!(step instanceof ReplaceStep)) return false;
@@ -115,8 +125,13 @@ function wrapperPlugin() {
         filterTransaction(tr) {
             if (!tr.docChanged || tr.getMeta('carveWrapperRepair')) return true;
             // Inline typing and mark changes cannot split or remove a wrapper.
-            if (!tr.steps.some((step, index) => structural(step, tr.docs[index]))) return true;
-            const change = repairs(tr.before, tr.doc);
+            const edited = new Set();
+            let changed = false;
+            tr.steps.forEach((step, index) => {
+                if (structural(step, tr.docs[index], edited)) changed = true;
+            });
+            if (!changed) return true;
+            const change = repairs(tr, edited);
             if (!change) return false;
             if (change.steps.length) pending.set(tr, change.steps);
             return true;
