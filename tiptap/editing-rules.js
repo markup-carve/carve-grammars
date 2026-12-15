@@ -1,4 +1,5 @@
 import { Extension } from '@tiptap/core';
+import { isHistoryTransaction } from '@tiptap/pm/history';
 import { Plugin } from '@tiptap/pm/state';
 import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, pasteFigure, repairFigures } from './figure-edits.js';
@@ -23,7 +24,7 @@ function staysInContext(tr, state) {
 }
 
 function allowed(tr, state) {
-    if (!tr.docChanged) return true;
+    if (!tr.docChanged || isHistoryTransaction(tr)) return true;
     const start = tr.before.content.findDiffStart(tr.doc.content);
     if (start === null) return true;
     const end = tr.before.content.findDiffEnd(tr.doc.content);

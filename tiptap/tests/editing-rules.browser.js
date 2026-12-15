@@ -171,3 +171,8 @@ check('![a](a.png)\n%% keep\n^ Author\n', ({ positions, commands, paste }) => {
     commands.setNodeSelection(positions('carveInline')[0]);
     paste('<p>New</p>');
 });
+check('> Hello\n^ Example #\n  second\n', ({ select, commands }) => {
+    select('Hello');
+    commands.toggleBlockquote();
+    commands.undo();
+});
