@@ -1,3 +1,4 @@
+import { restoreHeaders } from './table-headers.js';
 import { proseMirrorToTreeWithOrigins, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
@@ -48,8 +49,10 @@ function sameTree(a, b) {
  */
 export function carveToProseMirror(source, options = {}) {
     const engine = requireEngine(options.engine, ['parse']);
-    const tree = engine.parse(String(source ?? ''), { ...options.parse, positions: false });
-    return treeToProseMirror(tree, { urlPolicy: options.urlPolicy, mapping: options.mapping });
+    const text = String(source ?? '');
+    const lines = text.includes('header-rows') ? text.split(/\r\n?|\n/) : undefined;
+    const tree = engine.parse(text, { ...options.parse, positions: !!lines });
+    return treeToProseMirror(tree, { lines, urlPolicy: options.urlPolicy, mapping: options.mapping });
 }
 
 /** Byte offsets of a parse are UTF-8; the string offsets of the same places. */
@@ -383,7 +386,14 @@ function writeSpellable(engine, tree, options) {
  */
 export function serializeToCarve(doc, options = {}) {
     const engine = requireEngine(options.engine, ['write']);
-    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping });
+    const explicit = new Set();
+    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit });
+    const output = serializeTree(tree, origins, engine, options);
+    if (output === options.source) return output;
+    return restoreHeaders(output, tree, explicit, engine, options.parse);
+}
+
+function serializeTree(tree, origins, engine, options) {
     if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write);
     requireEngine(engine, ['parse']);
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;

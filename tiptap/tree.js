@@ -8,6 +8,7 @@
  * `$`-prefixed keys of `carve` are the kit's own bookkeeping; no tree field starts with `$`.
  */
 
+import { explicitHeader, placeTableRows } from './table-headers.js';
 import { isUrlAllowed } from './url-policy.js';
 
 const DROPPED = new Set(['type', 'pos', 'segments', 'srcByteLength']);
@@ -289,7 +290,7 @@ function saveMappedMark(mark, entry) {
  */
 export function treeToProseMirror(tree, options = {}) {
     if (tree?.type !== 'document') throw new TypeError('treeToProseMirror expects a Carve document tree');
-    const state = { id: 0, urlPolicy: options.urlPolicy ?? {}, mapping: mappingOf(options.mapping) };
+    const state = { lines: options.lines, id: 0, urlPolicy: options.urlPolicy ?? {}, mapping: mappingOf(options.mapping) };
     const content = loadBlocks(tree.children ?? [], state);
     // Each top-level node knows which block of the loaded tree it is, so the source of that block can be kept.
     if ((tree.children ?? []).length > 0) {
@@ -474,6 +475,7 @@ function loadTable(node, state) {
         }
     }
     const carve = { ...fields(node, ['children']), $sections: sections };
+    if (state.lines && explicitHeader(node, state.lines)) carve.$explicitHeader = true;
     if (hasMarks) {
         carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
@@ -632,7 +634,7 @@ export function proseMirrorToTree(doc, options = {}) {
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, textIds: new Set(), identityV1 };
+    const ctx = { explicit: options.explicit, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, textIds: new Set(), identityV1 };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -970,7 +972,7 @@ function saveTable(pm, ctx, ptr) {
             cellPtrs: kept.map(([index]) => `${ptr}/content/${at}/content/${index}`),
         };
     });
-    const placed = placeTableRows(pmRows, sections);
+    const placed = placeTableRows(pmRows, sections, carve.$explicitHeader);
     const rowsOf = sections.map(() => []);
     const sameRows = placed.length === carve.$rowCount && placed.every((row, at) =>
         row.carve.$rowIndex === at && row.carve.$section === carve.$rowSections?.[at]);
@@ -990,48 +992,8 @@ function saveTable(pm, ctx, ptr) {
     const columns = Array.isArray(node.columns) ? node.columns.slice(0, width) : [];
     while (columns.length < width) columns.push({ type: 'table_column' });
     node.columns = columns;
+    if (carve.$explicitHeader === true) ctx.explicit?.add(node);
     return node;
-}
-
-/** Assign editable rows to their saved table sections, including an inferred leading head. */
-function placeTableRows(pmRows, sections) {
-    let lead = 0;
-    if (!sections.some((section) => section.type === 'table_head')) {
-        while (lead < pmRows.length && pmRows[lead].carve.$th !== true && headerRow(pmRows[lead].cells)) lead++;
-    }
-    let shift = 0;
-    if (lead > 0) {
-        const first = sections.findIndex((section) => section.$node === undefined);
-        sections.splice(Math.max(first, 0), 0, { type: 'table_head' });
-        shift = Math.max(first, 0);
-    }
-    const head = sections.findIndex((section) => section.type === 'table_head');
-    let added = -1;
-    if (head >= 0 && !sections.some((section, index) => index > head && section.type === 'table_body')) {
-        sections.splice(head + 1, 0, { type: 'table_body' });
-        added = head + 1;
-    }
-    const sectionOf = (index) => {
-        let at = lead > 0 && index >= shift ? index + 1 : index;
-        if (added >= 0 && at >= added) at++;
-        return at;
-    };
-    let current = sections.findIndex((section) => section.type === 'table_body');
-    if (current < 0) current = sections.findIndex((section) => section.$node === undefined);
-    return pmRows.map((row, index) => {
-        if (index < lead) {
-            current = head;
-        } else if (Number.isInteger(row.carve.$section) && sections[sectionOf(row.carve.$section)] !== undefined) {
-            current = sectionOf(row.carve.$section);
-        } else if (sections[current]?.type === 'table_head' && !headerRow(row.cells)) {
-            current = sections.findIndex((section, at) => at > current && section.type === 'table_body');
-        }
-        return { ...row, section: current };
-    });
-}
-
-function headerRow(cells) {
-    return cells.length > 0 && cells.every((cell) => cell.type === 'tableHeader');
 }
 
 function spanCount(value) {
