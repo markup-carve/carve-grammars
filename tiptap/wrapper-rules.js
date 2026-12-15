@@ -35,8 +35,7 @@ function transfer(change, pos, attrs) {
 
 // The second list's anchor belongs at the first item it contributed to the join.
 // A taken item id leaves no writable slot. Refuse the whole edit in that case.
-function relocate(change, pos, wrapper) {
-    const attrs = authored(wrapper);
+function relocate(change, pos, wrapper, attrs) {
     const at = change.doc.resolve(pos);
     for (let depth = at.depth; depth > 0; depth--) {
         const host = at.node(depth);
@@ -46,7 +45,8 @@ function relocate(change, pos, wrapper) {
         const { id, ...rest } = attrs;
         return transfer(change, at.before(depth + 1), { id }) && transfer(change, at.before(depth), rest);
     }
-    return transfer(change, pos, attrs);
+    const body = change.doc.nodeAt(pos).type.name === 'carveCaptioned' ? pos + 1 : pos;
+    return transfer(change, body, attrs);
 }
 
 function removeCopiedId(change, pos) {
@@ -74,35 +74,50 @@ function retainedBlock(tr, positions, wrapper, start) {
     return at.parent.isTextblock ? at.before() : undefined;
 }
 
-function repairs(tr, surviving) {
+function updatedFields(attrs, edited) {
+    const visited = new Set();
+    while (attrs && edited.has(attrs) && !visited.has(attrs)) {
+        visited.add(attrs);
+        attrs = edited.get(attrs);
+    }
+    return attrs;
+}
+
+function repairs(tr, edited) {
+    const surviving = new Set();
     const { before, doc } = tr;
     const change = new Transform(doc);
     const wrappers = [];
-    const counts = new Map();
+    const originals = new Map();
     before.descendants((node, start) => {
         if (!node.isBlock) return false;
         const attrs = authored(node);
-        if (attrs?.id) counts.set(attrs.id, (counts.get(attrs.id) ?? 0) + 1);
+        if (attrs?.id) originals.set(attrs.id, originals.has(attrs.id) ? null : node);
         if (family(node) && attrs) wrappers.push({ wrapper: node, start });
         return !node.isTextblock;
     });
-    if (!wrappers.length && !counts.size) return change;
+    if (!wrappers.length && !originals.size) return change;
 
     const positions = new Map();
-    const seen = new Set();
+    const seen = new Map();
     doc.descendants((node, pos) => {
         if (!node.isBlock) return false;
         const attrs = authored(node);
         if (family(node) && attrs) surviving.add(attrs);
         if (wrappers.length) positions.set(node, pos);
-        if (counts.get(attrs?.id) === 1 && seen.has(attrs)) removeCopiedId(change, pos);
-        if (attrs?.id) seen.add(attrs);
+        const original = originals.get(attrs?.id);
+        if (original && seen.has(attrs)) {
+            // A copied block may precede the original. Only splits lose both node identities.
+            removeCopiedId(change, node === original ? seen.get(attrs) : pos);
+        }
+        if (original && (!seen.has(attrs) || node === original)) seen.set(attrs, pos);
         return !node.isTextblock;
     });
     for (const { wrapper, start } of wrappers) {
-        if (surviving.has(authored(wrapper))) continue;
+        const attrs = updatedFields(authored(wrapper), edited);
+        if (!attrs || surviving.has(attrs)) continue;
         const pos = retainedBlock(tr, positions, wrapper, start);
-        if (pos !== undefined && !relocate(change, pos, wrapper)) return null;
+        if (pos !== undefined && !relocate(change, pos, wrapper, attrs)) return null;
     }
     return change;
 }
@@ -112,7 +127,11 @@ function structural(step, doc, edited) {
         // setNodeMarkup replaces only the shell. Respect an intentional rename or reset.
         const sameShell = step.gapFrom === step.from + 1 && step.gapTo === step.to - 1 &&
             step.slice.size === 2 && step.slice.content.firstChild?.type === doc.nodeAt(step.from)?.type;
-        if (sameShell) edited.add(authored(doc.nodeAt(step.from)));
+        if (sameShell) {
+            const previous = authored(doc.nodeAt(step.from));
+            const next = authored(step.slice.content.firstChild);
+            if (previous && previous !== next) edited.set(previous, next);
+        }
         return !sameShell;
     }
     if (!(step instanceof ReplaceStep)) return false;
@@ -125,7 +144,7 @@ function wrapperPlugin() {
         filterTransaction(tr) {
             if (!tr.docChanged || tr.getMeta('carveWrapperRepair')) return true;
             // Inline typing and mark changes cannot split or remove a wrapper.
-            const edited = new Set();
+            const edited = new Map();
             let changed = false;
             tr.steps.forEach((step, index) => {
                 if (structural(step, tr.docs[index], edited)) changed = true;
@@ -146,6 +165,11 @@ function wrapperPlugin() {
     });
 }
 
+function proseSpaces(node, pattern) {
+    if (!node?.isText || node.marks.some(mark => mark.type.spec.code)) return 0;
+    return node.text.match(pattern)?.[0].length ?? 0;
+}
+
 function enter(editor) {
     const { selection, schema, tr } = editor.state;
     const { $from } = selection;
@@ -153,9 +177,8 @@ function enter(editor) {
     if (!selection.empty || !['heading', 'paragraph'].includes(block.type.name) || !block.content.size) return false;
     const holder = $from.node(-1);
     const item = family(holder) === 'item';
-    const text = block.content.textBetween(0, block.content.size, '', '\ufffc');
-    const start = $from.start() + text.slice(0, $from.parentOffset).trimEnd().length;
-    const end = $from.end() - text.slice($from.parentOffset).trimStart().length;
+    const start = $from.pos - proseSpaces($from.nodeBefore, /[ \t]+$/);
+    const end = $from.pos + proseSpaces($from.nodeAfter, /^[ \t]+/);
     if (start === $from.start() && (authored(block) || item && authored(holder))) {
         const paragraph = schema.nodes.paragraph.create();
         const depth = item && $from.index(-1) === 0 ? $from.depth - 1 : $from.depth;

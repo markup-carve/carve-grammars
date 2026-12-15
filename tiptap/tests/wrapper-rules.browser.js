@@ -120,3 +120,21 @@ edit('- [x] Foo\n- Bar\n', editor => {
 edit('{#old}\n> Alpha\n', editor => {
     editor.chain().resetAttributes('blockquote', 'carve').toggleBulletList().run()
 }, '> - Alpha\n')
+
+edit('-{#target} [x] Foo\n', editor => {
+    editor.chain().updateAttributes('taskItem', { checked: false }).toggleTaskList().run()
+}, '{#target}\nFoo\n')
+edit('{#old}\n> Alpha\n', editor => {
+    editor.chain().updateAttributes('blockquote', { carve: { attrs: { id: 'new' } } }).toggleBlockquote().run()
+}, '{#new}\nAlpha\n')
+edit('{#q}\n> ![img](u)\n> ^ caption\n', editor => {
+    editor.chain().setNodeSelection(1).toggleBlockquote().run()
+}, '{#q}\n![img](u)\n^ caption\n')
+edit('{#x}\nOriginal\n', editor => {
+    editor.commands.insertContentAt(0, editor.getJSON().content[0])
+}, 'Original\n\n{#x}\nOriginal\n')
+edit('Try `alpha  beta` today\n', editor => {
+    caret(editor, 'alpha  beta', 5)
+    key(editor, 'Enter')
+    equal(editor.state.doc.child(1).textContent, '  beta today')
+}, 'Try `alpha`\n\n`  beta` today\n')
