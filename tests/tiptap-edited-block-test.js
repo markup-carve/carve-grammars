@@ -24,6 +24,17 @@ const second = new Editor({ extensions: [CarveKit], content: carveToProseMirror(
 second.chain().setTextSelection(second.state.doc.content.size - 1).insertContent(' Ende').run()
 assert.equal(serializeToCarve(second.getJSON(), { engine, source: first }), '*[API]: Programmierschnittstelle\n\nDie API und die API. Ende\n')
 
+// An edited paragraph with a full or collapsed reference link is written apart from its definition block.
+for (const [linked, edited] of [
+    ['Ein [Text][ref] hier.\n\n[ref]: https://example.com\n', 'Neu: Ein [Text][ref] hier.\n\n[ref]: https://example.com\n'],
+    ['Ein [Text][] hier.\n\n[Text]: https://example.com\n', 'Neu: Ein [Text][] hier.\n\n[Text]: https://example.com\n'],
+]) {
+    const referenced = new Editor({ extensions: [CarveKit], content: carveToProseMirror(linked, { engine }) })
+    referenced.chain().setTextSelection(1).insertContent('Neu: ').run()
+    assert.equal(serializeToCarve(referenced.getJSON(), { engine, source: linked }), edited)
+    referenced.destroy()
+}
+
 // An edited `#` heading keeps its marker; an `=` heading keeps its own.
 for (const [heading, edited] of [['# Titel\n\nText.\n', '# Titel!\n\nText.\n'], ['=== Titel\n\nText.\n', '=== Titel!\n\nText.\n'], ['## Titel\n## Zwei\n', '## Titel!\n## Zwei\n']]) {
     const titled = new Editor({ extensions: [CarveKit], content: carveToProseMirror(heading, { engine }) })
