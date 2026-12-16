@@ -751,7 +751,7 @@ export function proseMirrorToTree(doc, options = {}) {
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
+    const ctx = { explicit: options.explicit, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -1111,7 +1111,7 @@ function saveTextblock(pm, ctx, ptr) {
     node.children = saveInlines(pm.content ?? [], ctx, ptr, true);
     const saved = [pm, ...pm.content ?? []];
     if (carve.$loose === true) ctx.whole.add(node);
-    else node.children = tidyInlines(node.children, ctx.cell && type === 'paragraph' ? 'cell_paragraph' : type, loadedInline(saved), ctx.caption);
+    else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved), ctx.caption);
     if (node.type !== 'paragraph') return node;
     const out = withRole(node, ctx.caption || loadedInline(saved));
     if (ctx.caption) ctx.captions.add(out);
@@ -1141,6 +1141,10 @@ const NAME_SOURCE = {
     symbol: (node) => `:${node.name}:`,
 };
 
+function goesOn(node, word) {
+    return word.test({ text: node?.value, abbreviation: node?.key, smart_punctuation: node?.source }[node?.type] ?? '');
+}
+
 /** A tag, mention or symbol right behind a word is plain text in Carve. An empty comment keeps the text behind a tag or mention out of its name. */
 function partNames(children) {
     let before;
@@ -1158,24 +1162,27 @@ function partNames(children) {
             for (const key of ['name', 'target', 'kind']) delete node[key];
         } else if (node.type !== 'symbol') {
             const next = children[at + 1];
-            if (/^[\p{L}\p{N}]/u.test({ text: next?.value, abbreviation: next?.key }[next?.type] ?? '') || (next?.type === 'smart_punctuation' && next.source?.startsWith('-'))) {
+            const dash = next?.type === 'smart_punctuation' && next.source?.startsWith('-');
+            if (dash ? goesOn(children[at + 2], /^[\p{L}\p{N}_-]/u) : goesOn(next, /^[\p{L}\p{N}]/u)) {
                 children.splice(++at, 0, { type: 'comment', form: 'braced', value: '' });
             }
         }
     }
 }
 
-/** Code beside code is one span, since two would share their backticks. A space or an empty comment parts it from math and literal text before it, and raw text from each of them. */
+/** Code beside code is one span, since two would share their backticks. A space or an empty comment parts it from math and literal text before it, and raw text from each of them. Attributes part them already. */
 function joinCode(children) {
     for (let at = 0; at < children.length; at++) {
         const node = children[at];
         const before = children[at - 1];
         if (Array.isArray(node.children)) joinCode(node.children);
-        if (node.type === 'raw_inline' && ['code', 'math', 'literal_inline'].includes(before?.type)) children.splice(at++, 0, { type: 'comment', form: 'braced', value: '' });
-        if (node.type !== 'code' || before === undefined) continue;
-        if (before.type === 'code' && Object.keys(before).length === 2) {
-            Object.assign(before, node, { value: before.value + node.value });
-            children.splice(at--, 1);
+        if (before === undefined || Object.keys(before.attrs ?? {}).length > 0) continue;
+        if (node.type === 'raw_inline' && ['code', 'math', 'literal_inline'].includes(before.type)) children.splice(at++, 0, { type: 'comment', form: 'braced', value: '' });
+        if (node.type !== 'code') continue;
+        if (before.type === 'code') {
+            const plain = [before, node].some((code) => Object.keys(code).length === 2);
+            if (plain) children.splice(--at, 2, { ...before, ...node, value: before.value + node.value });
+            else children.splice(at++, 0, { type: 'comment', form: 'braced', value: '' });
         } else if (before.type === 'math' || before.type === 'literal_inline') {
             const [space] = /^ *(?=[^ ])/.exec(node.value) ?? [''];
             node.value = node.value.slice(space.length);
@@ -1475,6 +1482,7 @@ function saveCell(pm, ctx, ptr) {
         if (isPlaceholder(child)) continue;
         const outer = ctx.cell;
         ctx.cell = true;
+        if (single && child.type === 'paragraph') ctx.cellLine = child;
         // The paragraph of a cleared cell keeps its id and metadata.
         const saved = saveBlockRun(child, ctx, `${ptr}/content/${at}`, single && child.type === 'paragraph');
         ctx.cell = outer;

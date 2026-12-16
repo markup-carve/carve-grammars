@@ -309,6 +309,12 @@ for (const [name, source, edit, expected] of [
         editor.view.dispatch(editor.state.tr.insertText(' ', 3))
     }, 'a\n`b`\n'],
 
+    ['code over a tag with a dash behind it', 'a #tag-- b\n', all('toggleCode'), '`a `#tag`-- b`\n'],
+    ['the space deleted between a tag and a dash', '#tag --b\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(2, 3))
+    }, '#tag{%%}--b\n'],
+    ['code behind a formula with attributes', 'a $`x`{.c}  b\n', all('toggleCode'), '`a `$`x`{.c}`  b`\n'],
+
     // An abbreviation is a whole word.
     ['a letter typed behind an abbreviation', 'HTML it\n\n*[HTML]: Hyper\n', (editor) => {
         editor.view.dispatch(editor.state.tr.insertText('x', 2))
@@ -439,6 +445,23 @@ for (const children of [
     const note = { type: 'admonition', kind: 'note', title: children, children: [paragraph] }
     const tree = { type: 'document', astVersion: '3.0', children: [paragraph, note] }
     assert.deepStrictEqual(proseMirrorToTree(treeToProseMirror(tree)).children, tree.children)
+}
+
+// Code spans join and keep the host's id; two with ids stay apart.
+for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two'], '`x--`{%%}`b`\n']]) {
+    const code = [{ type: 'text', text: 'x' }, { type: 'carveInline', attrs: { carve: { type: 'smart_punctuation', kind: 'en_dash', glyph: '–', source: '--' } } }, { type: 'text', text: 'b' }]
+        .map((node, at) => ({ ...node, marks: [{ type: 'code', attrs: { carve: ids[at] === undefined ? null : { id: ids[at] } } }] }))
+    const doc = { type: 'doc', content: [{ type: 'paragraph', content: code }] }
+    assert.strictEqual(serializeToCarve(doc, { engine }), expected)
+    assert.deepStrictEqual(proseMirrorToTree(doc).children[0].children.filter((node) => node.type === 'code').map((node) => node.id), ids.filter(Boolean))
+}
+
+// Only the one line of a cell drops its spaces; block paragraphs in a cell keep theirs.
+{
+    const tree = structuredClone(engine.parse('| a | b |\n'))
+    const text = (value) => ({ type: 'paragraph', children: [{ type: 'text', value }] })
+    tree.children[0].children[0].children[0].children[0].children = [text('a '), { type: 'block_quote', children: [text('b ')] }]
+    assert.ok(engine.treesEqual(proseMirrorToTree(treeToProseMirror(tree)), tree))
 }
 
 // A cleared table cell keeps the id of its paragraph.
