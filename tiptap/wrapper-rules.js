@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
-import { Mapping, ReplaceAroundStep, ReplaceStep, Transform, canSplit } from '@tiptap/pm/transform';
+import { AttrStep, Mapping, ReplaceAroundStep, ReplaceStep, Transform, canSplit } from '@tiptap/pm/transform';
 import { anchorable } from './anchor-rules.js';
 
 const families = new Map([
@@ -9,7 +9,7 @@ const families = new Map([
 ]);
 const family = node => families.get(node.type.name);
 // The containers besides lists and quotes that Carve writes an attribute line for.
-const attributed = new Set(['carveAdmonition', 'carveDiv', 'carveDirective', 'carveCaptioned', 'carveDefinitionList', 'carveFigureGroup', 'table']);
+const attributed = new Set(['carveAdmonition', 'carveDiv', 'carveDirective', 'carveCaptioned', 'carveDefinitionList', 'carveFigureGroup', 'carveLineBlock', 'table']);
 const authored = node => node.attrs.carve?.attrs;
 const container = node => node.isBlock && !node.isTextblock && !node.isLeaf;
 
@@ -79,11 +79,16 @@ function removeCopiedId(change, pos) {
 function retainedBlocks(tr, positions, wrapper, start, taken) {
     const found = [];
     let empty = null;
+    let unheld = false;
     const add = (pos) => {
         const node = tr.doc.nodeAt(pos);
         const $inside = tr.doc.resolve(pos + 1);
         if (container(node) && !attributed.has(node.type.name)) return;
-        if (!node.isLeaf && $inside.node(-1).type.name !== 'carveCaption' && !anchorable($inside)) return;
+        const raw = node.type.name === 'carveRawBlock' && anchorable(tr.doc.resolve(pos));
+        if (!node.isLeaf && !raw && $inside.node(-1).type.name !== 'carveCaption' && !anchorable($inside)) {
+            unheld ||= holdsContent(node);
+            return;
+        }
         if (node.isLeaf || holdsContent(node)) found.push(pos);
         else empty ??= pos;
     };
@@ -104,7 +109,8 @@ function retainedBlocks(tr, positions, wrapper, start, taken) {
         return !node.isTextblock;
     });
     // An empty block is not saved, so it stands for the wrapper only when there is no other.
-    return found.length || empty === null ? found : [empty];
+    if (found.length || empty === null) return found.length || !unheld ? found : null;
+    return [empty];
 }
 
 // Carve writes these also without content. An empty list or definition list is not written.
@@ -192,7 +198,9 @@ function repairs(tr, edited, selection) {
         if (removedWithSelection(tr, positions, selection, wrapper, start)) continue;
         const taken = new Set();
         const blocks = retainedBlocks(tr, positions, wrapper, start, taken);
-        if (!blocks.length) continue;
+        // Only a comment is left, which holds no attributes.
+        if (!blocks && attrs.id) return null;
+        if (!blocks?.length) continue;
         // Emptied in place, so it keeps its attributes. They follow only content that went elsewhere.
         if (hollow.has(attrs) && writtenEmpty.has(doc.nodeAt(hollow.get(attrs)).type.name)
             && blocks.every(pos => !doc.nodeAt(pos).isLeaf && !holdsContent(doc.nodeAt(pos)))) continue;
@@ -209,6 +217,11 @@ function repairs(tr, edited, selection) {
 }
 
 function structural(step, doc, edited) {
+    if (step instanceof AttrStep && step.attr === 'carve') {
+        const previous = authored(doc.nodeAt(step.pos));
+        if (previous && previous !== step.value?.attrs) edited.set(previous, step.value?.attrs);
+        return false;
+    }
     if (step instanceof ReplaceAroundStep) {
         // setNodeMarkup replaces only the shell. Respect an intentional rename or reset.
         const sameShell = step.gapFrom === step.from + 1 && step.gapTo === step.to - 1 &&

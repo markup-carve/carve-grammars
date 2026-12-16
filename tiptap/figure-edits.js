@@ -30,7 +30,7 @@ export function besideFigure(view, text) {
 }
 
 // The one image or formula a paste brings, in the form a caption can stand under:
-// no link around it, no line break in its text, no reference without a label.
+// no link around it, no line break in its text, a reference that names its label.
 function pastedMedia(slice) {
     let { content } = slice;
     if (content.childCount === 1 && content.firstChild.type.name === 'paragraph') content = content.firstChild.content;
@@ -42,7 +42,7 @@ function pastedMedia(slice) {
     return node.type.create({
         ...node.attrs,
         alt: node.attrs.alt?.replace(/\s*\n\s*/g, ' ') ?? null,
-        carve: carve?.refForm === 'shortcut' ? carve.attrs && { attrs: carve.attrs } : carve,
+        carve: carve?.refForm === 'shortcut' ? { ...carve, refForm: 'collapsed' } : carve,
     });
 }
 

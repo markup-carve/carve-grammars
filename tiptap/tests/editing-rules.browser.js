@@ -1,9 +1,11 @@
 import { Editor } from '@tiptap/core';
 import * as engine from '@markup-carve/carve';
+import { Slice } from '@tiptap/pm/model';
+import { ReplaceAroundStep } from '@tiptap/pm/transform';
 import { CarveKit, carveToProseMirror, serializeToCarve } from '../index.js';
 
-function check(source, edit, expected = source) {
-    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+function check(source, edit, expected = source, options = {}) {
+    const editor = new Editor({ extensions: [CarveKit.configure(options)], content: carveToProseMirror(source, { engine }) });
     document.body.append(editor.view.dom);
     const { view } = editor;
     const commands = new Proxy({}, { get: (_, command) => editor.commands[command] });
@@ -928,3 +930,25 @@ check('::: figure\n![a](a.png)\n^ A\n\n![b](b.png)\n:::\n^ Fig #: Both\n', ({ po
     positions('text', 'Fig 1: Both');
     commands.undo();
 });
+for (const [block, lifted] of [['::: |\n> Hello\n> :::', '{#q}\n::: |\nHello\n:::\n'], ['```=html\n> x\n> ```', '{#q}\n```=html\nx\n```\n'], ['%% note', null]]) {
+    const source = `{#q}\n> ${block}\n`;
+    check(source, ({ view, positions }) => {
+        const quote = view.state.doc.firstChild;
+        view.dispatch(view.state.tr.step(new ReplaceAroundStep(0, quote.nodeSize, 1, quote.nodeSize - 1, Slice.empty, 0, true)));
+    }, lifted ?? source);
+}
+check('![a](a.png)\n^ C\n\nx ![b] y\n\n[b]: data:image/png;base64,AA\n', ({ positions, commands, copy, paste }) => {
+    const [figure, image] = positions('image');
+    const [html, text] = copy(image);
+    commands.setNodeSelection(figure);
+    paste(html, text);
+}, '![b][]\n^ C\n\nx ![b] y\n\n[b]: data:image/png;base64,AA\n');
+check('{#old}\n::: note\nBody\n:::\n', ({ view }) => {
+    const { tr, schema } = view.state;
+    tr.setNodeAttribute(0, 'carve', { ...tr.doc.firstChild.attrs.carve, attrs: { id: 'new' } });
+    view.dispatch(tr.insert(0, schema.nodes.paragraph.create(null, schema.text('Before'))));
+}, 'Before\n\n{#new}\n::: note\nBody\n:::\n');
+check('{#h}\n= Title\n', ({ commands, positions }) => {
+    commands.setTextSelection(positions('text', 'Title')[0]);
+    commands.clearNodes();
+}, 'Title\n', { editingRules: false });

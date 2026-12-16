@@ -40,8 +40,8 @@ function holdsFixedLine(block) {
 }
 
 /** The blocks of the selection that can become `type`. An empty paragraph among them is a placeholder, such as the one Tiptap keeps at the end. */
-function convertible(state, type) {
-    return selectedBlocks(state).filter(({ node, parent, index }) => !fixedLine({ node, parent, index }) && node.isTextblock && !DATA.has(node.type.name) &&
+function convertible(state, type, rules = true) {
+    return selectedBlocks(state).filter(({ node, parent, index }) => !(rules && fixedLine({ node, parent, index })) && node.isTextblock && !DATA.has(node.type.name) &&
         !(node.type.name === 'paragraph' && node.content.size === 0) && parent.canReplaceWith(index, index + 1, type));
 }
 
@@ -111,20 +111,23 @@ function convert(tr, blocks, type, attributes) {
  */
 export const CarveBlockCommands = Extension.create({
     name: 'carveBlockCommands',
+    addOptions: () => ({ editingRules: true }),
     addCommands() {
+        const rules = this.options.editingRules;
         return {
             clearNodes: () => (props) => {
+                if (!rules) return stock.clearNodes()(props);
                 if (props.dispatch) clearBlocks(props.tr);
                 return true;
             },
             setNode: (typeOrName, attributes = {}) => (props) => {
                 const { state, tr, dispatch } = props;
                 const type = getNodeType(typeOrName, state.schema);
-                const blocks = type.isTextblock && !withinBlock(state.selection) ? convertible(state, type) : [];
+                const blocks = type.isTextblock && !withinBlock(state.selection) ? convertible(state, type, rules) : [];
                 // Stock also lifts blocks out of a list to convert them.
                 if (blocks.length === 0) {
                     if (coversData(state)) return false;
-                    if (!type.isTextblock || withinBlock(state.selection)) return stock.setNode(typeOrName, attributes)(props);
+                    if (!rules || !type.isTextblock || withinBlock(state.selection)) return stock.setNode(typeOrName, attributes)(props);
                     // Tried on a copy first: lifting blocks that still cannot convert would be an edit of its own.
                     const copy = EditorState.create({ doc: tr.doc, selection: state.selection }).tr;
                     clearBlocks(copy, true);
@@ -143,10 +146,10 @@ export const CarveBlockCommands = Extension.create({
             toggleNode: (typeOrName, toggleTypeOrName, attributes = {}) => (props) => {
                 const { state, commands } = props;
                 const type = getNodeType(typeOrName, state.schema);
-                const blocks = withinBlock(state.selection) ? [] : convertible(state, type);
+                const blocks = withinBlock(state.selection) ? [] : convertible(state, type, rules);
                 if (blocks.length === 0) {
                     if (coversData(state)) return false;
-                    return withinBlock(state.selection) ? stock.toggleNode(typeOrName, toggleTypeOrName, attributes)(props)
+                    return !rules || withinBlock(state.selection) ? stock.toggleNode(typeOrName, toggleTypeOrName, attributes)(props)
                         : commands.setNode(typeOrName, attributes);
                 }
                 return blocks.every(({ node }) => matches(node, type, attributes)) ? commands.setNode(toggleTypeOrName) : commands.setNode(typeOrName, attributes);

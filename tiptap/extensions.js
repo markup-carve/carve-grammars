@@ -567,7 +567,7 @@ export const CarveKit = Extension.create({
             }),
             ...(options.editingRules ? [CarveWrapperRules] : []),
             ...CARVE_MARKS,
-            CarveBlockCommands,
+            CarveBlockCommands.configure({ editingRules: options.editingRules }),
             CarveAttributes,
         ];
     },
