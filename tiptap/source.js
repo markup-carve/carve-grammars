@@ -87,16 +87,31 @@ function stringOffsets(source) {
     return map;
 }
 
-/** Writer layout that names the format of the data tables in `run`, or null without one. */
-function dataTableLayout(formats, run, version = 2) {
+/** Writer layout that names the format of the data tables among `children`, or null without one. */
+function dataTableLayout(formats, children, version = 2) {
     const nodes = [];
     const visit = (value, path) => {
         if (value === null || typeof value !== 'object') return;
         if (formats.has(value)) nodes.push({ path, sourceFormat: formats.get(value), startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 });
         for (const [key, item] of Object.entries(value)) if (key !== 'attrs' && key !== 'pos') visit(item, `${path}/${key}`);
     };
-    if (formats.size > 0) visit(run, '/children');
+    visit(children, '/children');
     return nodes.length > 0 ? { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes } : null;
+}
+
+/** `engine` with a `write` that keeps the CSV or TSV tables of `formats`, which the tree alone does not tell from pipe tables. */
+function keepingFormats(engine, formats) {
+    return { ...engine, write(document, settings) {
+        const layout = settings?.layout === undefined ? dataTableLayout(formats, document.children, engine.LAYOUT_VERSION) : null;
+        if (layout !== null) {
+            try {
+                return engine.write(document, { ...settings, layout });
+            } catch {
+                // An engine without this layout version, or a table only the plain writer can spell.
+            }
+        }
+        return engine.write(document, settings);
+    } };
 }
 
 /**
@@ -104,7 +119,7 @@ function dataTableLayout(formats, run, version = 2) {
  * runs of unchanged blocks keep their source, the other runs are written by the engine. An edited
  * CSV or TSV table keeps its format.
  */
-function splice(tree, origins, original, formats, source, engine, writeOptions) {
+function splice(tree, origins, original, source, engine, writeOptions) {
     const before = original.children ?? [];
     const after = tree.children ?? [];
     if (before.length === 0 || before.some((node) => node.pos?.startOffset === undefined)) return null;
@@ -136,16 +151,7 @@ function splice(tree, origins, original, formats, source, engine, writeOptions) 
         const from = index > 0 ? matches[index - 1] + 1 : 0;
         const olds = before.slice(from, last < after.length ? matches[last] : before.length);
         const document = { ...tree, children: run };
-        let written = null;
-        const layout = dataTableLayout(formats, run, engine.LAYOUT_VERSION);
-        if (layout !== null) {
-            try {
-                written = writeInScope(engine, tree, document, { ...writeOptions, layout });
-            } catch {
-                written = null;
-            }
-        }
-        let out = (written ?? writeInScope(engine, tree, document, writeOptions)).replace(/\n+$/, '');
+        let out = writeInScope(engine, tree, document, writeOptions).replace(/\n+$/, '');
         // The writer spells every heading `=`; a single edited heading keeps the `#` its source used.
         if (run.length === 1 && olds.length === 1 && run[0].type === 'heading' && olds[0].type === 'heading') {
             const start = offsets.get(olds[0].pos?.startOffset);
@@ -392,28 +398,29 @@ function writeSpellable(engine, tree, options) {
  * Carve 0.2 source of ProseMirror JSON (`editor.getJSON()`), written by the engine the host
  * passes (carve-js `write`). With `source`, the source the document was loaded from, an
  * unedited document returns `source` unchanged and the blocks an edit left alone keep their
- * text where the result reads back as the same tree. With the engine's `parseWithLayout`, an
- * edited data table is written in its original format where it can be.
+ * text where the result reads back as the same tree. A CSV or TSV
+ * table that `carveToProseMirror` loaded is written in its format where it can be.
  *
  * @param {object} doc
  * @param {{ engine: { parse: Function, write: Function, treesEqual?: Function, parseWithLayout?: Function }, source?: string, parse?: object, write?: object, mapping?: object }} options
  */
 export function serializeToCarve(doc, options = {}) {
-    const engine = requireEngine(options.engine, ['write']);
     const explicit = new Set();
     const formats = new Map();
+    const given = requireEngine(options.engine, ['write']);
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
+    const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {
         const writer = { ...engine, write(document, settings) {
             const write = () => engine.write(document, settings);
             return restoreHeaders(write(), document, explicit, write);
         } };
-        return serializeTree(tree, origins, writer, options, formats);
+        return serializeTree(tree, origins, writer, options);
     }
-    return serializeTree(tree, origins, engine, options, formats);
+    return serializeTree(tree, origins, engine, options);
 }
 
-function serializeTree(tree, origins, engine, options, formats) {
+function serializeTree(tree, origins, engine, options) {
     if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write);
     requireEngine(engine, ['parse']);
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
@@ -427,14 +434,14 @@ function serializeTree(tree, origins, engine, options, formats) {
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
-            const kept = splice(tree, origins, original, formats, options.source, host, options.write);
+            const kept = splice(tree, origins, original, options.source, host, options.write);
             if (kept !== null && equal(engine.parse(kept, options.parse), tree)) return kept;
         } catch {
             throw error;
         }
         throw error;
     }
-    const spliced = splice(tree, origins, original, formats, options.source, host, options.write);
+    const spliced = splice(tree, origins, original, options.source, host, options.write);
     if (spliced === null || spliced === full) return full;
     return equal(engine.parse(spliced, options.parse), engine.parse(full, options.parse)) ? spliced : full;
 }

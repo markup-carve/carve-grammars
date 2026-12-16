@@ -625,6 +625,23 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     }
 }
 
+// The format reaches the writer on every path: with a definition outside the quote, without positions, without source.
+{
+    const quoted = '> {table}\n> ```tsv\n> A\tB\n> a\tb\n> ```\n>\n> [x][key]\n\n[key]: /url\n'
+    const plain = '{table}\n```tsv\nA\tB\na\tb\n```\n'
+    for (const [source, options] of [
+        [quoted, { source: quoted }],
+        [plain, { source: plain, parse: { positions: false } }],
+        [plain, {}],
+    ]) {
+        const editor = open(source)
+        after(editor, 'a')
+        type(editor, 'x')
+        assert.strictEqual(serializeToCarve(editor.getJSON(), { engine, ...options }), source.replace('a\tb', 'ax\tb'))
+        editor.destroy()
+    }
+}
+
 // The format stays with its table when an edit deletes the one before it.
 {
     const source = '> {table}\n> ```tsv\n> A\tB\n> a\tb\n> ```\n>\n> |= C |\n> | c |\n'
