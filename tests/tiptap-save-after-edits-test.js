@@ -304,6 +304,14 @@ for (const [name, source, edit, expected] of [
     ['a space typed behind a line comment in a paragraph', 'One %% foo %} bar\n', (editor) => {
         editor.view.dispatch(editor.state.tr.insert(editor.state.doc.firstChild.nodeSize - 1, editor.schema.text(' ')))
     }, 'One %% foo %} bar\n'],
+    ['a space typed in front of a line comment in a title', '::: note "Title %% hi"\nB\n:::\n', (editor) => {
+        after(editor, 'Title')
+        type(editor, ' ')
+    }, '::: note "Title %% hi"\nB\n:::\n'],
+    ['a space typed between bold text and a line comment', 'One *two* %% hi\n', (editor) => {
+        const at = editor.state.doc.firstChild.nodeSize - 2
+        editor.view.dispatch(editor.state.tr.insert(at, editor.schema.text(' ')))
+    }, 'One *two* %% hi\n'],
     ['a second line in a comment behind a list', '- a\n\n\n{.c}\n%% x\n- b\n', (editor) => {
         after(editor, 'x')
         type(editor, '\ny')
@@ -548,6 +556,9 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
         { type: 'text', text: ' ', marks: [{ type: 'carveTextData', attrs: { carve: { id: 't1' } } }] },
     ] }] }
     assert.strictEqual(proseMirrorToTree(doc).children[0].children[2].id, 't1')
+
+    const cell = (content) => ({ type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'paragraph', content }] }] }] }] })
+    assert.strictEqual(serializeToCarve(cell([{ type: 'text', text: 'a ' }, { type: 'carveSoftBreak' }, { type: 'text', text: ' ' }]), { engine }), '| a |\n')
 
     // A title and a cell cannot keep it, so the comment stays as it is.
     const line = doc.content[0].content

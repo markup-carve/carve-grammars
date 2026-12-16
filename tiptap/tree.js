@@ -1276,14 +1276,17 @@ function isLoose(children, type, caption) {
     return suspect(children) && JSON.stringify(tidyInlines(clean(children), type, false, caption)) !== JSON.stringify(clean(children));
 }
 
+/** The spaces and empty lines at the end of a title or a cell. */
 function dropTrailingSpaces(children) {
-    const last = children[children.length - 1];
-    if (last?.type !== 'text') return;
-    last.value = last.value.replace(/[ \t]+$/, '');
-    if (last.value === '') children.pop();
+    while (children.length > 0) {
+        const last = children[children.length - 1];
+        if (last.type === 'text') last.value = last.value.replace(/[ \t]+$/, '');
+        if (last.type !== 'soft_break' && !(last.type === 'text' && last.value === '')) return;
+        children.pop();
+    }
 }
 
-/** Spaces typed at the start of a source line or before a line comment are no content there, and neither is a line of nothing else. */
+/** Spaces typed at the start of a source line are no content there, and neither is a line of nothing else. */
 function withoutEdgeSpaces(children, nested = false) {
     const out = [];
     for (const [at, node] of children.entries()) {
@@ -1298,7 +1301,6 @@ function withoutEdgeSpaces(children, nested = false) {
             if (value === '') continue;
             node.value = value;
         }
-        if (node.type === 'comment' && node.form === 'line' && before?.type === 'text') before.value = before.value.replace(/(?<=[^ \t])[ \t]+$/, '');
         out.push(node);
     }
     while (!nested && out[out.length - 1]?.type === 'soft_break') out.pop();
@@ -1316,11 +1318,22 @@ function closeLineComments(children, inMark = false) {
     const [comment, blank] = children.slice(-2);
     // Spaces typed at the end of a line are no content behind its comment.
     if (!inMark && comment?.type === 'comment' && comment.form === 'line' && blank !== undefined && isBlankText(blank)) children.pop();
-    for (const [at, node] of children.entries()) {
+    for (let at = 0; at < children.length; at++) {
+        const node = children[at];
         if (Array.isArray(node.children)) closeLineComments(node.children, true);
         if (node.type !== 'comment' || node.form !== 'line') continue;
         const next = children[at + 1];
-        if (next === undefined ? inMark : next.type !== 'soft_break') brace(node);
+        if (next === undefined ? inMark : next.type !== 'soft_break') {
+            brace(node);
+            continue;
+        }
+        // Spaces in front of a line comment are no content either.
+        while (children[at - 1]?.type === 'text') {
+            const before = children[at - 1];
+            before.value = before.value.replace(/[ \t]+$/, '');
+            if (before.value !== '') break;
+            children.splice(--at, 1);
+        }
     }
 }
 
