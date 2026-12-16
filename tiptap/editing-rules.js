@@ -1,9 +1,12 @@
+import { CellSelection } from '@tiptap/pm/tables';
 import { Extension } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
-import { Plugin } from '@tiptap/pm/state';
+import { Plugin, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
-import { besideFigure, figureDepth, invalidMedia, pasteFigure, repairFigures } from './figure-edits.js';
+import { enterLine, lineDepth, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
+import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
+import { displayedCaptionNumbers } from './reference-labels.js';
+import { Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
@@ -96,11 +99,25 @@ function losesAtomsToCode(tr, state, start, end) {
     return atoms(tr.doc) < atoms(tr.before) - deleted;
 }
 
+function hiddenSize(fragment, from, to) {
+    let size = 0;
+    fragment.nodesBetween(from, to, (node, pos) => {
+        if (hidden.has(node.type.name)) size += Math.min(to, pos + node.nodeSize - 1) - Math.max(from, pos + 1);
+        return !node.isTextblock;
+    });
+    return size;
+}
+
+// A join can rebuild its range in one step, which maps the moved text as deleted:
+// the same text with more of it in a hidden block.
+const rebuildsHidden = (step, doc) => step instanceof ReplaceStep && step.slice.content.firstChild?.isBlock === true
+    && hiddenSize(step.slice.content, 0, step.slice.content.size) > hiddenSize(doc, step.from, step.to)
+    && step.slice.content.textBetween(0, step.slice.content.size) === doc.textBetween(step.from, step.to);
+
 // A comment, raw output or frontmatter is not shown: no surviving character of
 // visible text may end up inside one (a join from the next paragraph, a pasted
 // comment absorbing the rest of a line). Typing or pasting inside one, and
 // replacing one whole, move no visible text and stay allowed (#1140).
-const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
 function hidesText(tr) {
     // Every hidden block of the result, found in one pass over the blocks (their inline
     // content is skipped): one that kept its place maps back onto itself and costs nothing.
@@ -110,6 +127,7 @@ function hidesText(tr) {
         return !node.isTextblock;
     });
     if (!ranges.length) return false;
+    if (!isPaste(tr) && tr.steps.some((step, index) => rebuildsHidden(step, tr.docs[index]))) return true;
     // Only text that maps back into one of them can have moved in. The ranges it maps
     // back to are merged, so a paste of many comments over one selection reads it once.
     const back = tr.mapping.invert();
@@ -145,7 +163,8 @@ function hidesText(tr) {
 }
 
 function allowed(tr, state) {
-    if (!tr.docChanged || isHistoryTransaction(tr)) return true;
+    // The kit's own repairs follow an edit that was allowed.
+    if (!tr.docChanged || isHistoryTransaction(tr) || tr.getMeta('carveWrapperRepair') || tr.getMeta('carveFigureRepair')) return true;
     const start = tr.before.content.findDiffStart(tr.doc.content);
     if (start === null) return true;
     const end = tr.before.content.findDiffEnd(tr.doc.content);
@@ -160,10 +179,46 @@ function allowed(tr, state) {
     tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
         const previous = tr.before.nodeAt(back.map(pos));
         if (!validLine(node, previous) || invalidMedia(node, previous)) valid = false;
+        if (node.type.name === 'carveFigureGroup' && !isPaste(tr) && nestedGroup(tr.doc.resolve(pos))) valid = false;
         return valid && !node.isTextblock;
     });
     return valid;
 }
+
+// Enter over a selection that ends where the next block starts: that block is already the new
+// line, so it stays as it is, with its task mark and attributes.
+function splitBefore(editor, { $from, $to }) {
+    if ($to.parentOffset > 0 || !$to.parent.content.size) return false;
+    const depth = figureDepth($from);
+    if (lineDepth($to) || figureDepth($to) || (depth && $to.pos < $from.end(depth))) return false;
+    const { tr } = editor.state;
+    const start = depth ? $from.after(depth) : $from.end();
+    const between = [];
+    tr.doc.nodesBetween(start, $to.pos, (node, pos) => {
+        if (pos < start || pos + node.nodeSize > $to.pos) return true;
+        between.push([pos, pos + node.nodeSize]);
+        return false;
+    });
+    for (const [from, to] of between.reverse()) tr.delete(from, to);
+    // A figure keeps its image or formula when the selection starts behind it.
+    if (!depth) tr.delete($from.pos, $from.end());
+    else if ($from.parentOffset) tr.replaceWith($from.before(depth), start, $from.parent.cut(0, $from.parentOffset));
+    else tr.delete($from.before(depth), start);
+    tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map($to.pos)));
+    editor.view.dispatch(tr.scrollIntoView());
+    return true;
+}
+
+// After the wrapper rules (priority 110), whose repairs these check and complete.
+export const CarveEditRepairs = Extension.create({
+    name: 'carveEditRepairs',
+    priority: 105,
+    addProseMirrorPlugins: () => [
+        new Plugin({ appendTransaction: repairFigures }),
+        new Plugin({ appendTransaction: repairNumbers }),
+        anchorPlugin(),
+    ],
+});
 
 export const CarveEditingRules = Extension.create({
     name: 'carveEditingRules',
@@ -177,6 +232,26 @@ export const CarveEditingRules = Extension.create({
             'Shift-Enter': guarded,
             'Mod-Enter': guarded,
             Enter: () => {
+                const { selection } = this.editor.state;
+                // Tiptap splits across blocks at stale positions and drops text behind the selection.
+                // In a chain each split reads the document after the deletion.
+                if (selection instanceof TextSelection && !selection.$from.sameParent(selection.$to)) {
+                    if (splitBefore(this.editor, selection)) return true;
+                    if (exposesHidden(selection.$to)) return true;
+                    this.editor.chain().deleteSelection().command(({ state, commands }) => {
+                        const { $from } = state.selection;
+                        if (lineDepth($from) || figureDepth($from)) return true;
+                        return commands.first([
+                            () => commands.newlineInCode(),
+                            () => commands.splitListItem('listItem'),
+                            () => commands.splitListItem('taskItem'),
+                            () => commands.createParagraphNear(),
+                            () => commands.liftEmptyBlock(),
+                            () => commands.splitBlock(),
+                        ]);
+                    }).scrollIntoView().run();
+                    return true;
+                }
                 const depth = lineDepth(this.editor.state.selection.$from);
                 return depth ? enterLine(this.editor, depth) : besideFigure(this.editor.view, '');
             },
@@ -185,10 +260,25 @@ export const CarveEditingRules = Extension.create({
     addProseMirrorPlugins() {
         return [new Plugin({
             filterTransaction: allowed,
-            appendTransaction: repairFigures,
             props: {
                 transformPasted,
-                handlePaste: (view, event, slice) => pasteLine(view, slice) || pasteFigure(view, slice),
+                // A copied caption number carries the number it shows now, for a paste that writes it as text.
+                transformCopied(slice, view) {
+                    const numbers = displayedCaptionNumbers(view.state.doc);
+                    const live = (fragment) => {
+                        const out = [];
+                        fragment.forEach((node) => {
+                            if (numbers.has(node)) {
+                                const { n, ...carve } = node.attrs.carve;
+                                const number = numbers.get(node);
+                                out.push(node.type.create({ ...node.attrs, carve: number === '#' ? carve : { ...carve, n: number } }, node.content, node.marks));
+                            } else out.push(node.isLeaf ? node : node.copy(live(node.content)));
+                        });
+                        return Fragment.from(out);
+                    };
+                    return new Slice(live(slice.content), slice.openStart, slice.openEnd);
+                },
+                handlePaste: (view, event, slice) => (view.state.selection instanceof CellSelection && !slice.size) || pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
                 handleTextInput(view, from, to, text) {
                     if (from === to && besideFigure(view, text)) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
@@ -196,6 +286,6 @@ export const CarveEditingRules = Extension.create({
                     return true;
                 },
             },
-        }), anchorPlugin()];
+        })];
     },
 });

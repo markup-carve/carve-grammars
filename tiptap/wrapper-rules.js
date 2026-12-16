@@ -1,13 +1,17 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
-import { Mapping, ReplaceAroundStep, ReplaceStep, Transform, canSplit } from '@tiptap/pm/transform';
+import { AttrStep, Mapping, ReplaceAroundStep, ReplaceStep, Transform, canSplit } from '@tiptap/pm/transform';
+import { anchorable } from './anchor-rules.js';
 
 const families = new Map([
     ['blockquote', 'quote'], ['bulletList', 'list'], ['orderedList', 'list'], ['taskList', 'list'],
     ['listItem', 'item'], ['taskItem', 'item'],
 ]);
 const family = node => families.get(node.type.name);
+// The containers besides lists and quotes that Carve writes an attribute line for.
+const attributed = new Set(['carveAdmonition', 'carveDiv', 'carveDirective', 'carveCaptioned', 'carveDefinitionList', 'carveFigureGroup', 'carveLineBlock', 'table']);
 const authored = node => node.attrs.carve?.attrs;
+const container = node => node.isBlock && !node.isTextblock && !node.isLeaf;
 
 export function merge(own = {}, incoming) {
     const attrs = { ...incoming, ...own };
@@ -33,19 +37,33 @@ function transfer(change, pos, attrs) {
     return true;
 }
 
-// The second list's anchor belongs at the first item it contributed to the join.
-// A taken item id leaves no writable slot. Refuse the whole edit in that case.
+// Gives a vanished wrapper's attributes to the block at `pos`. False when that block has an id
+// of its own, null when a joined list leaves no slot at all.
 function relocate(change, pos, wrapper, attrs) {
-    const at = change.doc.resolve(pos);
-    for (let depth = at.depth; depth > 0; depth--) {
+    let at = change.doc.resolve(pos);
+    // A caption has no attributes; its figure's body carries them.
+    if (at.parent.type.name === 'carveCaption') {
+        pos = at.before(-1);
+        at = change.doc.resolve(pos);
+    }
+    for (let depth = at.depth; family(wrapper) && depth > 0; depth--) {
         const host = at.node(depth);
         if (family(host) !== family(wrapper)) continue;
+        // The second list's anchor belongs at the first item it contributed to the join.
         if (transfer(change, at.before(depth), attrs)) return true;
-        if (family(host) !== 'list' || depth === at.depth) return false;
+        // A quote joined into a quote with an id of its own: its first block takes the id.
+        if (family(host) === 'quote') break;
+        if (family(host) !== 'list' || depth === at.depth) return null;
         const { id, ...rest } = attrs;
-        return transfer(change, at.before(depth + 1), { id }) && transfer(change, at.before(depth), rest);
+        return (transfer(change, at.before(depth + 1), { id }) && transfer(change, at.before(depth), rest)) || null;
     }
     const body = change.doc.nodeAt(pos).type.name === 'carveCaptioned' ? pos + 1 : pos;
+    // A block in a list may have attributes of its own: the quote's then belong to the list
+    // it alone makes up, or to its item.
+    if (family(wrapper) === 'quote' && authored(change.doc.nodeAt(body)) && at.index() === 0 && family(at.parent) === 'item') {
+        if (at.node(-1).childCount === 1 && transfer(change, at.before(-1), attrs)) return true;
+        if (transfer(change, at.before(), attrs)) return true;
+    }
     return transfer(change, body, attrs);
 }
 
@@ -56,23 +74,47 @@ function removeCopiedId(change, pos) {
     setFields(change, pos, fields);
 }
 
-// A list conversion rebuilds wrappers but reuses their children. Lifting a middle
-// block instead reuses the wrapper fields on both remaining halves.
-function retainedBlock(tr, positions, wrapper, start) {
-    let child = wrapper.firstChild;
-    let pos = start + 1;
-    while (child && family(child)) {
-        child = child.firstChild;
-        pos++;
-    }
-    if (positions.has(child)) return positions.get(child);
-    // Retyping or editing the lifted block in the same chain replaces its node.
-    if (!child?.isTextblock) return undefined;
-    const mapped = tr.mapping.mapResult(pos + 1);
-    if (mapped.deletedAcross) return undefined;
-    const at = tr.doc.resolve(mapped.pos);
-    return at.parent.isTextblock ? at.before() : undefined;
+// Where the blocks of a vanished wrapper are now, in order, as far as they can carry attributes.
+// Lists and quotes pass theirs on to their content; other containers come before it.
+function retainedBlocks(tr, positions, wrapper, start, taken) {
+    const found = [];
+    let empty = null;
+    let unheld = false;
+    const add = (pos) => {
+        const node = tr.doc.nodeAt(pos);
+        const $inside = tr.doc.resolve(pos + 1);
+        if (container(node) && !attributed.has(node.type.name)) return;
+        const raw = node.type.name === 'carveRawBlock' && anchorable(tr.doc.resolve(pos));
+        if (!node.isLeaf && !raw && $inside.node(-1).type.name !== 'carveCaption' && !anchorable($inside)) {
+            unheld ||= holdsContent(node);
+            return;
+        }
+        if (node.isLeaf || holdsContent(node)) found.push(pos);
+        else empty ??= pos;
+    };
+    wrapper.descendants((node, offset) => {
+        if (family(node)) return true;
+        if (node.isLeaf && node.type.name !== 'horizontalRule') return false;
+        const pos = start + 1 + offset;
+        let now = positions.get(node);
+        if (now === undefined && !node.isLeaf) {
+            // Retyping or editing the block in the same chain replaces its node.
+            const mapped = tr.mapping.mapResult(pos + 1);
+            const at = mapped.deletedAcross ? null : tr.doc.resolve(mapped.pos);
+            if (at && (node.isTextblock ? at.parent.isTextblock : at.parent.type === node.type)) now = at.before();
+        }
+        // The anchor rules give this block its own id back.
+        if (now !== undefined && node.isTextblock && authored(node)?.id && !authored(tr.doc.nodeAt(now))?.id) taken.add(now);
+        if (now !== undefined) add(now);
+        return !node.isTextblock;
+    });
+    // An empty block is not saved, so it stands for the wrapper only when there is no other.
+    if (found.length || empty === null) return found.length || !unheld ? found : null;
+    return [empty];
 }
+
+// Carve writes these also without content. An empty list or definition list is not written.
+const writtenEmpty = new Set(['blockquote', 'carveAdmonition', 'carveDiv', 'carveDirective', 'carveFigureGroup', 'table']);
 
 function updatedFields(attrs, edited) {
     const visited = new Set();
@@ -83,8 +125,31 @@ function updatedFields(attrs, edited) {
     return attrs;
 }
 
-function repairs(tr, edited) {
+function holdsContent(node) {
+    let found = false;
+    node.descendants(child => { found ||= child.isLeaf || child.isInline; });
+    return found;
+}
+
+// Deleting from before a wrapper into its last block joins what is left of that block to the
+// text before it: the wrapper itself was deleted.
+function removedWithSelection(tr, positions, selection, wrapper, start) {
+    const { from, to, $to, empty } = selection;
+    const [step] = tr.steps;
+    if (empty || from > start || to <= start || to >= start + wrapper.nodeSize || !$to.parent.isTextblock) return false;
+    if (!(step instanceof ReplaceStep || step instanceof ReplaceAroundStep) || step.from > from || (step.gapFrom ?? step.to) < to) return false;
+    let kept = false;
+    wrapper.descendants((node, offset) => {
+        kept ||= (node.isLeaf || node.isInline) && start + 1 + offset >= $to.end();
+        // A conversion replaces the same range but keeps its blocks.
+        kept ||= (node.isLeaf || (node.isTextblock && node.content.size > 0)) && positions.has(node);
+    });
+    return !kept;
+}
+
+function repairs(tr, edited, selection) {
     const surviving = new Set();
+    const hollow = new Map();
     const { before, doc } = tr;
     const change = new Transform(doc);
     const wrappers = [];
@@ -92,37 +157,71 @@ function repairs(tr, edited) {
     before.descendants((node, start) => {
         if (!node.isBlock) return false;
         const attrs = authored(node);
-        if (attrs?.id) originals.set(attrs.id, originals.has(attrs.id) ? null : node);
-        if (family(node) && attrs) wrappers.push({ wrapper: node, start });
+        if (attrs?.id) originals.set(attrs.id, originals.has(attrs.id) ? null : { node, start });
+        if (container(node) && attrs) wrappers.push({ wrapper: node, start });
         return !node.isTextblock;
     });
     if (!wrappers.length && !originals.size) return change;
 
     const positions = new Map();
+    const ids = new Set();
     const seen = new Map();
     doc.descendants((node, pos) => {
         if (!node.isBlock) return false;
         const attrs = authored(node);
-        if (family(node) && attrs) surviving.add(attrs);
-        if (wrappers.length) positions.set(node, pos);
-        const original = originals.get(attrs?.id);
-        if (original && seen.has(attrs)) {
-            // A copied block may precede the original. Only splits lose both node identities.
-            removeCopiedId(change, node === original ? seen.get(attrs) : pos);
+        if (container(node) && attrs) {
+            if (holdsContent(node)) surviving.add(attrs);
+            else hollow.set(attrs, pos);
         }
-        if (original && (!seen.has(attrs) || node === original)) seen.set(attrs, pos);
+        if (wrappers.length) positions.set(node, pos);
+        if (attrs?.id) ids.add(attrs.id);
+        const original = originals.get(attrs?.id);
+        if (original) {
+            const kept = seen.get(attrs);
+            // A copied block may precede the original. Only splits lose both node identities;
+            // then the first half with content keeps the id.
+            // A dragged copy of a rule is the same node, so the original's position decides there.
+            const at = tr.mapping.mapResult(original.start, 1);
+            const rank = node !== original.node ? 0 : !at.deletedAfter && at.pos === pos ? 2 : 1;
+            const better = kept && (rank > kept.rank || (!rank && !kept.rank && !holdsContent(kept.node) && holdsContent(node)));
+            if (kept) removeCopiedId(change, better ? kept.pos : pos);
+            if (!kept || better) seen.set(attrs, { node, pos, rank });
+        }
         return !node.isTextblock;
     });
     for (const { wrapper, start } of wrappers) {
         const attrs = updatedFields(authored(wrapper), edited);
-        if (!attrs || surviving.has(attrs)) continue;
-        const pos = retainedBlock(tr, positions, wrapper, start);
-        if (pos !== undefined && !relocate(change, pos, wrapper, attrs)) return null;
+        // A wrapper that was empty before (an extension with its content in slots) keeps what it has.
+        if (!attrs || surviving.has(attrs) || (hollow.has(attrs) && !holdsContent(wrapper))) continue;
+        // One of two holders of the id is gone (an opened copy): the other one keeps it.
+        if (originals.get(attrs.id) === null && ids.has(attrs.id)) continue;
+        if (removedWithSelection(tr, positions, selection, wrapper, start)) continue;
+        const taken = new Set();
+        const blocks = retainedBlocks(tr, positions, wrapper, start, taken);
+        // Only a comment is left, which holds no attributes.
+        if (!blocks && attrs.id) return null;
+        if (!blocks?.length) continue;
+        // Emptied in place, so it keeps its attributes. They follow only content that went elsewhere.
+        if (hollow.has(attrs) && writtenEmpty.has(doc.nodeAt(hollow.get(attrs)).type.name)
+            && blocks.every(pos => !doc.nodeAt(pos).isLeaf && !holdsContent(doc.nodeAt(pos)))) continue;
+        // What is left of the wrapper is empty and not saved.
+        if (hollow.has(attrs) && attrs.id) removeCopiedId(change, hollow.get(attrs));
+        let placed = false;
+        for (const pos of blocks) {
+            placed = !(attrs.id && taken.has(pos)) && relocate(change, pos, wrapper, attrs);
+            if (placed !== false) break;
+        }
+        if (!placed) return null;
     }
     return change;
 }
 
 function structural(step, doc, edited) {
+    if (step instanceof AttrStep && step.attr === 'carve') {
+        const previous = authored(doc.nodeAt(step.pos));
+        if (previous && previous !== step.value?.attrs) edited.set(previous, step.value?.attrs);
+        return false;
+    }
     if (step instanceof ReplaceAroundStep) {
         // setNodeMarkup replaces only the shell. Respect an intentional rename or reset.
         const sameShell = step.gapFrom === step.from + 1 && step.gapTo === step.to - 1 &&
@@ -141,8 +240,8 @@ function structural(step, doc, edited) {
 function wrapperPlugin() {
     const pending = new WeakMap();
     return new Plugin({
-        filterTransaction(tr) {
-            if (!tr.docChanged || tr.getMeta('carveWrapperRepair')) return true;
+        filterTransaction(tr, state) {
+            if (!tr.docChanged || tr.getMeta('carveWrapperRepair') || tr.getMeta('carveSetContent')) return true;
             // Inline typing and mark changes cannot split or remove a wrapper.
             const edited = new Map();
             let changed = false;
@@ -150,7 +249,7 @@ function wrapperPlugin() {
                 if (structural(step, tr.docs[index], edited)) changed = true;
             });
             if (!changed) return true;
-            const change = repairs(tr, edited);
+            const change = repairs(tr, edited, state.selection);
             if (!change) return false;
             if (change.steps.length) pending.set(tr, change.steps);
             return true;
@@ -180,9 +279,14 @@ function proseSpaces(node, pattern) {
 
 function enter(editor) {
     const { selection, schema, tr } = editor.state;
-    const { $from } = selection;
+    if (!selection.empty) {
+        // Enter over the first words of a block splits what is left of it.
+        if (!selection.$from.sameParent(selection.$to) || selection.$from.parentOffset > 0) return false;
+        tr.deleteSelection();
+    }
+    const { $from } = tr.selection;
     const block = $from.parent;
-    if (!selection.empty || !['heading', 'paragraph'].includes(block.type.name) || !block.content.size) return false;
+    if (!['heading', 'paragraph'].includes(block.type.name) || !block.content.size) return false;
     const holder = $from.node(-1);
     const item = family(holder) === 'item';
     const start = $from.pos - proseSpaces($from.nodeBefore, /[ \t]+$/);

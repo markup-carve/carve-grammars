@@ -2,6 +2,7 @@ import { CarveDecorations } from './editor-decorations.js';
 import { withLinkInsertion } from './link-command.js';
 import { withTableCommands } from './table-commands.js';
 import { Extension, Mark, Node } from '@tiptap/core';
+import { DOMSerializer } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import StarterKit from '@tiptap/starter-kit';
@@ -24,7 +25,7 @@ import OrderedList from '@tiptap/extension-ordered-list';
 import ListItem from '@tiptap/extension-list-item';
 import { CarveMarkRules, withoutMarkdownRules } from './mark-rules.js';
 import { CarveBlockCommands } from './block-commands.js';
-import { CarveEditingRules } from './editing-rules.js';
+import { CarveEditRepairs, CarveEditingRules } from './editing-rules.js';
 import { withCarveToggle } from './list-toggle.js';
 import { resolveLabels } from './labels.js';
 import { CarveWrapperRules } from './wrapper-rules.js';
@@ -94,6 +95,8 @@ export const CarveAttributes = Extension.create({
                 if (dispatch) {
                     tr.replaceWith(0, tr.doc.content.size, doc.content).setDocAttribute('carve', doc.attrs.carve ?? null);
                     tr.setMeta('carveSetContent', true);
+                    // Tiptap clears a document that was fully selected and has no text, also one just loaded.
+                    tr.setMeta('preventClearDocument', true);
                     if (options.emitUpdate === false) tr.setMeta('preventUpdate', true);
                 }
                 return true;
@@ -421,6 +424,7 @@ function withoutDestination(extension, tag, attribute) {
         },
     });
 }
+const renderedView = ({ node }) => DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
 const CarveLink = withoutDestination(Link, 'a', 'href');
 const CarveImage = withoutDestination(Image, 'img', 'src').extend({
     addOptions() {
@@ -451,7 +455,9 @@ const CarveImage = withoutDestination(Image, 'img', 'src').extend({
     },
     addNodeView() {
         const parent = this.parent?.();
-        if (!parent || typeof this.options.resolveSrc !== 'function') return parent;
+        // Tiptap 2 has no image view and, unlike Tiptap 3, calls whatever this returns.
+        if (!parent) return renderedView;
+        if (typeof this.options.resolveSrc !== 'function') return parent;
         // The stock (resizable) view sets src from the node: hand it a copy carrying the resolved URL, so the
         // original destination is never requested. The document keeps the original in node.attrs.src.
         const shown = (node) => {
@@ -521,7 +527,7 @@ export const CarveKit = Extension.create({
     addExtensions() {
         const options = this.options;
         return [
-            ...(options.editingRules ? [CarveEditingRules] : []),
+            ...(options.editingRules ? [CarveEditingRules, CarveEditRepairs] : []),
             CarveStarterKit.configure({
                 // Tiptap 3 folds these into StarterKit; Tiptap 2 ignores the keys.
                 underline: false,
@@ -561,7 +567,7 @@ export const CarveKit = Extension.create({
             }),
             ...(options.editingRules ? [CarveWrapperRules] : []),
             ...CARVE_MARKS,
-            CarveBlockCommands,
+            CarveBlockCommands.configure({ editingRules: options.editingRules }),
             CarveAttributes,
         ];
     },

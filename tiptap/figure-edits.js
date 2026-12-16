@@ -1,5 +1,7 @@
-import { TextSelection } from '@tiptap/pm/state';
-import { Mapping } from '@tiptap/pm/transform';
+import { Fragment, Slice } from '@tiptap/pm/model';
+import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
+import { displayedCaptionNumbers } from './reference-labels.js';
+import { Mapping, RemoveNodeMarkStep, ReplaceAroundStep } from '@tiptap/pm/transform';
 
 // The kit's blocks the tree holds no caption on (C2-A-050); a host's own block may map to one that does.
 const uncaptionable = new Set([
@@ -27,6 +29,165 @@ export function besideFigure(view, text) {
     return true;
 }
 
+// The one image or formula a paste brings, in the form a caption can stand under:
+// no link around it, no line break in its text, a reference that names its label.
+function pastedMedia(slice) {
+    let { content } = slice;
+    if (content.childCount === 1 && content.firstChild.type.name === 'paragraph') content = content.firstChild.content;
+    const node = content.childCount === 1 ? content.firstChild : null;
+    if (!node || !media(node)) return null;
+    // A formula over several lines cannot have a caption.
+    if (node.type.name !== 'image') return node.attrs.value?.includes('\n') ? null : node.mark([]);
+    const { carve } = node.attrs;
+    return node.type.create({
+        ...node.attrs,
+        alt: node.attrs.alt?.replace(/\s*\n\s*/g, ' ') ?? null,
+        carve: carve?.refForm === 'shortcut' ? { ...carve, refForm: 'collapsed' } : carve,
+    });
+}
+
+// A caption's text outside its figure: a caption number becomes its number.
+function plainInline(content, schema, numbers = new Map()) {
+    const out = [];
+    content.forEach((child) => out.push(child.type.name === 'carveInline' && child.attrs.carve?.type === 'caption_number'
+        ? schema.text(String(numbers.get(child) ?? child.attrs.carve.n ?? '#'), child.marks) : child));
+    return out;
+}
+
+// The pasted content as blocks: whole blocks stay as they are, an incomplete
+// figure gives its blocks (a caption its paragraphs, numbers as text), and
+// inline content at the top (one <b>two</b>) forms a paragraph.
+function pastedBlocks(slice, schema) {
+    const blocks = [];
+    let inline = [];
+    const flush = () => {
+        if (inline.length) blocks.push(schema.nodes.paragraph.create(null, inline));
+        inline = [];
+    };
+    const take = (node) => {
+        if (node.isInline) {
+            inline.push(node);
+            return;
+        }
+        flush();
+        if (node.type.name === 'carveCaption') {
+            node.forEach((block) => blocks.push(block.isTextblock ? block.type.create(block.attrs, plainInline(block.content, schema), block.marks) : block));
+        } else if (node.type.name === 'carveCaptioned' && !node.type.validContent(node.content)) {
+            node.forEach(take);
+        } else if (node.isTextblock && node.attrs.carve?.role) {
+            // Only the role from the copied context goes; authored classes and ids stay.
+            const { role, ...carve } = node.attrs.carve;
+            blocks.push(node.type.create({ ...node.attrs, carve: Object.keys(carve).length ? carve : null }, node.content, node.marks));
+        } else {
+            // A wrapper the copy cut open (an item without its first paragraph) is not a
+            // whole block: its text blocks go in instead.
+            const valid = (candidate) => {
+                try {
+                    candidate.check();
+                    return true;
+                } catch {
+                    return false;
+                }
+            };
+            // An invalid wrapper gives its children; a valid child (a rule, a list) stays whole.
+            const unwrap = (candidate) => {
+                // A title or a term is only a block inside its owner.
+                if (candidate.isTextblock && !(candidate.type.spec.group ?? '').split(' ').includes('block')) {
+                    blocks.push(schema.nodes.paragraph.create(null, candidate.content));
+                } else if (valid(candidate) || candidate.isTextblock || candidate.isLeaf) blocks.push(candidate);
+                else candidate.forEach(unwrap);
+            };
+            unwrap(node);
+        }
+    };
+    slice.content.forEach(take);
+    flush();
+    return blocks;
+}
+
+// A selection from a figure's media line into its caption or past the figure.
+// With the media selected the paste replaces the figure; without it the media
+// stays as a figure of its own. The unselected rest of the line the selection
+// ends in stays as a paragraph after the pasted blocks.
+// A selection that ends where a block in another wrapper starts does not reach into that block:
+// it ends with the block before it.
+function selectionEnd($to, depth, $from) {
+    if ($to.parentOffset > 0 || $to.depth < 1) return $to;
+    let boundary = $to.depth;
+    while (boundary > 1 && $to.index(boundary - 1) === 0) boundary--;
+    const beside = boundary === depth && $to.node(depth - 1) === $from.node(depth - 1);
+    const inside = $to.depth > depth && $to.node(depth) === $from.node(depth);
+    if (beside || inside) return $to;
+    const previous = Selection.findFrom($to.doc.resolve($to.before(boundary)), -1, true);
+    return previous && previous.to > $from.pos ? previous.$to : $to;
+}
+
+export function pasteAcrossFigure(view, slice) {
+    const { selection, schema } = view.state;
+    const { $from } = selection;
+    const depth = figureDepth($from);
+    if (!depth || $from.sameParent(selection.$to) || !slice.size || !selection.$to.parent.isTextblock) return false;
+    const $to = selectionEnd(selection.$to, depth, $from);
+    const figure = $from.node(depth);
+    const start = $from.before(depth);
+    const insideFigure = $to.depth > depth && $to.node(depth) === figure;
+    // Only into its own caption, or into a plain block beside the figure: anything else
+    // (a cell, a nested list) is ProseMirror's paste, which the figure repair follows.
+    const parent = $from.node(depth - 1);
+    // A selection ending where a block beside the figure starts, at any depth in it, leaves that block whole.
+    let boundary = $to.parentOffset === 0 ? $to.depth : 0;
+    while (boundary > depth && $to.index(boundary - 1) === 0) boundary--;
+    const atBoundary = !insideFigure && boundary === depth && $to.node(depth - 1) === parent;
+    const sibling = atBoundary || (!insideFigure && ($to.depth === depth && $to.node(depth - 1) === parent && !$to.parent.attrs.carve?.$type));
+    if (!insideFigure && !sibling) return false;
+    const end = insideFigure ? $from.after(depth) : atBoundary ? $to.before(depth) : $to.after();
+    const blocks = pastedBlocks(slice, schema);
+    const pasted = blocks.length;
+    // A caption's rest takes the number it shows now, not the one it was loaded with.
+    const rest = atBoundary ? [] : plainInline($to.parent.content.cut($to.parentOffset), schema, displayedCaptionNumbers(view.state.doc));
+    const last = blocks[pasted - 1];
+    let joined = 0;
+    // Past the figure the last pasted line joins the rest, as a paste into text does; a caption's rest
+    // stays a paragraph of its own.
+    // A block with attributes of its own (an anchor) and source text keep the rest where it is.
+    const ownFields = Object.keys($to.parent.attrs.carve?.attrs ?? {}).length > 0;
+    const source = $to.parent.type.spec.code;
+    let kept = null;
+    if (rest.length && insideFigure) blocks.push(schema.nodes.paragraph.create(null, rest));
+    else if (rest.length && !ownFields && !source && !last?.type.spec.code
+        && last?.type.validContent(last.content.append(Fragment.from(rest)))) {
+        blocks[pasted - 1] = last.copy(last.content.append(Fragment.from(rest)));
+        joined = Fragment.from(rest).size;
+    } else if (rest.length) {
+        kept = $to.parent.copy(Fragment.from(rest));
+        blocks.push(kept);
+    }
+    // The media kept: its line stays, without the caption the selection reached into.
+    if ($from.parentOffset > 0) blocks.unshift(figure.firstChild.cut(0, $from.parentOffset));
+    if (!blocks.length) return false;
+    const tr = view.state.tr.replaceWith(start, end, blocks);
+    const inserted = tr.mapping.map(end);
+    // The rebuilt rest is still the original, whose ids a pasted copy must not take.
+    tr.setMeta('carveOriginal', [kept, ...rest]);
+    // A rule between that end and the selection's own has no text position, but it is selected too.
+    const rules = [];
+    if ($to.pos < selection.to) $to.doc.nodesBetween($to.pos, selection.to, (node, pos) => {
+        if (node.isLeaf && node.isBlock && pos >= end) rules.push([pos, pos + node.nodeSize]);
+    });
+    for (const [from, to] of rules.reverse()) tr.deleteRange(tr.mapping.map(from), tr.mapping.map(to));
+    const count = ($from.parentOffset > 0 ? 1 : 0) + pasted;
+    const placed = blocks.slice(0, count);
+    // Counted from the end: a pasted list item gets a list around it on insertion.
+    const caret = blocks.slice(count).reduce((at, node) => at - node.nodeSize, inserted);
+    // Inside the last pasted text, else after the last pasted block (a rule, a table).
+    const lastPlaced = placed[placed.length - 1];
+    tr.setSelection(lastPlaced?.isTextblock
+        ? TextSelection.create(tr.doc, caret - 1 - joined)
+        : Selection.near(tr.doc.resolve(Math.min(caret, tr.doc.content.size)), 1));
+    view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
+    return true;
+}
+
 export function pasteFigure(view, slice) {
     const { selection, tr } = view.state;
     const { $from, $to } = selection;
@@ -34,6 +195,13 @@ export function pasteFigure(view, slice) {
     if (!depth || !$from.sameParent($to) || !slice.size) return false;
     // A selected trailing comment is not a selection of the media.
     if (!selection.empty && $from.parentOffset > 0) return true;
+    const replacement = selection.empty ? null : pastedMedia(slice);
+    if (replacement) {
+        tr.replaceWith($from.pos, $to.pos, replacement);
+        tr.setSelection(NodeSelection.create(tr.doc, $from.pos));
+        view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
+        return true;
+    }
     const start = selection.empty && $from.parentOffset ? $from.after(depth) : $from.before(depth);
     const end = selection.empty ? start : $from.after(depth);
     tr.replaceRange(start, end, slice);
@@ -42,7 +210,9 @@ export function pasteFigure(view, slice) {
     return true;
 }
 
-function figureBody(body) {
+export const isPaste = tr => Boolean(tr.getMeta('paste')) || ['paste', 'drop'].includes(tr.getMeta('uiEvent'));
+
+export function figureBody(body) {
     const children = [];
     body.forEach(child => {
         if (!child.isText || child.text.trim()) children.push(child);
@@ -51,25 +221,36 @@ function figureBody(body) {
         children.slice(1).every((child, i) => i % 2 ? comment(child) : child.type.name === 'carveSoftBreak');
 }
 
+const plainLine = line => {
+    const children = [];
+    line.forEach(child => children.push(child.mark([])));
+    return line.copy(Fragment.from(children));
+};
+
+function clearMarks(tr, from, to) {
+    tr.doc.nodesBetween(from, to, (node, pos) => {
+        if (node.isInline && node.marks.length) {
+            if (node.isText) tr.removeMark(pos, pos + node.nodeSize);
+            else node.marks.forEach(mark => tr.step(new RemoveNodeMarkStep(pos, mark)));
+        }
+    });
+}
+
 export function invalidMedia(node, previous) {
     if (node.type.name !== 'carveCaptioned' || node.firstChild.type.name !== 'paragraph') return false;
     if (previous?.type === node.type && previous.firstChild.type.name === 'blockquote') return false;
-    let marked = false;
     let present = false;
-    node.firstChild.forEach(child => {
-        if (!media(child)) return;
-        present = true;
-        if (child.marks.length) marked = true;
-    });
+    node.firstChild.forEach(child => { present ||= media(child); });
     // A direct break or inline insertion must not silently strip the caption
     // while the media is still there. A lifted quote is repaired separately.
-    return marked || (present && previous?.type === node.type && previous.firstChild.type.name === 'paragraph'
-        && !figureBody(node.firstChild));
+    // Marks are taken off the line again, so formatting a selection around a figure works.
+    return present && previous?.type === node.type && previous.firstChild.type.name === 'paragraph'
+        && !figureBody(plainLine(node.firstChild));
 }
 
 // A caption number becomes ordinary text when its owner is lifted. Count
 // surviving owners in opening order, including those inside a quote.
-function captionNumbers(doc) {
+export function captionNumbers(doc) {
     const counts = new Map();
     const numbers = new Map();
     doc.descendants((node, pos, parent) => {
@@ -103,46 +284,207 @@ function liftCaption(schema, caption, numbers) {
     return blocks;
 }
 
-function replacement(node, previous, schema, numbers) {
+// Whether text from outside `[start, end]` of the old document is now in `[from, to]`.
+function movedInto(doc, mapping, start, end, from, to) {
+    let found = false;
+    doc.descendants((node, pos) => {
+        if (found || (pos >= start && pos + node.nodeSize <= end)) return false;
+        if (!node.isInline) return true;
+        for (let at = pos; at < pos + node.nodeSize && !found; at++) {
+            const now = mapping.mapResult(at, 1);
+            found = !now.deletedAfter && now.pos >= from && now.pos < to;
+        }
+        return false;
+    });
+    return found;
+}
+
+// An edit across blocks can leave content in a caption that was never part of it.
+function foreign(caption, previous) {
+    let found = false;
+    caption.descendants(child => {
+        if (!child.isInline) return;
+        let own = false;
+        previous.descendants(old => { own ||= child.isText ? Boolean(old.text?.includes(child.text)) : child.eq(old); });
+        found ||= !own;
+    });
+    return found;
+}
+
+// An offset in a caption's line after its number became text, which can have several digits.
+function liftedOffset(line, offset, numbers) {
+    let lifted = offset;
+    line.forEach((child, at) => {
+        if (at < offset && numbers.has(child)) lifted += String(numbers.get(child)).length - child.nodeSize;
+    });
+    return lifted;
+}
+
+function replacement(node, previous, schema, numbers, moved) {
     const body = node.firstChild;
     const oldType = previous?.type.name === 'carveCaptioned' ? previous.firstChild.type.name : null;
     const result = [];
     if (!body.isTextblock || body.content.size) result.push(body);
     if (oldType === 'table' && !result.length) return [];
-    if (oldType === 'paragraph' && body.type.name === 'paragraph') {
+    if (oldType === 'paragraph' && body.type.name === 'paragraph' && !moved() && !foreign(node.lastChild, previous.lastChild)) {
         // Deleting the media can leave its trailing comment lines behind.
         if (body.firstChild?.type.name === 'carveSoftBreak' && body.childCount > 1 && comment(body.child(1))) return [];
         return result;
     }
-    return result.concat(liftCaption(schema, node.lastChild, numbers));
+    const lifted = liftCaption(schema, node.lastChild, numbers);
+    // The caption's text stands for a body that is gone.
+    const { attrs } = body.attrs.carve ?? {};
+    if (!result.length && attrs && lifted.length) {
+        const [first] = lifted;
+        lifted[0] = first.type.create({ ...first.attrs, carve: { ...first.attrs.carve, attrs } }, first.content);
+    }
+    return result.concat(lifted);
+}
+
+/** Whether the figure group at `$pos` is in another one, at any depth. Carve has no nested groups. */
+export function nestedGroup($pos) {
+    for (let depth = $pos.depth; depth > 0; depth--) if ($pos.node(depth).type.name === 'carveFigureGroup') return true;
+    return false;
+}
+
+// A group pasted or dropped into another gives its blocks, or becomes a plain container when it has attributes.
+function openNestedGroups(tr) {
+    let found;
+    do {
+        found = null;
+        tr.doc.descendants((node, pos) => {
+            if (found === null && node.type.name === 'carveFigureGroup' && nestedGroup(tr.doc.resolve(pos))) found = pos;
+            return found === null && !node.isTextblock;
+        });
+        if (found === null) return;
+        const group = tr.doc.nodeAt(found);
+        const { attrs } = group.attrs.carve ?? {};
+        if (attrs) {
+            let holders = 0;
+            tr.doc.descendants(node => { if (attrs.id && node.attrs.carve?.attrs?.id === attrs.id) holders++; });
+            // A pasted copy leaves its id with the original.
+            const { id, ...rest } = attrs;
+            const own = holders < 2 ? attrs : rest;
+            if (Object.keys(own).length) {
+                tr.setNodeMarkup(found, group.type.schema.nodes.carveDiv, { carve: { attrs: own } });
+                continue;
+            }
+        }
+        const end = found + group.nodeSize;
+        tr.step(new ReplaceAroundStep(found, end, found + 1, end - 1, Slice.empty, 0, true));
+    } while (found !== null);
+}
+
+// The outermost figure whose body can no longer carry a caption.
+function brokenFigure(doc) {
+    let broken = null;
+    doc.descendants((node, pos) => {
+        if (broken !== null) return false;
+        if (node.type.name !== 'carveCaptioned') return true;
+        const body = node.firstChild;
+        if (uncaptionable.has(body.type.name) || (body.type.name === 'carveFigureGroup' && nestedGroup(doc.resolve(pos))) || (body.type.name === 'paragraph' && !figureBody(body))) broken = pos;
+        return broken === null;
+    });
+    return broken;
+}
+
+// Formatting a selection around a figure also marks its media line, which Carve writes plain.
+// A marked image that only now got a caption is not such a line: it keeps its link.
+function markedLines(doc, previous) {
+    const lines = [];
+    doc.descendants((node, pos) => {
+        if (node.isTextblock) return false;
+        const body = node.type.name === 'carveCaptioned' ? node.firstChild : null;
+        if (body?.type.name !== 'paragraph') return true;
+        let marked = false;
+        body.forEach(child => { marked ||= child.marks.length > 0; });
+        const before = marked && previous(pos);
+        if (before?.type === node.type && figureBody(before.firstChild) && figureBody(plainLine(body))) lines.push([pos + 2, pos + 2 + body.content.size]);
+        return true;
+    });
+    return lines;
 }
 
 export function repairFigures(transactions, old, state) {
     if (!transactions.some(tr => tr.docChanged)) return null;
-    const broken = [];
-    state.doc.descendants((node, pos) => {
-        if (node.type.name !== 'carveCaptioned') return true;
-        const body = node.firstChild;
-        if (uncaptionable.has(body.type.name) || (body.type.name === 'paragraph' && !figureBody(body))) {
-            broken.push(pos);
-            return false;
-        }
-        return true;
-    });
-    if (!broken.length) return null;
     const mapping = new Mapping();
     for (const transaction of transactions) mapping.appendMapping(transaction.mapping);
     const inverse = mapping.invert();
+    const lines = markedLines(state.doc, at => old.doc.nodeAt(inverse.map(at)));
+    let pos = brokenFigure(state.doc);
+    const pasted = transactions.some(isPaste);
+    if (pos === null && !lines.length && !pasted) return null;
     const numbers = captionNumbers(state.doc);
-    const tr = state.tr;
-    for (const pos of broken.reverse()) {
-        const node = state.doc.nodeAt(pos);
-        const previous = old.doc.nodeAt(inverse.map(pos));
-        const blocks = replacement(node, previous, state.schema, numbers);
-        tr.replaceWith(pos, pos + node.nodeSize, blocks);
-        if (blocks.length && state.selection.from > pos && state.selection.from < pos + node.nodeSize && blocks[0].isTextblock) {
-            tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1 + blocks[0].content.size)));
+    // A caption that loses its figure keeps the number it showed.
+    for (const [node, number] of displayedCaptionNumbers(old.doc)) if (numbers.has(node)) numbers.set(node, number);
+    const tr = state.tr.setMeta('carveFigureRepair', true);
+    for (const [from, to] of lines) clearMarks(tr, from, to);
+    if (lines.length) pos = brokenFigure(tr.doc);
+    // Opening an outer figure first keeps every step valid; each round leaves one figure less.
+    for (; pos !== null; pos = brokenFigure(tr.doc)) {
+        const node = tr.doc.nodeAt(pos);
+        const origin = inverse.map(tr.mapping.invert().map(pos));
+        const previous = old.doc.nodeAt(origin);
+        // A pasted group's caption shows the number it was copied with, not the one of a panel.
+        if (node.firstChild.type.name === 'carveFigureGroup') node.lastChild.descendants(child => {
+            if (child.attrs.carve?.type === 'caption_number' && child.attrs.carve.n) numbers.set(child, child.attrs.carve.n);
+        });
+        const now = new Mapping();
+        now.appendMapping(mapping);
+        now.appendMapping(tr.mapping);
+        const caption = pos + 1 + node.firstChild.nodeSize;
+        const blocks = replacement(node, previous, state.schema, numbers,
+            () => movedInto(old.doc, now, origin, origin + previous.nodeSize, caption, caption + node.lastChild.nodeSize));
+        const { from } = tr.selection;
+        // A body that stays keeps its position, so repairs computed on the edit still map onto it.
+        if (blocks[0] === node.firstChild) {
+            const end = pos + 1 + node.firstChild.nodeSize;
+            tr.step(new ReplaceAroundStep(pos, pos + node.nodeSize, pos + 1, end, new Slice(Fragment.from(blocks.slice(1)), 0, 0), 0));
+        } else tr.replaceWith(pos, pos + node.nodeSize, blocks);
+        if (blocks.length && from > pos && from < pos + node.nodeSize && blocks[0].isTextblock) {
+            // The caret stays before the text that followed it.
+            const inBody = from < caption;
+            const offset = blocks[0] === node.firstChild ? (inBody ? from - pos - 2 : blocks[0].content.size) : inBody ? 0 : liftedOffset(node.lastChild.firstChild, from - caption - 2, numbers);
+            tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1 + Math.max(0, Math.min(offset, blocks[0].content.size)))));
         }
     }
-    return tr;
+    if (pasted) openNestedGroups(tr);
+    return tr.docChanged ? tr : null;
+}
+
+// Carve numbers a caption once, outside any mark. A number anywhere else (pasted,
+// dropped or lifted out of its caption) becomes the number it showed.
+export function repairNumbers(transactions, old, state) {
+    if (!transactions.some(tr => tr.docChanged)) return null;
+    const tr = state.tr;
+    const own = new Map();
+    // The number the editor showed before the edit, when the node was there.
+    let shown = null;
+    const shownNumber = (node) => {
+        shown ??= displayedCaptionNumbers(old.doc);
+        return shown.get(node);
+    };
+    // The number a caption already had stays, not a copy pasted before it.
+    state.doc.descendants((node, pos, parent) => {
+        if (node.attrs.carve?.type !== 'caption_number' || state.doc.resolve(pos).node(-1).type.name !== 'carveCaption') return;
+        if (!own.has(parent) || (shownNumber(own.get(parent).node) === undefined && shownNumber(node) !== undefined)) own.set(parent, { node, pos });
+    });
+    state.doc.descendants((node, pos, parent) => {
+        if (node.attrs.carve?.type !== 'caption_number') return;
+        const at = tr.mapping.map(pos);
+        if (own.get(parent)?.pos !== pos) {
+            tr.replaceWith(at, at + node.nodeSize, state.schema.text(String(shownNumber(node) ?? node.attrs.carve.n ?? '#'), node.marks));
+            return;
+        }
+        if (node.marks.length) tr.replaceWith(at, at + node.nodeSize, node.mark([]));
+    });
+    // Letters or digits right behind the number sign would read as a tag.
+    const glued = [];
+    tr.doc.descendants((node, pos, parent, index) => {
+        if (node.attrs.carve?.type !== 'caption_number') return;
+        const next = parent.maybeChild(index + 1);
+        if (next?.isText && next.marks.every(mark => mark.type.name === 'carveTextData') && /^[A-Za-z0-9_-]/.test(next.text)) glued.push(pos + node.nodeSize);
+    });
+    for (const at of glued.reverse()) tr.insertText(' ', at);
+    return tr.docChanged ? tr : null;
 }

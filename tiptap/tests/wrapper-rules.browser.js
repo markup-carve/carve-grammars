@@ -34,6 +34,36 @@ function edit(source, action, expected, editingRules = true) {
     }
 }
 
+// Removing quotes and clearing a heading must leave distinct attribute slots.
+for (const [source, command, expected] of [
+    ['{#q}\n> {#h}\n> == Hello\n', 'toggleBulletList', '{#q}\n- {#h}\n  Hello\n'],
+    ['{#q}\n> {#p}\n> Hello\n', 'toggleBulletList', '{#q}\n> - {#p}\n>   Hello\n'],
+    ['{#q}\n> {#h .red k=v}\n> == Hello\n', 'toggleOrderedList', '{#q}\n. {#h .red k=v}\n  Hello\n'],
+    ['{#q}\n> {.red k=v}\n> == Hello\n', 'toggleTaskList', '{#q}\n- [ ] {.red k=v}\n  Hello\n'],
+    ['{#q}\n> {#r}\n> > {#h}\n> > == Hello\n', 'toggleBulletList', '{#q}\n-{#r} {#h}\n  Hello\n'],
+    ['{#q}\n> {#r}\n> > {#s}\n> > > {#h}\n> > > == Hello\n', 'toggleBulletList'],
+]) {
+    edit(source, editor => {
+        caret(editor, 'Hello')
+        editor.commands[command]()
+    }, expected ?? source)
+}
+
+edit('{#q lang=en}\n> == Hello\n\n{#l lang=de}\n-{#n} Next\n', editor => {
+    caret(editor, 'Hello')
+    editor.commands.toggleBulletList()
+}, '{#l lang=de}\n- {#q lang=en}\n  Hello\n-{#n} Next\n')
+
+edit('- First\n\n  {#q}\n  > Hello\n- Next\n', editor => {
+    caret(editor, 'Hello')
+    editor.commands.toggleBlockquote()
+}, '- First\n\n  {#q}\n  Hello\n- Next\n')
+
+edit('{.red k=v}\n== Hello\n', editor => {
+    caret(editor, 'Hello')
+    editor.chain().resetAttributes('heading', 'carve').toggleBulletList().run()
+}, '- Hello\n')
+
 // Wrapper conversions, partial lifts, joins and refusal when both slots are taken.
 for (const [source, text, command, expected] of [
     ['{#z .test}\n> Zitat\n', 'Zitat', 'toggleBlockquote', '{#z .test}\nZitat\n'],

@@ -1,9 +1,10 @@
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
+import { figureBody } from './figure-edits.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
-const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
+export const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
 const isBreak = node => ['hardBreak', 'carveSoftBreak'].includes(node.type.name);
 
 export function lineDepth($pos) {
@@ -30,13 +31,29 @@ export function validLine(node, previous) {
     return !count || (previous?.type === node.type && count <= breaks(previous));
 }
 
+function mixesHidden(fragment, openStart = null) {
+    let blocks = 0;
+    let found = false;
+    const visit = depth => node => {
+        if (node.isTextblock || (node.isLeaf && !node.isInline)) blocks++;
+        // Copied whole it is a comment, copied from inside it is text.
+        if (hidden.has(node.type.name)) found ||= blocks > 1 || openStart === null ? 'mixed' : openStart > depth ? 'text' : 'whole';
+        if (!node.isTextblock) node.forEach(visit(depth + 1));
+    };
+    fragment.forEach(visit(0));
+    return found && (blocks > 1 || found === 'whole');
+}
+
 // Delay separators until the next inline, so empty blocks and trailing breaks
 // cannot introduce a space at the edge of a cell.
-function inlineContent(fragment, schema) {
+// A comment or raw block among other blocks stays hidden: only its own text, copied alone, is text.
+function inlineContent(fragment, schema, openStart = null) {
     const content = [];
+    const skip = mixesHidden(fragment, openStart);
     let separate = false;
     fragment.descendants(node => {
         if (!node.isInline) {
+            if (skip && hidden.has(node.type.name)) return false;
             if (node.isTextblock) separate = true;
             return true;
         }
@@ -67,26 +84,108 @@ function normalizeCells(fragment, schema) {
     return Fragment.from(children);
 }
 
+function wholeFigure(node) {
+    try {
+        node.check();
+    } catch {
+        return false;
+    }
+    return node.firstChild.type.name !== 'paragraph' || figureBody(node.firstChild);
+}
+
+// A copy that starts or ends inside a figure leaves the figure open, at any
+// depth, and the document cannot take it. Inner figures are closed first; then
+// a complete figure closes and a partial one gives way to its blocks.
+// Start and end count the open levels, the node's own included.
+function closeNode(node, start, end) {
+    if (node.isTextblock || node.isLeaf || (!start && !end)) return { nodes: [node], start, end };
+    const inner = closeFigures(node.content, Math.max(0, start - 1), Math.max(0, end - 1));
+    const closed = node.copy(inner.content);
+    if (node.type.name !== 'carveCaptioned') {
+        return { nodes: [closed], start: start && inner.start + 1, end: end && inner.end + 1 };
+    }
+    if (wholeFigure(closed)) return { nodes: [closed], start: 0, end: 0 };
+    const nodes = [];
+    closed.forEach(child => {
+        if (child.type.name === 'carveCaption') nodes.push(...child.content.content);
+        else nodes.push(child);
+    });
+    const depth = (edge, child) => Math.max(0, child?.type.name === 'carveCaption' ? edge - 1 : edge);
+    return { nodes, start: depth(inner.start, closed.firstChild), end: depth(inner.end, closed.lastChild) };
+}
+
+function closeFigures(content, start, end) {
+    if (!content.childCount) return { content, start, end };
+    if (content.childCount === 1) {
+        const only = closeNode(content.firstChild, start, end);
+        return { content: Fragment.from(only.nodes), start: only.start, end: only.end };
+    }
+    const first = closeNode(content.firstChild, start, 0);
+    const last = closeNode(content.lastChild, 0, end);
+    const nodes = [...first.nodes];
+    for (let index = 1; index < content.childCount - 1; index++) nodes.push(content.child(index));
+    nodes.push(...last.nodes);
+    return { content: Fragment.from(nodes), start: first.start, end: last.end };
+}
+
+// `$inline` says the loaded source held the image as text. Pasted alone on a line it is a block again.
+// The role of a line with one image or formula follows from where it lands: a caption has none.
+function asPasted(content) {
+    const nodes = [];
+    content.forEach(node => {
+        if (node.attrs.carve?.role && !/\n/.test(node.firstChild?.attrs.alt ?? node.firstChild?.attrs.value ?? '')) {
+            const { role, ...carve } = node.attrs.carve;
+            node = node.type.create({ ...node.attrs, carve: Object.keys(carve).length ? carve : null }, node.content, node.marks);
+        }
+        if (!node.isLeaf) nodes.push(node.copy(asPasted(node.content)));
+        else if (!node.attrs.carve?.$inline) nodes.push(node);
+        else {
+            const { $inline, ...carve } = node.attrs.carve;
+            nodes.push(node.type.create({ ...node.attrs, carve: Object.keys(carve).length ? carve : null }, null, node.marks));
+        }
+    });
+    return Fragment.from(nodes);
+}
+
 export function transformPasted(slice, view) {
     const { schema, selection } = view.state;
     if (selection instanceof CellSelection && !slice.content.firstChild?.type.spec.tableRole) {
-        const paragraph = schema.nodes.paragraph.create(null, inlineContent(slice.content, schema));
+        const content = inlineContent(slice.content, schema, slice.openStart);
+        // Nothing to show, so nothing to replace the cells with.
+        if (!content.size) return Slice.empty;
+        const paragraph = schema.nodes.paragraph.create(null, content);
         return new Slice(Fragment.from(paragraph), 1, 1);
     }
-    return new Slice(normalizeCells(slice.content, schema), slice.openStart, slice.openEnd);
+    const closed = closeFigures(slice.content, slice.openStart, slice.openEnd);
+    return new Slice(normalizeCells(asPasted(closed.content), schema), closed.start, closed.end);
 }
+
+export const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
+
+/** Whether deleting up to `$to` would join the rest of a comment, raw block or frontmatter into visible text. */
+export const exposesHidden = ($to) => hidden.has($to.parent.type.name) && $to.parentOffset < $to.parent.content.size;
 
 export function pasteLine(view, slice) {
     const { selection, schema, tr } = view.state;
     const { $from, $to } = selection;
     const depth = lineDepth($from);
-    if (selection instanceof CellSelection || !depth || !$from.sameParent($to)) return false;
+    if (selection instanceof CellSelection || !depth) return false;
     // Leave rectangular table pastes to prosemirror-tables.
     if (cells.has($from.node(depth).type.name) && slice.content.firstChild?.type.spec.tableRole) return false;
-    const content = inlineContent(slice.content, schema);
+    // A title or term and the block after it take pasted blocks as they are, and a comment has room behind the line.
+    if (!$from.sameParent($to) && (mixesHidden(slice.content, slice.openStart) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
+    const content = inlineContent(slice.content, schema, slice.openStart);
     if (!content.size) return true;
-    tr.replaceWith(selection.from, selection.to, content);
-    tr.setSelection(TextSelection.create(tr.doc, selection.from + content.size));
+    let at = selection.from;
+    if ($from.sameParent($to)) tr.delete(at, selection.to);
+    else if (exposesHidden($to)) return true;
+    else {
+        // What is left of the last block joins the line, as it does when the selection is deleted.
+        at = tr.deleteSelection().selection.from;
+        if (!lineDepth(tr.selection.$from)) return false;
+    }
+    tr.replaceWith(at, at, content);
+    tr.setSelection(TextSelection.create(tr.doc, at + content.size));
     view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
     return true;
 }

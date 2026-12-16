@@ -1,9 +1,13 @@
 import { Editor } from '@tiptap/core';
 import * as engine from '@markup-carve/carve';
+import { Slice } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
+import { ReplaceAroundStep } from '@tiptap/pm/transform';
 import { CarveKit, carveToProseMirror, serializeToCarve } from '../index.js';
 
-function check(source, edit, expected = source) {
-    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+function check(source, edit, expected = source, options = {}) {
+    const editor = new Editor({ extensions: [CarveKit.configure(options)], content: carveToProseMirror(source, { engine }) });
     document.body.append(editor.view.dom);
     const { view } = editor;
     const commands = new Proxy({}, { get: (_, command) => editor.commands[command] });
@@ -23,7 +27,8 @@ function check(source, edit, expected = source) {
         view.someProp('handleKeyDown', handler => handler(view, new KeyboardEvent('keydown', { key, shiftKey })));
     }
     function copy(from, to) {
-        commands.setTextSelection({ from, to });
+        if (to === undefined) commands.setNodeSelection(from);
+        else commands.setTextSelection({ from, to });
         const clipboardData = new DataTransfer();
         view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
         return [clipboardData.getData('text/html'), clipboardData.getData('text/plain')];
@@ -96,13 +101,23 @@ check(figure + '\n|= A |\n| 1 |\n', ({ select, key, commands }) => {
     commands.insertContent('2');
 }, figure + '\nAfter\n\n|= A |\n| 1 |\n| 2 |\n');
 
-for (const source of [figure, math, nested, '![a](a.png)\n%% keep\n^ Author\n']) {
-    check(source, ({ commands }) => {
-        commands.selectAll();
-        commands.toggleBold();
-        commands.setLink({ href: 'https://example.com' });
-    });
-}
+// Formatting a whole document skips the media lines, which Carve writes plain.
+check('a\n\n![a](a.png)\n%% keep\n^ Author\n\n$$`x`\n^ Formula\n', ({ commands }) => {
+    commands.selectAll();
+    commands.toggleBold();
+}, '*a*\n\n![a](a.png)\n%% keep\n^ *Author*\n\n$$`x`\n^ *Formula*\n');
+check(figure, ({ commands }) => {
+    commands.selectAll();
+    commands.setLink({ href: 'https://example.com' });
+}, '![a](a.png)\n^ [Author](https://example.com)\n');
+check('a\n\n![a](a.png)\n^ Author\n\n| b |\n\nEnd\n', ({ commands }) => {
+    commands.selectAll();
+    commands.toggleHeading({ level: 2 });
+}, '== a\n\n![a](a.png)\n^ Author\n\n| b |\n\n== End\n');
+check('![a](a.png)\n^ Author\n\nNext words\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('text', 'Author')[0] + 2, to: positions('text', 'Next words')[0] + 4 });
+    paste('<p>uu</p><p>vv</p>');
+}, '![a](a.png)\n^ Auuu vv words\n');
 check('> Hello ![a](a.png)\n^ Author\n', ({ select, commands }) => {
     select('Hello ');
     commands.toggleBlockquote();
@@ -141,6 +156,24 @@ for (const selected of [true, false]) {
         else commands.setTextSelection(at + 1);
         paste('<p>One</p><p>Two</p>');
     }, (selected ? '' : figure + '\n') + 'One\n\nTwo\n');
+}
+
+// Pasting an image over the selected one swaps the media and keeps the figure.
+for (const [source, type, expected] of [
+    [figure, 'image', '![b](b.png)\n^ Author\n'],
+    ['{#fig .wide}\n![a](a.png)\n^ /Rich/ caption\n', 'image', '{#fig .wide}\n![b](b.png)\n^ /Rich/ caption\n'],
+    ['![a](a.png)\n%% keep\n^ Author\n', 'image', '![b](b.png)\n%% keep\n^ Author\n'],
+    [nested, 'image', '> ![b](b.png)\n> ^ Inner\n^ Outer\n'],
+    ['- ![a](a.png)\n  ^ Author\n', 'image', '- ![b](b.png)\n  ^ Author\n'],
+    [math, 'carveMath', '![b](b.png)\n^ Formula\n'],
+]) {
+    for (const html of ['<img src="b.png" alt="b">', '<p><img src="b.png" alt="b"></p>',
+        '<a href="https://example.com"><img src="b.png" alt="b"></a>']) {
+        check(source, ({ positions, commands, paste }) => {
+            commands.setNodeSelection(positions(type)[0]);
+            paste(html);
+        }, expected);
+    }
 }
 
 const unguarded = new Editor({
@@ -237,7 +270,54 @@ check('Plain text\n', ({ select, commands }) => {
     commands.toggleCodeBlock();
 }, '```\nPlain text\n```\n');
 
-// Intentional id edits and undo, conversions over a selection, line breaks into code.
+// A paste over a selection from a figure's media line into its caption or past
+// the figure keeps every pasted line and the unselected rest.
+const pictured = '![img](a.png)\n^ Caption\n\nNext\n';
+const fromImage = ({ positions, commands }, to) => {
+    commands.setTextSelection({ from: positions('image')[0], to });
+};
+check(pictured, (helpers) => {
+    fromImage(helpers, helpers.positions('text', 'Caption')[0] + 1);
+    helpers.paste('', 'abc\ndef');
+}, 'abc\n\ndef\n\naption\n\nNext\n');
+check(pictured, (helpers) => {
+    fromImage(helpers, helpers.positions('text', 'Next')[0] + 2);
+    helpers.paste('', 'foo\nbar');
+}, 'foo\n\nbarxt\n');
+check(pictured, (helpers) => {
+    fromImage(helpers, helpers.positions('text', 'Caption')[0] + 1);
+    helpers.paste('one <strong>two</strong>');
+}, 'one *two*\n\naption\n\nNext\n');
+check(pictured, (helpers) => {
+    helpers.commands.setTextSelection({ from: helpers.positions('image')[0] + 1, to: helpers.positions('text', 'Caption')[0] + 1 });
+    helpers.paste('', 'abc');
+}, '![img](a.png)\n\nabc\n\naption\n\nNext\n');
+check(pictured, (helpers) => {
+    fromImage(helpers, helpers.positions('text', 'Next')[0] + 2);
+    helpers.paste('', 'foo\nbar');
+    helpers.commands.insertContent('!');
+}, 'foo\n\nbar!xt\n');
+
+// Copied figures and ids paste as the document can take them.
+check('![img](a.png)\n^ Caption\n\nNext\n\nZiel\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Caption')[0] + 2, positions('text', 'Next')[0] + 2);
+    commands.setTextSelection(positions('text', 'Ziel')[0] + 4);
+    paste(html, text);
+}, '![img](a.png)\n^ Caption\n\nNext\n\nZielption\n\nNe\n');
+check('![img](a.png)\n^ Caption\n\nZiel\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('image')[0], positions('text', 'Caption')[0] + 7);
+    commands.setTextSelection(positions('text', 'Ziel')[0] + 4);
+    paste(html, text);
+}, '![img](a.png)\n^ Caption\n\nZiel\n\n![img](a.png)\n^ Caption\n');
+check('Vorher\n\n{#test}\n## Test\n\nNext\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Vorher')[0] + 6, positions('text', 'Next')[0] + 2);
+    commands.setTextSelection(positions('text', 'Next')[0] + 4);
+    paste(html, text);
+}, 'Vorher\n\n{#test}\n## Test\n\nNext\n\n== Test\n\nNe\n');
+
+// Review cases: intentional id edits and undo, pastes that replace their
+// original, block structure and caption numbers in figure pastes, conversions
+// over a selection, line breaks into code, and a second figure at the boundary.
 check('{#old}\n## Title\n', ({ commands, select }) => {
     select('Title');
     commands.updateAttributes('heading', { carve: { attrs: { id: 'new' } } });
@@ -247,6 +327,24 @@ check('## Title\n', ({ commands, select }) => {
     commands.updateAttributes('heading', { carve: { attrs: { id: 'x' } } });
     commands.undo();
 });
+check('{#old}\n## Title\n', ({ commands, copy, paste, view }) => {
+    const [html, text] = copy(0, view.state.doc.content.size);
+    commands.selectAll();
+    paste(html, text);
+});
+check(pictured, (helpers) => {
+    fromImage(helpers, helpers.positions('text', 'Caption')[0] + 1);
+    helpers.paste('<hr>');
+}, '***\n\naption\n\nNext\n');
+check(pictured, (helpers) => {
+    fromImage(helpers, helpers.positions('text', 'Caption')[0] + 1);
+    helpers.paste('<table><tr><td>X</td><td>Y</td></tr></table>');
+}, '| X | Y |\n\naption\n\nNext\n');
+check('![a](a.png)\n^ Fig #: hi\n\n![b](b.png)\n^ Other\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('image')[0], positions('text', ': hi')[0] + 4);
+    commands.setTextSelection({ from: positions('image')[1], to: positions('text', 'Other')[0] + 1 });
+    paste(html, text);
+}, '![a](a.png)\n^ Fig #: hi\n\n![a](a.png)\n^ Fig #: hi\n\nther\n');
 check('Text ![a](a.png) Ende.\n', ({ commands, positions }) => {
     commands.setTextSelection({ from: positions('text', 'Text ')[0], to: positions('text', ' Ende.')[0] + 6 });
     commands.toggleCodeBlock();
@@ -255,6 +353,10 @@ check('One\\\nTwo\n', ({ select, commands }) => {
     select('One');
     commands.toggleCodeBlock();
 }, '```\nOne\nTwo\n```\n');
+check('![a](a.png)\n^ A\n\n![b](b.png)\n^ B\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('image')[1] });
+    paste('', 'Hey');
+}, 'Hey\n\n![b](b.png)\n^ B\n');
 check('## Title\n', ({ commands, select }) => {
     select('Title');
     commands.insertContent('X');
@@ -262,6 +364,18 @@ check('## Title\n', ({ commands, select }) => {
     commands.undo();
 });
 
+// Review round 2 cases.
+check('{#h}\n## Title\n', ({ positions, commands, copy, paste }) => {
+    const from = positions('text', 'Title')[0];
+    const [html, text] = copy(from, from + 5);
+    commands.setTextSelection({ from, to: from + 5 });
+    paste(html, text);
+}, '{#h}\n## Title\n');
+check('![a](a.png)\n^ Fig #: Caption\n\nNext\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Fig ')[0], positions('text', 'Next')[0] + 2);
+    commands.setTextSelection(positions('text', 'Next')[0]);
+    paste(html, text);
+}, '![a](a.png)\n^ Fig #: Caption\n\nFig 1: Caption\n\nNeNext\n');
 check('X ![a](a.png) Text\n', ({ positions, commands }) => {
     commands.setTextSelection({ from: positions('image')[0], to: positions('text', ' Text')[0] + 5 });
     commands.toggleCodeBlock();
@@ -274,6 +388,10 @@ check('```\ncode\n```\n\n![img](a.png)\n', ({ select, key }) => {
     select('code');
     key('Delete');
 });
+check('![img](a.png)\n^ Caption\n\n{#n}\n## Next\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('image')[0] + 1, to: positions('text', 'Next')[0] + 2 });
+    paste('', 'hi\nthere');
+}, '![img](a.png)\n\nhi\n\nthere\n\n{#n}\n== xt\n');
 check('{#old}\n## Title\n', ({ commands, select, view }) => {
     select('Title');
     view.dispatch(view.state.tr);
@@ -294,35 +412,118 @@ check('## Eins\n\n{#b}\n## Zwei\n\n{#c}\n## Drei\n', ({ positions, commands }) =
         return true;
     });
 });
+check('![a](a.png)\n^ Fig #: Eins\n\n![b](b.png)\n^ Fig #: Zwei\n', ({ positions, commands, key, paste }) => {
+    commands.setNodeSelection(positions('carveCaptioned')[0]);
+    commands.deleteSelection();
+    const image = positions('image')[0];
+    commands.setTextSelection({ from: image, to: positions('text', 'Fig ')[0] + 4 });
+    paste('', 'X');
+}, 'X\n\n1: Zwei\n');
+check(pictured, (helpers) => {
+    helpers.commands.setTextSelection({ from: helpers.positions('image')[0], to: helpers.positions('text', 'Caption')[0] + 1 });
+    helpers.paste('<hr>');
+    helpers.commands.insertContent('typed');
+}, '***\n\ntypedaption\n\nNext\n');
 
+// Review round 3 cases.
+check('![img](a.png)\n^ Caption\n\nZiel\n', ({ positions, commands, copy, paste }) => {
+    const at = positions('text', 'Caption')[0];
+    const [html, text] = copy(at + 1, at + 4);
+    commands.setTextSelection(positions('text', 'Ziel')[0] + 4);
+    paste(html, text);
+}, '![img](a.png)\n^ Caption\n\nZielapt\n');
 check('| Zelle |\n\n{#h}\n## Titel\n', ({ positions, commands }) => {
     commands.setTextSelection({ from: positions('text', 'Zelle')[0] + 2, to: positions('text', 'Titel')[0] + 2 });
     commands.deleteSelection();
 });
+check('> ![a](a.png)\n> ^ Innen\n\nNach\n\n![b](b.png)\n^ Ziel\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Innen')[0] + 1, positions('text', 'Nach')[0] + 2);
+    commands.setTextSelection({ from: positions('image')[1], to: positions('text', 'Ziel')[0] + 1 });
+    paste(html, text);
+}, '> ![a](a.png)\n> ^ Innen\n\nNach\n\n> nnen\n\nNa\n\niel\n');
+check('```\ncode\n```\n\n![a](a.png)\n^ Fig #: Caption\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Fig ')[0] + 1 });
+    paste('', 'abc');
+}, '```\ncode\n```\n\nabc\n\nig 1: Caption\n');
+check('![a](a.png)\n^ Fig #: Eins\n\n![b](b.png)\n^ Fig #: Zwei\n\nZiel\n', ({ positions, commands, copy, paste }) => {
+    commands.setNodeSelection(positions('carveCaptioned')[0]);
+    commands.deleteSelection();
+    const [html, text] = copy(positions('text', 'Fig ')[0], positions('text', 'Ziel')[0] + 2);
+    commands.setTextSelection(positions('text', 'Ziel')[0] + 4);
+    paste(html, text);
+}, '![b](b.png)\n^ Fig #: Zwei\n\nZielFig 1: Zwei\n\nZi\n');
 check('%% note\n\nText %% tail\n', ({ positions, commands, key }) => {
     commands.setTextSelection(positions('text', 'Text')[0]);
     key('Backspace');
 });
 
-// An anchor never moves into a comment; deleting a table beside code is no join.
+// Review round 4 cases.
 check('%% note\n\n{#h}\n## Titel\n', ({ positions, commands, key }) => {
     commands.setTextSelection(positions('text', 'Titel')[0]);
     key('Backspace');
 });
+check('![img](a.png)\n^ Caption\n\n%% Secret note\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Secret note')[0] + 2 });
+    paste('', 'one\ntwo');
+}, 'one\n\ntwo\n\n%% cret note\n');
 check('| ![i](i.png) |\n\n```\ncode\n```\n', ({ positions, commands }) => {
     commands.setTextSelection(positions('image')[0]);
     commands.deleteTable();
 }, '```\ncode\n```\n');
+check('{.photo}\n![p](p.png)\n\nNach\n\n![img](a.png)\n^ Caption\n', ({ positions, commands, view, paste }) => {
+    commands.setTextSelection({ from: 1, to: positions('text', 'Nach')[0] + 2 });
+    const data = new DataTransfer();
+    view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+    commands.setTextSelection({ from: positions('image')[1], to: positions('text', 'Caption')[0] + 1 });
+    paste(data.getData('text/html'), data.getData('text/plain'));
+}, '{.photo}\n![p](p.png)\n\nNach\n\n{.photo}\n![p](p.png)\n\nNa\n\naption\n');
+check('![img](a.png)\n%% hey\n^ Caption\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('image')[0] + 1, to: positions('text', 'Caption')[0] + 1 });
+    paste('<hr>');
+}, '![img](a.png)\n\n***\n\naption\n');
 
-// A list toggle keeps both anchors; Backspace before an image after code is refused.
+// Review round 5 cases.
 check('{#h}\n## Title\n\n{#q}\n- one\n', ({ select, commands }) => {
     select('Title');
     commands.toggleBulletList();
 }, '{#q}\n- {#h}\n  Title\n- one\n');
+check('> ![a](a.png)\n> ^ Inner\n^ Outer\n\nNext\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Inner')[0] + 2, positions('text', 'Next')[0] + 1);
+    commands.setTextSelection(positions('text', 'Next')[0] + 4);
+    paste(html, text);
+}, '> ![a](a.png)\n> ^ Inner\n^ Outer\n\nNext\n\n> ner\n^ Outer\n\nN\n');
+check('- First\n  - Second\n\n![img](a.png)\n^ Caption\n', ({ positions, commands, copy, paste }) => {
+    const at = positions('text', 'Second')[0];
+    const [html, text] = copy(at + 1, at + 4);
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Caption')[0] + 1 });
+    paste(html, text);
+}, '- First\n  - Second\n\n\n\n- eco\n\naption\n');
+check('%% hidden\n\n![img](a.png)\n^ Caption\n\nVisible\n', ({ positions, commands, copy, paste }) => {
+    const at = positions('text', 'hidden')[0];
+    const [html, text] = copy(at, at + 6);
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Visible')[0] + 1 });
+    paste(html, text);
+}, '%% hidden\n\n%% hidden\n\nisible\n');
+check('Before\n\n{#h}\n> Title\n\nAfter\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Before')[0] + 2, positions('text', 'After')[0] + 2);
+    commands.setTextSelection({ from: positions('text', 'Before')[0] + 2, to: positions('text', 'Title')[0] + 2 });
+    paste(html, text);
+}, 'Before\n\n{#h}\n> Title\n\nAftle\n\nAfter\n');
+check('{#h}\n## Heading\n\nNext\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Heading')[0], positions('text', 'Next')[0] + 4);
+    const at = positions('text', 'Heading')[0];
+    commands.setTextSelection({ from: at, to: at + 7 });
+    paste(html, text);
+}, '{#h}\n## Heading\n\nNext\n\nNext\n');
 check('```\ncode\n```\n\n![img](a.png)\n', ({ positions, commands, key }) => {
     commands.setTextSelection(positions('image')[0]);
     key('Backspace');
 });
+check('![a](a.png)\n^ Eq $`x` #: one\n\n![b](b.png)\n^ Eq $`y` #: two\n\nZiel\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', ': two')[0] - 1, positions('text', 'Ziel')[0] + 1);
+    commands.setTextSelection(positions('text', 'Ziel')[0] + 4);
+    paste(html, text);
+}, '![a](a.png)\n^ Eq $`x` #: one\n\n![b](b.png)\n^ Eq $`y` #: two\n\nZiel1: two\n\nZ\n');
 // A list toggle over blocks with ids resets them before wrapping (clearNodes): the ids
 // stay, also through a later heading over some of the items.
 check('{#a}\n## Eins\n\n{#b .x}\nZwei\n\n{#c}\n> Quote\n', ({ commands, view }) => {
@@ -333,6 +534,26 @@ check('{#a}\n## Eins\n\n{#b .x}\nZwei\n\n{#c}\n> Quote\n', ({ commands, view }) 
     commands.toggleHeading({ level: 2 });
 }, '- {#a}\n  Eins\n\n{#b .x}\nZwei\n\n{#c}\n== Quote\n');
 
+// Review round 6 cases.
+check('![img](a.png)\n^ Caption\n\n| Target | Other |\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Target')[0] + 2 });
+    paste('<hr>');
+}, '***\n\n| rget | Other |\n');
+check('> - Eins\n>   - Zwei\n^ Caption\n\nZiel\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Zwei')[0] + 1, positions('text', 'Caption')[0] + 3);
+    commands.setTextSelection(positions('text', 'Ziel')[0] + 4);
+    paste(html, text);
+}, '> - Eins\n>   - Zwei\n^ Caption\n\nZielwei\n\nCap\n');
+check('Before\n\n{#h}\n## Title\n\nAfter\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Before')[0] + 6, positions('text', 'After')[0] + 2);
+    commands.setTextSelection(positions('text', 'Title')[0]);
+    paste(html, text);
+}, 'Before\n\n{#h}\n## Title\n\nAfTitle\n\nAfter\n');
+check('- Eins\n  - Zwei\n\n  ***\n\n  Drei\n\n![img](a.png)\n^ Caption\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Zwei')[0] + 1, positions('text', 'Drei')[0] + 2);
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Caption')[0] + 1 });
+    paste(html, text);
+}, '- Eins\n  - Zwei\n\n  ***\n\n  Drei\n\n\n\n- wei\n\n***\n\nDr\n\naption\n');
 check('{#old}\n## Title\n', ({ select, commands }) => {
     select('Title');
     commands.command(({ tr, commands: chained }) => {
@@ -446,4 +667,345 @@ check('One\n\n%% note\n\nVis\n', ({ positions, commands, copy, paste }) => {
     const [html, text] = copy(positions('text', 'One')[0] + 1, positions('text', 'note')[0] + 2);
     commands.setTextSelection(positions('text', 'Vis')[0] + 2);
     paste(html, text);
+});
+
+// Open findings of the clipboard review: a partial figure around a repaired one, an empty media
+// line, a number pasted into a caption, duplicate ids the document already had, and the id of a
+// block a paste cuts into.
+const at = (positions, type, index = 0) => positions(type)[index];
+check('> ![a](a.png)\n> ^ Fig #: in\n^ Out\n\n![b](b.png)\n^ Other\n\nEnd\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(at(positions, 'image') + 1, positions('text', ': in')[0] + 2);
+    commands.setTextSelection({ from: at(positions, 'image', 1) + 1, to: positions('text', 'Other')[0] + 2 });
+    paste(html, text);
+}, '> ![a](a.png)\n> ^ Fig #: in\n^ Out\n\n![b](b.png)\n\n> Fig 1:\n\nher\n\nEnd\n');
+check('![a](a.png)\n^ Caption\n\nEnd\n\n![b](b.png)\n^ B\n', ({ positions, select, copy, paste }) => {
+    const [html, text] = copy(at(positions, 'image') + 1, positions('text', 'Caption')[0] + 3);
+    select('End');
+    paste(html, text);
+}, '![a](a.png)\n^ Caption\n\nEnd\n\nCap\n\n![b](b.png)\n^ B\n');
+check('![a](a.png)\n^ Fig #: hello\n\n![b](b.png)\n^ Other\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'Fig ')[0], positions('text', ': hello')[0] + 7);
+    const other = positions('text', 'Other')[0];
+    commands.setTextSelection({ from: other, to: other + 5 });
+    paste(html, text);
+}, '![a](a.png)\n^ Fig #: hello\n\n![b](b.png)\n^ Fig #: hello\n');
+check('{#dup}\n== A\n\n{#dup}\n== B\n\nC\n', ({ select, paste }) => {
+    select('C');
+    paste('', 'x');
+}, '{#dup}\n== A\n\n{#dup}\n== B\n\nCx\n');
+check('![a](a.png)\n^ Cap\n\n{#t}\n== Target\n', ({ positions, commands, copy, paste }) => {
+    const target = positions('text', 'Target')[0];
+    const [html, text] = copy(target, target + 3);
+    commands.setTextSelection({ from: at(positions, 'image'), to: target + 1 });
+    paste(html, text);
+}, '== Tar\n\n{#t}\n== arget\n');
+// Findings on wrappers, anchors and numbers that a review turned up.
+check('{#hr}\n***\n\nNext\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection(positions('text', 'Next')[0] + 4);
+    paste('<p>one</p>');
+}, '{#hr}\n***\n\nNextone\n');
+check('{#q}\n> :: A\n> :  Description\n', ({ commands }) => {
+    commands.setNodeSelection(1);
+    commands.lift('blockquote');
+}, '{#q}\n:: A\n: Description\n');
+check('{#q}\n> ::: note "News"\n> Body\n> :::\n', ({ commands }) => {
+    commands.setNodeSelection(1);
+    commands.lift('blockquote');
+}, '{#q}\n::: note "News"\nBody\n:::\n');
+check('> ![a](a.png)\n> ^ Author\n', ({ commands }) => {
+    commands.selectAll();
+    commands.toggleHeading({ level: 2 });
+}, '> ![a](a.png)\n> ^ Author\n');
+check('{#h}\n## Foo\n', ({ commands, paste }) => {
+    commands.selectAll();
+    paste('<p>BA</p><p>NonFoo</p>');
+}, 'BA\n\nNonFoo\n');
+check('![a](a.png)\n^ Fig #: one\n\nText\n\n![b](b.png)\n^ Fig #: two\n', ({ positions, commands }) => {
+    commands.setNodeSelection(positions('carveCaptioned')[0]);
+    commands.deleteSelection();
+    commands.setTextSelection({ from: positions('text', 'Text')[0] + 4, to: positions('text', 'Fig ')[0] + 4 });
+    commands.deleteSelection();
+}, 'Text1: two\n');
+check('::: note "News"\nBody\n:::\n\n![a](a.png)\n^ Caption\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'News')[0], positions('text', 'News')[0] + 2);
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Caption')[0] + 1 });
+    paste(html, text);
+    commands.insertContent('x');
+}, '::: note "News"\nBody\n:::\n\nNex\n\naption\n');
+check('{#q}\n> {#u}\n> :: Term\n> : Example\n', ({ commands }) => {
+    commands.setNodeSelection(1);
+    commands.lift('blockquote');
+}, '{#u}\n:: Term\n: {#q}\n  Example\n');
+check('{#old}\n== Title\n', ({ commands }) => commands.setContent('<h2>New</h2><p>Title</p>'), '== New\n\nTitle\n');
+check('![a](a.png)\n^ Fig #*hello*\n\nText\n', ({ positions, commands }) => {
+    commands.insertContentAt(positions('text', 'Text')[0] + 4, 'x');
+}, '![a](a.png)\n^ Fig #*hello*\n\nTextx\n');
+check('![a](a.png)\n^ Author\n\n$$`a\nb`\n', ({ positions, commands, copy, paste }) => {
+    const formula = positions('carveMath')[0];
+    const [html, text] = copy(formula, formula + 1);
+    commands.setNodeSelection(positions('image')[0]);
+    paste(html, text);
+}, '$$`a\nb`\n\n$$`a\nb`\n');
+check('> [![x](x.png)](https://example.com)\n^ Author\n', ({ commands, positions }) => {
+    commands.setTextSelection(positions('image')[0]);
+    commands.toggleBlockquote();
+}, '[![x](x.png)](https://example.com)\n\nAuthor\n');
+check('Text\n\n{#c}\n```\n```\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('codeBlock')[0]);
+    commands.setTextSelection(1);
+    paste(html, text);
+}, '```\n```\n\nText\n\n{#c}\n```\n```\n');
+check('{#q}\n> Quoted text\n\n{#s}\n> Cut\n>\n> Second\n', ({ positions, commands, key }) => {
+    commands.setTextSelection({ from: positions('text', 'Quoted text')[0] + 6, to: positions('text', 'Cut')[0] + 3 });
+    key('Enter');
+}, '{#q}\n> Quoted\n>\n> {#s}\n> Second\n');
+check('![a](a.png)\n^ Fig #: One\n\n![b](b.png)\n^ Fig #: Two\n', ({ positions, commands, key }) => {
+    const [first, second] = positions('carveInline');
+    commands.setTextSelection({ from: first + 1, to: second });
+    key('Enter');
+}, '![a](a.png)\n^ Fig # 2: Two\n');
+for (const act of [({ key }) => key('Enter'), ({ paste }) => paste('<p>uu</p><p>vv</p>')]) {
+    check('![a](a.png)\n^ Caption\n\n%% Secret note\n\nEnd\n', (tools) => {
+        const { positions, commands } = tools;
+        commands.setTextSelection({ from: positions('text', 'Caption')[0] + 3, to: positions('text', 'Secret note')[0] + 3 });
+        act(tools);
+    });
+}
+check('> ![a](a.png)\n> ^ Caption\n\n***\n\nText\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Text')[0] });
+    paste('<p>Hey</p>');
+}, '> Hey\n\nText\n');
+check('![a](a.png)\n^ Caption\n\n::: note "News"\nBody\n:::\n', ({ commands }) => {
+    commands.selectAll();
+    commands.toggleHeading({ level: 2 });
+}, '![a](a.png)\n^ Caption\n\n::: note "News"\n== Body\n:::\n');
+check('> ![a](a.png)\n> ^ Caption\n\n> ***\n\n***\n\nText\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Text')[0] });
+    paste('<p>Hey</p>');
+}, '> Hey\n\nText\n');
+check('$$`x`\n^ Formula\n\nAfter\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('carveMath')[0]);
+    const caption = positions('text', 'Formula')[0];
+    commands.setTextSelection({ from: caption, to: caption + 7 });
+    paste(html, text);
+}, '$$`x`\n^ $$`x`\n\nAfter\n');
+check('- Nested\n\n{#l}\n* ***\n\nMid\n', ({ positions, commands, view }) => {
+    view.dispatch(view.state.tr.insert(positions('horizontalRule')[0] + 1, view.state.schema.nodes.paragraph.create()));
+    commands.setTextSelection({ from: positions('text', 'Nested')[0] + 2, to: positions('horizontalRule')[0] + 2 });
+    commands.toggleOrderedList();
+}, '{#l}\n. Nested\n. ***\n\nMid\n');
+check('![a](a.png)\n%% note\n^ Caption\n', ({ positions, commands }) => {
+    const [image] = positions('image');
+    commands.setTextSelection({ from: image + 1, to: image + 3 });
+    commands.toggleBold();
+});
+for (const [first, saved] of [['First', '{#a .red}\nFirstTitle\n'], ['{#f}\nFirst', null]]) {
+    const source = `${first}\n\n{#a .red}\n= Title\n`;
+    check(source, ({ commands, select, view, positions }) => {
+        commands.setTextSelection(positions('text', 'Title')[0]);
+        view.dom.editor.chain().clearNodes().joinBackward().run();
+    }, saved ?? source);
+}
+check('One\n\n{#r}\n***\n\nTwo\n', ({ view, positions }) => {
+    const rule = positions('horizontalRule')[0];
+    const { tr } = view.state;
+    view.dispatch(tr.insert(0, tr.doc.nodeAt(rule)).setMeta('uiEvent', 'drop'));
+}, '***\n\nOne\n\n{#r}\n***\n\nTwo\n');
+const panels = '::: figure\n![a](a.png)\n^ Panel #\n\n![b](b.png)\n^ B\n:::\n^ Fig #\n\nEnd\n';
+check(panels, ({ positions, commands, copy, paste, select }) => {
+    const number = positions('carveInline')[0];
+    const [html, text] = copy(number, number + 1);
+    select('End');
+    paste(html, text);
+}, panels.replace('End', 'End#'));
+check('::: figure\n![a](a.png)\n\n![b](b.png)\n:::\n^ Two\n\nEnd\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('carveCaptioned')[0]);
+    commands.setTextSelection(positions('image')[0] + 1);
+    paste(html, text);
+}, '::: figure\n![a](a.png)\n\n![a](a.png)\n\n![b](b.png)\n\nTwo\n\n![b](b.png)\n:::\n^ Two\n\nEnd\n');
+check('m\n\n%% note\n\n- L\n', ({ view, positions }) => {
+    const { bulletList, listItem } = view.state.schema.nodes;
+    const [list] = positions('bulletList');
+    const { doc, tr } = view.state;
+    view.dispatch(tr.replaceWith(0, doc.content.size, bulletList.create(null, [listItem.create(null, [doc.child(0), doc.child(1)]), doc.nodeAt(list).firstChild])).setMeta('carveSetContent', true));
+}, '- m\n\n  %% note\n\n- L\n');
+check('> ```=html\n> <b>x</b>\n> ```\n\nText ![in](b.png) more\n', ({ positions, commands, key, view }) => {
+    commands.setTextSelection(positions('text', 'Text ')[0]);
+    key('Backspace');
+    // Tiptap 2 moves the paragraph into the quote instead, which is fine.
+    if (view.state.doc.nodeAt(positions('carveRawBlock')[0]).textContent !== '<b>x</b>\n') throw Error('text went into the raw block');
+    commands.undo();
+});
+for (const [open, close] of [['::: note\n', ':::\n'], [':::\n', ':::\n']]) {
+    check(`{#q}\n${open}Hello\n\nBye\n${close}`, ({ positions, view }) => {
+        view.dispatch(view.state.tr.delete(positions('text', 'Hello')[0], positions('text', 'Bye')[0] + 3));
+        view.dispatch(view.state.tr.insertText('New'));
+    }, `{#q}\n${open}New\n${close}`);
+}
+check('![a](a.png)\n^ Author\n\n::: note "News"\nBody\n:::\n', ({ positions, commands }) => {
+    commands.setTextSelection({ from: positions('text', 'Author')[0] + 2, to: positions('text', 'News')[0] + 2 });
+    commands.toggleHeading({ level: 2 });
+});
+for (const first of ['![a](a.png)\n^ A', '{#p}\n![a](a.png)\n^ A', '%% note', '> Quote', '- item']) {
+    check(`Start\n\n{#g .wide}\n::: figure\n${first}\n\n![b](b.png)\n:::\n`, ({ view, positions }) => {
+        const [group] = positions('carveFigureGroup');
+        const { tr } = view.state;
+        const node = tr.doc.nodeAt(group);
+        const outer = node.type.create(null, [tr.doc.child(0), node]);
+        view.dispatch(tr.replaceWith(0, tr.doc.content.size, outer).setMeta('uiEvent', 'drop'));
+    }, `:::: figure\nStart\n\n{#g}\n::: wide\n${first}\n\n![b](b.png)\n:::\n::::\n`);
+}
+check('%% Hello\n\nHello\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('carveComment')[0]);
+    const from = positions('text', 'Hello')[1];
+    commands.setTextSelection({ from, to: from + 5 });
+    paste(html, text);
+}, '%% Hello\n\n%% Hello\n');
+check('![a](a.png)\n^ Caption\n\n%% secret\n\nAfter\n', ({ positions, commands, copy, paste, view }) => {
+    const from = positions('text', 'Caption')[0] + 3;
+    const to = positions('text', 'After')[0] + 2;
+    const [html, text] = copy(from, to);
+    commands.setTextSelection({ from, to });
+    paste(html, text);
+    if (view.state.doc.child(0).textContent.includes('secret')) throw Error('the comment is visible');
+    positions('carveComment');
+    commands.undo();
+});
+check('![a](a.png)\n^ X\n\n%% secret\n\nAfter\n', ({ positions, select, copy, paste }) => {
+    const [html, text] = copy(positions('carveComment')[0] - 1, positions('text', 'After')[0] + 5);
+    select('X', true);
+    paste(html, text);
+}, '![a](a.png)\n^ After\n\n%% secret\n\nAfter\n');
+check('Start\n\n{#g .wide}\n::: figure\n{#x}\n![a](a.png)\n:::\n', ({ view, positions }) => {
+    const { tr } = view.state;
+    const node = tr.doc.nodeAt(positions('carveFigureGroup')[0]);
+    view.dispatch(tr.replaceWith(0, tr.doc.content.size, node.type.create(null, [tr.doc.child(0), node])).setMeta('uiEvent', 'drop'));
+}, ':::: figure\nStart\n\n{#g}\n::: wide\n{#x}\n![a](a.png)\n:::\n::::\n');
+check('- One\n\n::: figure\n![a](a.png)\n^ A\n\n![b](b.png)\n^ B\n:::\n^ Both\n', ({ commands }) => {
+    commands.selectAll();
+    commands.toggleHeading({ level: 2 });
+}, '== One\n\n::: figure\n![a](a.png)\n^ A\n\n![b](b.png)\n^ B\n:::\n^ Both\n');
+for (const [offset, one] of [[0, 'One'], [2, 'O']]) check('- [ ] One\n-{#t} [x] Two\n', ({ positions, commands, key }) => {
+    commands.setTextSelection({ from: positions('text', 'One')[0] + 3 - offset, to: positions('text', 'Two')[0] });
+    key('Enter');
+}, `- [ ] ${one}\n-{#t} [x] Two\n`);
+check('![a](a.png)\n^ Fig #: A\n\n![b](b.png)\n^ Fig #: B\n', ({ positions, commands, copy, paste }) => {
+    const [first, second] = positions('carveInline');
+    const [html, text] = copy(first, first + 1);
+    commands.setTextSelection(second - 4);
+    paste(html, text);
+}, '![a](a.png)\n^ Fig #: A\n\n![b](b.png)\n^ 1Fig #: B\n');
+check('::: note "First"\nNext\n:::\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('text', 'First')[0] + 1, to: positions('text', 'Next')[0] + 1 });
+    paste('<p>X</p><p>Y</p>');
+}, '::: note "FX"\nYext\n:::\n');
+check('- == One\n- Two\n\nLast\n\n![a](a.png)\n^ Caption\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('text', 'One')[0] + 1, positions('text', 'Last')[0] + 3);
+    const caption = positions('text', 'Caption')[0];
+    commands.setTextSelection({ from: positions('image')[0], to: caption + 3 });
+    paste(html, text);
+    const { $from } = view.state.selection;
+    if ($from.parent.textContent.slice(0, $from.parentOffset) !== 'Las') throw Error(`caret after ${$from.parent.textContent.slice(0, $from.parentOffset)}`);
+    commands.undo();
+});
+check('![a](a.png)\n^ Caption\n\nAfter\n\n> %% hidden\n>\n> ***\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('blockquote')[0]);
+    commands.setTextSelection({ from: positions('text', 'Caption')[0] + 3, to: positions('text', 'After')[0] + 2 });
+    paste(html, text);
+    if (view.state.doc.child(0).textContent.includes('hidden')) throw Error('the comment is visible');
+    commands.undo();
+});
+check('- [ ] One\n- [ ] Middle\n\n  - Nested\n-{#t} [x] Two\n', ({ positions, commands, key }) => {
+    commands.setTextSelection({ from: positions('text', 'One')[0] + 1, to: positions('text', 'Two')[0] });
+    key('Enter');
+}, '- [ ] O\n-{#t} [x] Two\n');
+check('![a](a.png)\n^ A\n\nRest ![x](x.png){#x} end\n', ({ positions, commands, copy, paste }) => {
+    const [figure, image] = positions('image');
+    const [html, text] = copy(image);
+    commands.setTextSelection({ from: figure, to: positions('text', 'Rest ')[0] + 1 });
+    paste(html, text);
+}, '![x](x.png)est ![x](x.png){#x} end\n');
+check('::: figure\n![a](a.png)\n^ A\n\n![b](b.png)\n:::\n^ Fig #: Both\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('carveCaptioned')[0]);
+    commands.setTextSelection(positions('image')[1] + 1);
+    paste(html, text);
+    positions('text', 'Fig 1: Both');
+    commands.undo();
+});
+for (const [block, lifted] of [['::: |\n> Hello\n> :::', '{#q}\n::: |\nHello\n:::\n'], ['```=html\n> x\n> ```', '{#q}\n```=html\nx\n```\n'], ['%% note', null]]) {
+    const source = `{#q}\n> ${block}\n`;
+    check(source, ({ view, positions }) => {
+        const quote = view.state.doc.firstChild;
+        view.dispatch(view.state.tr.step(new ReplaceAroundStep(0, quote.nodeSize, 1, quote.nodeSize - 1, Slice.empty, 0, true)));
+    }, lifted ?? source);
+}
+check('![a](a.png)\n^ C\n\nx ![b] y\n\n[b]: data:image/png;base64,AA\n', ({ positions, commands, copy, paste }) => {
+    const [figure, image] = positions('image');
+    const [html, text] = copy(image);
+    commands.setNodeSelection(figure);
+    paste(html, text);
+}, '![b][]\n^ C\n\nx ![b] y\n\n[b]: data:image/png;base64,AA\n');
+check('{#old}\n::: note\nBody\n:::\n', ({ view }) => {
+    const { tr, schema } = view.state;
+    tr.setNodeAttribute(0, 'carve', { ...tr.doc.firstChild.attrs.carve, attrs: { id: 'new' } });
+    view.dispatch(tr.insert(0, schema.nodes.paragraph.create(null, schema.text('Before'))));
+}, 'Before\n\n{#new}\n::: note\nBody\n:::\n');
+check('{#h}\n= Title\n', ({ commands, positions }) => {
+    commands.setTextSelection(positions('text', 'Title')[0]);
+    commands.clearNodes();
+}, 'Title\n', { editingRules: false });
+for (const [second, kept, saved] of [['Caption', 1, 'aption\n'], ['Fig #: Two', 4, '2: Two\n']]) {
+    const first = second.replace('Two', 'One');
+    check(`![a](a.png)\n^ ${first}\n\n![b](b.png)\n^ ${second}\n`, ({ positions, commands, key, view }) => {
+        const captions = positions('carveCaption');
+        commands.setTextSelection({ from: positions('image')[0], to: captions[1] + 2 + kept });
+        key('Enter');
+        if (view.state.doc.textContent.trim() !== saved.trim()) throw Error(String(view.state.doc));
+        commands.undo();
+    });
+}
+for (const [marker, end] of [['- ', '- End\n'], ['. ', '. End\n'], ['- [x] ', '- [x] End\n']]) {
+    check(`Begin\n\n${marker}One\n\n${marker}End\n`, ({ positions, commands, key }) => {
+        commands.setTextSelection({ from: positions('text', 'Begin')[0] + 1, to: positions('text', 'End')[0] });
+        key('Enter');
+    }, `B\n\n${end}`);
+}
+for (const [from, start, saved] of [
+    ['![a](a.png)\n^ Caption', positions => positions('text', 'Caption')[0] + 1, '![a](a.png)\n^ C'],
+    ['![a](a.png)\n^ Caption', positions => positions('image')[0], null],
+    ['![a](a.png)\n^ Caption', positions => positions('image')[0] + 1, '![a](a.png)'],
+    ['::: note "Title"\nBody\n:::', positions => positions('text', 'Title')[0] + 1, '::: note "T"\n\n:::'],
+]) {
+    check(`${from}\n\n-{#t} [x] Two\n`, ({ positions, commands, key }) => {
+        commands.setTextSelection({ from: start(positions), to: positions('text', 'Two')[0] });
+        key('Enter');
+    }, `${saved ? `${saved}\n\n` : ''}-{#t} [x] Two\n`);
+}
+check('![a](a.png)\n^ Caption\n\nAfter\n\n> %% Secret note\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('blockquote')[0]);
+    commands.setTextSelection({ from: positions('text', 'Caption')[0] + 3, to: positions('text', 'After')[0] + 2 });
+    paste(html, text);
+    if (view.state.doc.child(0).textContent.includes('Secret')) throw Error('the comment is visible');
+    commands.undo();
+});
+check('| abc | def |\n\n%% hidden\n', ({ positions, view, copy, paste }) => {
+    const clipboard = copy(positions('carveComment')[0]);
+    view.dispatch(view.state.tr.setSelection(CellSelection.create(view.state.doc, ...positions('tableCell'))));
+    paste(...clipboard);
+});
+check('![a](a.png)\n^ First\n\n![b](b.png)\n^ Second\n', ({ positions, commands, key, view }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Second')[0] + 1 });
+    key('Enter');
+    view.dispatch(view.state.tr.insertText('X'));
+}, 'Xecond\n');
+const figures = Array.from({ length: 10 }, (_, index) => `![a](${index}.png)\n^ Fig #: Text\n`).join('\n');
+check(figures, ({ positions, commands, view }) => {
+    const { tr } = view.state;
+    const number = positions('carveInline')[9] + 1;
+    tr.delete(positions('image')[8], positions('carveCaption')[9] + 2);
+    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(number))));
+    view.dispatch(view.state.tr.insertText('X'));
+    if (!view.state.doc.textContent.endsWith('Fig 10X: Text')) throw Error(String(view.state.doc.lastChild));
+    commands.undo();
+    commands.undo();
 });

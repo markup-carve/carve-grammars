@@ -4,6 +4,25 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- The kit works on Tiptap 2 again. A document with an image crashed the editor there, and a loaded document without text could come out empty. CI runs the editor tests on both versions now. (#1152)
+- Pasting an image over the selected image of a figure keeps the caption. 0.2.6 replaced the whole figure. (#1152)
+- Bold, a link or a heading applied to a selection that holds a figure works. The edit used to be refused; now the figure's image or formula stays as it is and everything else changes. (#1152)
+- Pasting over a selection that starts in a figure's image or caption keeps every pasted line and the unselected rest of the text. Some of these pastes did nothing. (#1152)
+- A pasted part of a copied figure saves, as does text pasted out of a table cell, an image copied from the middle of a line and a caption number pasted or lifted out of its caption. (#1152)
+- A pasted copy of a block whose id the document already has leaves the id with the original. (#1152)
+- A list made of a heading or paragraph inside a quote keeps the ids and attributes of both. A callout, table or definition list lifted out of a quote keeps its own id, and the quote's moves to a block that can hold it. (#1152)
+- Clearing the formatting of a block, or turning it into another block several times in a row, keeps its id and attributes. (#1152)
+- Enter over a selection across blocks keeps the text behind the selection and is one undo step. (#1152)
+- Lifting a quote out of nested figures keeps the quote's id and saves. (#1152)
+- A figure group pasted into another one gives its blocks, or becomes a plain container when it has an id or classes, as Carve has no nested groups. Such a document could not be saved. (#1152)
+- A list whose item ends with a comment line saves after an edit, and so does a loose list that is down to one item. (#1152)
+- The `#` of a panel caption stays `#` when it is pasted as text. (#1152)
+- Backspace behind a raw block in a quote no longer moves visible text into the raw block. (#1152)
+- Enter over a selection that ends at the start of a list item keeps that item's task mark and attributes. (#1152)
+- A copied comment stays hidden when it is pasted with other blocks into a caption. (#1152)
+
 ## [0.2.6] - 2026-12-16
 
 The Tiptap kit preserves more of your source when you edit links, tables, lists, and figures.

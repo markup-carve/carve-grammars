@@ -85,6 +85,7 @@ for (const file of [
     'tests/tiptap-panel-bar-test.js',
     'tests/tiptap-frontmatter-fields-test.js',
     'tiptap/tests/editing-rules.test.js',
+    'tiptap/tests/random-edits.test.js',
 ]) {
     const result = spawnSync(process.execPath, [file], { stdio: 'inherit' });
     if (result.status !== 0) process.exit(result.status ?? 1);

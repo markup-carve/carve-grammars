@@ -1,4 +1,8 @@
 import { Extension, extensions, getNodeType } from '@tiptap/core';
+import { EditorState } from '@tiptap/pm/state';
+import { liftTarget } from '@tiptap/pm/transform';
+import { markupStep } from './anchor-rules.js';
+import { lines } from './one-line.js';
 
 /** Blocks whose text is data or hidden, which a command over several blocks must not turn into visible content. */
 const DATA = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock']);
@@ -22,9 +26,22 @@ export function coversData(state) {
     return blocks.length > 1 && blocks.some(({ node }) => DATA.has(node.type.name));
 }
 
+/** A figure's image or formula, a caption, a cell: lines that stay what they are when the blocks around them change. */
+const fixedLine = ({ node, parent, index }) => lines.has(node.type.name) || lines.has(parent.type.name) ||
+    (parent.type.name === 'carveCaptioned' && index === 0 && node.type.name === 'paragraph');
+
+function holdsFixedLine(block) {
+    let found = false;
+    block.descendants((node, pos, parent, index) => {
+        found ||= !node.isInline && fixedLine({ node, parent, index });
+        return !found && !node.isTextblock;
+    });
+    return found;
+}
+
 /** The blocks of the selection that can become `type`. An empty paragraph among them is a placeholder, such as the one Tiptap keeps at the end. */
-function convertible(state, type) {
-    return selectedBlocks(state).filter(({ node, parent, index }) => node.isTextblock && !DATA.has(node.type.name) &&
+function convertible(state, type, rules = true) {
+    return selectedBlocks(state).filter(({ node, parent, index }) => !(rules && fixedLine({ node, parent, index })) && node.isTextblock && !DATA.has(node.type.name) &&
         !(node.type.name === 'paragraph' && node.content.size === 0) && parent.canReplaceWith(index, index + 1, type));
 }
 
@@ -34,35 +51,107 @@ const withinBlock = ({ $from, $to }) => $from.sameParent($to) && $from.parent.is
 
 const stock = extensions.Commands.config.addCommands();
 
+// Clearing a block resets its attributes. Its id, classes and key-values are the author's, not
+// formatting, so they come along.
+function carryAttributes(tr, first) {
+    for (let index = first, { length } = tr.steps; index < length; index++) {
+        const step = tr.steps[index];
+        const attrs = markupStep(step) && tr.docs[index].nodeAt(step.from)?.attrs.carve?.attrs;
+        if (!attrs) continue;
+        const pos = tr.mapping.slice(index + 1).map(step.from + 1) - 1;
+        const node = tr.doc.nodeAt(pos);
+        if (node?.isTextblock && !node.attrs.carve?.attrs) tr.setNodeAttribute(pos, 'carve', { ...node.attrs.carve, attrs });
+    }
+}
+
+// `clearNodes` as in Tiptap 3: Tiptap 2 lifts less deeply and throws on a selected block with inline atoms.
+// `keep` leaves figure lines, captions, titles and cells where they are.
+function clearBlocks(tr, keep = false) {
+    const first = tr.steps.length;
+    for (const { $from, $to } of tr.selection.ranges) {
+        let before;
+        do {
+            before = tr.doc;
+            const outer = tr.mapping.slice(first);
+            const start = tr.steps.length;
+            before.nodesBetween(outer.map($from.pos), outer.map($to.pos), (node, pos, parent, index) => {
+                if (node.isInline || (keep && node.isTextblock && fixedLine({ node, parent, index }))) return false;
+                if (keep && holdsFixedLine(node)) return true;
+                const moved = tr.mapping.slice(start);
+                const $start = tr.doc.resolve(moved.map(pos));
+                const range = $start.blockRange(tr.doc.resolve(moved.map(pos + node.nodeSize)));
+                if (!range) return true;
+                const depth = liftTarget(range);
+                if (node.isTextblock) {
+                    const { defaultType } = $start.parent.contentMatchAt($start.index());
+                    const target = tr.doc.nodeAt(range.start);
+                    if (defaultType && target && !target.hasMarkup(defaultType) && defaultType.validContent(target.content)) {
+                        tr.setNodeMarkup(range.start, defaultType);
+                    }
+                }
+                if (depth !== null) tr.lift(range, depth);
+                return true;
+            });
+        } while (!tr.doc.eq(before));
+    }
+    carryAttributes(tr, first);
+}
+
+function convert(tr, blocks, type, attributes) {
+    // Back to front, so the earlier positions stay valid.
+    for (const { node, pos } of blocks.reverse()) {
+        const carve = type.spec.attrs?.carve !== undefined ? { carve: node.attrs.carve } : {};
+        tr.setBlockType(pos + 1, pos + 1, type, { ...carve, ...attributes });
+    }
+}
+
 /**
  * `setNode` and `toggleNode` (headings, paragraphs, code blocks) over more than one block: each block keeps its own id and
  * attributes, where the stock commands drop them, and data blocks stay as they are.
  */
 export const CarveBlockCommands = Extension.create({
     name: 'carveBlockCommands',
+    addOptions: () => ({ editingRules: true }),
     addCommands() {
+        const rules = this.options.editingRules;
         return {
+            clearNodes: () => (props) => {
+                if (!rules) return stock.clearNodes()(props);
+                if (props.dispatch) clearBlocks(props.tr);
+                return true;
+            },
             setNode: (typeOrName, attributes = {}) => (props) => {
                 const { state, tr, dispatch } = props;
                 const type = getNodeType(typeOrName, state.schema);
-                const blocks = type.isTextblock && !withinBlock(state.selection) ? convertible(state, type) : [];
+                const blocks = type.isTextblock && !withinBlock(state.selection) ? convertible(state, type, rules) : [];
                 // Stock also lifts blocks out of a list to convert them.
-                if (blocks.length === 0) return coversData(state) ? false : stock.setNode(typeOrName, attributes)(props);
-                const changes = blocks.filter(({ node }) => !matches(node, type, attributes));
-                if (dispatch) {
-                    // Back to front, so the earlier positions stay valid.
-                    for (const { node, pos } of changes.reverse()) {
-                        const carve = type.spec.attrs?.carve !== undefined ? { carve: node.attrs.carve } : {};
-                        tr.setBlockType(pos + 1, pos + 1, type, { ...carve, ...attributes });
-                    }
+                if (blocks.length === 0) {
+                    if (coversData(state)) return false;
+                    if (!rules || !type.isTextblock || withinBlock(state.selection)) return stock.setNode(typeOrName, attributes)(props);
+                    // Tried on a copy first: lifting blocks that still cannot convert would be an edit of its own.
+                    const copy = EditorState.create({ doc: tr.doc, selection: state.selection }).tr;
+                    clearBlocks(copy, true);
+                    if (!convertible(copy, type).length) return false;
+                    if (!dispatch) return true;
+                    return props.chain().command(({ tr: cleared }) => {
+                        clearBlocks(cleared, true);
+                        convert(cleared, convertible(cleared, type), type, attributes);
+                        return true;
+                    }).run();
                 }
+                const changes = blocks.filter(({ node }) => !matches(node, type, attributes));
+                if (dispatch) convert(tr, [...changes], type, attributes);
                 return changes.length > 0;
             },
             toggleNode: (typeOrName, toggleTypeOrName, attributes = {}) => (props) => {
                 const { state, commands } = props;
                 const type = getNodeType(typeOrName, state.schema);
-                const blocks = withinBlock(state.selection) ? [] : convertible(state, type);
-                if (blocks.length === 0) return coversData(state) ? false : stock.toggleNode(typeOrName, toggleTypeOrName, attributes)(props);
+                const blocks = withinBlock(state.selection) ? [] : convertible(state, type, rules);
+                if (blocks.length === 0) {
+                    if (coversData(state)) return false;
+                    return !rules || withinBlock(state.selection) ? stock.toggleNode(typeOrName, toggleTypeOrName, attributes)(props)
+                        : commands.setNode(typeOrName, attributes);
+                }
                 return blocks.every(({ node }) => matches(node, type, attributes)) ? commands.setNode(toggleTypeOrName) : commands.setNode(typeOrName, attributes);
             },
         };
