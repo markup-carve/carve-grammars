@@ -540,6 +540,16 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     assert.strictEqual(proseMirrorToTree(doc).children[1].children[0].value, 'a ')
 }
 
+// A space behind a line comment stays when it carries the host's id.
+{
+    const doc = { type: 'doc', content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'One' },
+        { type: 'carveInline', attrs: { carve: { type: 'comment', form: 'line', value: 'c' } } },
+        { type: 'text', text: ' ', marks: [{ type: 'carveTextData', attrs: { carve: { id: 't1' } } }] },
+    ] }] }
+    assert.strictEqual(proseMirrorToTree(doc).children[0].children[2].id, 't1')
+}
+
 // A cleared table cell keeps the id of its paragraph.
 {
     const table = engine.parse('| a |\n')
