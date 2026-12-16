@@ -690,6 +690,11 @@ for (const [source, from, to] of [
     for (const table of swapped.content[0].content) table.content[1].content[0].content[0].content[0].text += '2'
     swapped.content[0].content.reverse()
     assert.strictEqual(serializeToCarve(swapped, { engine, source }), `${pipe.replace('| c |', '| c2 |')}>\n${tsv.replace('a\tb', 'a2\tb')}`)
+    const named = '> {#one}\n> ::: >\n> x\n> :::\n>\n> {#two}\n> > y\n'
+    const turned = carveToProseMirror(named, { engine })
+    for (const quote of turned.content[0].content) quote.content[0].content[0].text += '2'
+    turned.content[0].content.reverse()
+    assert.strictEqual(serializeToCarve(turned, { engine, source: named }), '> {#two}\n> > y2\n>\n> {#one}\n> ::: >\n> x2\n> :::\n')
     const fenced = '> ::: >\n> x\n> :::\n'
     for (const grown of [carveToProseMirror(fenced, { engine }), treeToProseMirror(engine.parse(fenced))]) {
         grown.content[0].content.push({ type: 'paragraph', content: [{ type: 'text', text: 'New' }] })

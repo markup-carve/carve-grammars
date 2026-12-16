@@ -101,7 +101,7 @@ function nodeKey(node) {
 }
 
 /**
- * The nodes of an edited list next to the ones they came from. Equal nodes pair up wherever they moved. The
+ * The nodes of an edited list next to the ones they came from. Equal nodes and nodes with the same id pair up wherever they moved. The
  * others pair up in order when as many of their type are left on both sides; a guess could pick the wrong one.
  */
 function pairUp(nodes, olds) {
@@ -118,6 +118,13 @@ function pairUp(nodes, olds) {
         return same === undefined;
     });
     const rest = new Set([...left.values()].flat());
+    const ids = new Map([...rest].filter((old) => old.attrs?.id).map((old) => [old.attrs.id, old]));
+    const unnamed = open.filter((node) => {
+        const same = ids.get(node.attrs?.id);
+        if (same?.type !== node.type || !rest.delete(same)) return true;
+        pairs.push([node, same]);
+        return false;
+    });
     const byType = (list) => {
         const groups = new Map();
         for (const node of list) {
@@ -127,7 +134,7 @@ function pairUp(nodes, olds) {
         return groups;
     };
     const before = byType(olds.filter((old) => rest.has(old)));
-    for (const [type, list] of byType(open)) {
+    for (const [type, list] of byType(unnamed)) {
         const same = before.get(type) ?? [];
         if (same.length === list.length) list.forEach((node, at) => pairs.push([node, same[at]]));
     }
