@@ -648,8 +648,6 @@ for (const source of [
     '{.a}\n````js\nx\n````\n',
     '````\nx\n````\n^ Cap\n',
     ':::: note\nx\n::::\n',
-    '::: >\nx\n\ny\n:::\n',
-    '> ::: >\n> x\n> :::\n',
 ]) {
     for (const doc of [carveToProseMirror(source, { engine }), treeToProseMirror(engine.parse(source))]) {
         const edited = JSON.parse(JSON.stringify(doc).replace('"text":"x"', '"text":"xy"'))
@@ -703,7 +701,14 @@ for (const [source, from, to] of [
     pushed.content[0].content.unshift({ type: 'paragraph', content: [{ type: 'text', text: 'New' }] })
     assert.strictEqual(serializeToCarve(pushed, { engine, source: twins }), `> New\n>\n${twins}`)
     const fenced = '> ::: >\n> x\n> :::\n'
-    for (const grown of [carveToProseMirror(fenced, { engine }), treeToProseMirror(engine.parse(fenced))]) {
+    for (const source of [fenced, '::: >\nx\n\ny\n:::\n^ Cap\n', '> {#q}\n> ::: >\n> > x\n> :::\n']) {
+        for (const options of [{ source }, {}]) {
+            const doc = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"x"', '"text":"xy"'))
+            assert.strictEqual(serializeToCarve(doc, { engine, ...options }), source.replace('x', 'xy'))
+        }
+    }
+    {
+        const grown = carveToProseMirror(fenced, { engine })
         grown.content[0].content.push({ type: 'paragraph', content: [{ type: 'text', text: 'New' }] })
         assert.strictEqual(serializeToCarve(grown, { engine, source: fenced }), `${fenced}>\n> New\n`)
     }

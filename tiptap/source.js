@@ -1,5 +1,5 @@
 import { restoreHeaders } from './table-headers.js';
-import { proseMirrorToTreeWithOrigins, tableFormats, treeToProseMirror } from './tree.js';
+import { formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -52,101 +52,24 @@ export function carveToProseMirror(source, options = {}) {
     const text = String(source ?? '');
     const lines = text.includes('header-rows') ? text.split('\n') : undefined;
     const parse = { ...options.parse, positions: !!lines };
-    const read = /`[ \t]*[ct]sv\b/.test(text) ? engine.parseWithLayout?.(text, parse) : undefined;
+    const read = /`[ \t]*[ct]sv\b|:::[ \t]*>/.test(text) ? engine.parseWithLayout?.(text, parse) : undefined;
     const tree = read?.tree ?? read?.document ?? engine.parse(text, parse);
-    const dataTables = dataTablesOf(tree, read?.layout);
-    return treeToProseMirror(tree, { lines, dataTables, urlPolicy: options.urlPolicy, mapping: options.mapping });
-}
-
-/** The format of each table written as CSV or TSV, where the spaces at the edge of a cell count. The tree does not say. */
-function dataTablesOf(tree, layout) {
-    const found = new Map();
-    for (const { path, sourceFormat } of layout?.nodes ?? []) {
-        if (sourceFormat !== 'csv' && sourceFormat !== 'tsv') continue;
-        const node = path.slice(1).split('/').reduce((at, key) => at?.[key], tree);
-        if (node?.type === 'table') found.set(node, sourceFormat);
-    }
-    return found;
-}
-
-/** Adds to `formats` the quotes that came from a fenced quote (`::: >`), which the editor document does not say. */
-function pairFencedQuotes(formats, tree, origins, original, layout) {
-    const fenced = new Set();
-    // The blocks around a fenced quote: only these are worth matching.
-    const holders = new Set();
-    for (const entry of layout?.nodes ?? []) {
-        if (entry.fenced !== true) continue;
-        let node = original;
-        for (const key of entry.path.slice(1).split('/')) {
-            holders.add(node);
-            node = node?.[key];
-        }
-        fenced.add(node);
-    }
-    const pair = (node, old) => {
-        if (node.type !== old?.type) return;
-        if (fenced.has(old)) formats.set(node, 'fenced');
-        if (holders.has(old)) for (const [child, was] of pairUp(node.children ?? [], old.children ?? [])) pair(child, was);
-    };
-    if (fenced.size > 0) for (const [at, node] of tree.children.entries()) pair(node, original.children[origins[at]]);
-}
-
-/** `node` as text that ignores positions and the order of its fields. */
-function nodeKey(node) {
-    return JSON.stringify(node, (key, value) => {
-        if (key === 'pos') return undefined;
-        return value !== null && typeof value === 'object' && !Array.isArray(value)
-            ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
-    });
+    const formats = formatsOf(tree, read?.layout);
+    return treeToProseMirror(tree, { lines, formats, urlPolicy: options.urlPolicy, mapping: options.mapping });
 }
 
 /**
- * The nodes of an edited list next to the ones they came from. Equal nodes and nodes with the same id pair up wherever they moved. The
- * others pair up in order when as many of their type are left on both sides; a guess could pick the wrong one.
+ * What the tree does not say: the format of each table written as CSV or TSV, where the spaces at the edge of a cell count, and which
+ * quotes are fenced.
  */
-function pairUp(nodes, olds) {
-    const pairs = [];
-    const left = new Map();
-    const keys = nodes.map(nodeKey);
-    const oldKeys = olds.map(nodeKey);
-    const counts = new Map();
-    for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
-    for (const key of oldKeys) counts.set(key, (counts.get(key) ?? 0) - 1);
-    // Equal nodes keep their order while all of them are there. Once one changed, the one at the same place is meant.
-    const stays = (at) => keys[at] !== undefined && keys[at] === oldKeys[at] && counts.get(keys[at]) !== 0;
-    for (const [at, old] of olds.entries()) {
-        const key = oldKeys[at];
-        if (stays(at)) continue;
-        if (left.has(key)) left.get(key).push(old);
-        else left.set(key, [old]);
+function formatsOf(tree, layout) {
+    const found = new Map();
+    for (const { path, sourceFormat, fenced } of layout?.nodes ?? []) {
+        const format = fenced === true ? 'fenced' : sourceFormat;
+        const node = path.slice(1).split('/').reduce((at, key) => at?.[key], tree);
+        if (takesFormat(node, format)) found.set(node, format);
     }
-    const open = nodes.filter((node, at) => {
-        const same = stays(at) ? olds[at] : left.get(keys[at])?.shift();
-        if (same !== undefined) pairs.push([node, same]);
-        return same === undefined;
-    });
-    const rest = new Set([...left.values()].flat());
-    const ids = new Map([...rest].filter((old) => old.attrs?.id).map((old) => [old.attrs.id, old]));
-    const unnamed = open.filter((node) => {
-        const same = ids.get(node.attrs?.id);
-        if (same?.type !== node.type || !rest.delete(same)) return true;
-        pairs.push([node, same]);
-        return false;
-    });
-    const byType = (list) => {
-        const groups = new Map();
-        for (const node of list) {
-            if (groups.has(node.type)) groups.get(node.type).push(node);
-            else groups.set(node.type, [node]);
-        }
-        return groups;
-    };
-    const before = byType(olds.filter((old) => rest.has(old)));
-    for (const [type, list] of byType(unnamed)) {
-        const same = before.get(type) ?? [];
-        if (same.length === list.length) list.forEach((node, at) => pairs.push([node, same[at]]));
-    }
-    return pairs;
+    return found;
 }
 
 /** Byte offsets of a parse are UTF-8; the string offsets of the same places. */
@@ -169,7 +92,7 @@ function stringOffsets(source) {
 
 /** Writer layout that names the data tables and fenced quotes among `children`, or null without one. */
 function formatLayout(formats, children, version = 2) {
-    const nodes = tableFormats(children, formats).map(([path, format]) => ({ path: `/children${path}`, ...(format === 'fenced' ? { fenced: true } : { sourceFormat: format }), startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 }));
+    const nodes = formatsIn(children, formats).map(([path, format]) => ({ path: `/children${path}`, ...(format === 'fenced' ? { fenced: true } : { sourceFormat: format }), startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 }));
     return nodes.length > 0 ? { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes } : null;
 }
 
@@ -520,18 +443,18 @@ export function serializeToCarve(doc, options = {}) {
     const formats = new Map();
     const given = requireEngine(options.engine, ['write']);
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
-    const engine = formats.size > 0 || typeof options.source === 'string' ? keepingFormats(given, formats) : given;
+    const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {
         const writer = overriding(engine, { write(document, settings) {
             const write = () => engine.write(document, settings);
             return restoreHeaders(write(), document, explicit, write);
         } });
-        return serializeTree(tree, origins, writer, options, formats);
+        return serializeTree(tree, origins, writer, options);
     }
-    return serializeTree(tree, origins, engine, options, formats);
+    return serializeTree(tree, origins, engine, options);
 }
 
-function serializeTree(tree, origins, engine, options, formats) {
+function serializeTree(tree, origins, engine, options) {
     if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write);
     requireEngine(engine, ['parse']);
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
@@ -539,7 +462,6 @@ function serializeTree(tree, origins, engine, options, formats) {
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
     const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
-    pairFencedQuotes(formats, tree, origins, original, withLayout?.layout);
     const openers = new Map();
     for (const { path, openerRaw } of withLayout?.layout?.nodes ?? []) {
         const at = /^\/children\/(\d+)$/.exec(path)?.[1];

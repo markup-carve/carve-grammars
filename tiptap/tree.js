@@ -149,13 +149,13 @@ const PLACEHOLDER = { type: 'paragraph' };
 
 function blockAtom(node, state) {
     const carve = heldReferences(node, clean(node), state);
-    const tables = state.dataTables?.size > 0 ? tableFormats(node, state.dataTables) : [];
-    if (tables.length > 0) carve.$tables = tables;
+    const held = state.formats?.size > 0 ? formatsIn(node, state.formats) : [];
+    if (held.length > 0) carve.$formats = held;
     return { type: 'carveBlock', attrs: { carve } };
 }
 
-/** The path and format of each table of `formats` in `root`. */
-export function tableFormats(root, formats) {
+/** The path and format of each block of `formats` in `root`. */
+export function formatsIn(root, formats) {
     const found = [];
     const visit = (value, path) => {
         if (value === null || typeof value !== 'object') return;
@@ -167,6 +167,11 @@ export function tableFormats(root, formats) {
 }
 
 const isTableFormat = (value) => value === 'csv' || value === 'tsv';
+
+/** Whether `format` says how a block like `node` is written. */
+export function takesFormat(node, format) {
+    return node?.type === 'table' ? isTableFormat(format) : node?.type === 'block_quote' && format === 'fenced';
+}
 
 function inlineAtom(node, marks) {
     return withMarks({ type: 'carveInline', attrs: { carve: clean(node) } }, marks);
@@ -347,7 +352,7 @@ function saveMappedMark(mark, entry) {
  */
 export function treeToProseMirror(tree, options = {}) {
     if (tree?.type !== 'document') throw new TypeError('treeToProseMirror expects a Carve document tree');
-    const state = { lines: options.lines, dataTables: options.dataTables, id: 0, urlPolicy: options.urlPolicy ?? {}, mapping: mappingOf(options.mapping), defined: new WeakSet() };
+    const state = { lines: options.lines, formats: options.formats, id: 0, urlPolicy: options.urlPolicy ?? {}, mapping: mappingOf(options.mapping), defined: new WeakSet() };
     for (const { node, resolves } of referencesOf(tree)) if (resolves()) state.defined.add(node);
     const content = loadBlocks(tree.children ?? [], state);
     // Each top-level node knows which block of the loaded tree it is, so the source of that block can be kept.
@@ -430,7 +435,7 @@ function loadBlocks(children, state) {
 function loadBlock(node, state) {
     if (node.caption !== undefined && node.type !== 'caption') {
         const { caption, ...rest } = node;
-        if (state.dataTables?.has(node)) state.dataTables.set(rest, state.dataTables.get(node));
+        if (state.formats?.has(node)) state.formats.set(rest, state.formats.get(node));
         state.caption = true;
         const captionNode = loadContainer(caption, state);
         state.caption = false;
@@ -478,6 +483,7 @@ function loadContainer(node, state) {
     const titled = TITLED.has(node.type) && Array.isArray(node.title) && node.title.length > 0;
     const carve = fields(node, ['children', ...owned, ...(titled ? ['title'] : [])]);
     if (NEEDS_CONTENT.has(name) && (node.children ?? []).length === 0) carve.$empty = true;
+    if (state.formats?.get(node) === 'fenced') carve.$fenced = true;
     const attrs = { carve: carveAttr(carve) };
     for (const key of owned) attrs[key] = node[key];
     const content = loadBlocks(node.children ?? [], state);
@@ -611,7 +617,7 @@ function loadTable(node, state) {
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
     // Without the source, a cell with such a space or a line feed tells: no other table can hold it.
-    if ((state.dataTables?.has(node) || cells.some(needsDataTable)) && isDelimited(node)) carve.$data = state.dataTables?.get(node) ?? 'csv';
+    if ((state.formats?.has(node) || cells.some(needsDataTable)) && isDelimited(node)) carve.$data = state.formats?.get(node) ?? 'csv';
     if (hasMarks) {
         carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
@@ -1066,13 +1072,13 @@ function saveBlockOf(pm, ctx, ptr) {
             return node;
         }
         case 'carveBlock': {
-            const { $index: _index, $explicitHeader, $defined, $tables, ...node } = carve;
+            const { $index: _index, $explicitHeader, $defined, $formats, ...node } = carve;
             const saved = clean(node);
             restoreHeld(saved, $defined, ctx);
             if ($explicitHeader && saved.type === 'table') ctx.explicit?.add(saved);
-            for (const [path, format] of $tables ?? []) {
-                const table = path.split('/').slice(1).reduce((at, key) => at?.[key], saved);
-                if (table?.type === 'table' && isTableFormat(format)) ctx.formats?.set(table, format);
+            for (const [path, format] of $formats ?? []) {
+                const block = path.split('/').slice(1).reduce((at, key) => at?.[key], saved);
+                if (takesFormat(block, format)) ctx.formats?.set(block, format);
             }
             return saved;
         }
@@ -1447,6 +1453,7 @@ function saveContainer(pm, ctx, ptr) {
     const { tree, owned } = TREE_OF_CONTAINER.get(pm.type);
     const node = { type: tree, ...treeFields(carveOf(pm)) };
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
+    if (tree === 'block_quote' && carveOf(pm).$fenced === true) ctx.formats?.set(node, 'fenced');
     let content = pm.content ?? [];
     let offset = 0;
     if (content[0]?.type === 'carveTitle') {
