@@ -1,5 +1,5 @@
 import { restoreHeaders } from './table-headers.js';
-import { proseMirrorToTreeWithOrigins, tableFormats, treeToProseMirror } from './tree.js';
+import { formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -52,19 +52,22 @@ export function carveToProseMirror(source, options = {}) {
     const text = String(source ?? '');
     const lines = text.includes('header-rows') ? text.split('\n') : undefined;
     const parse = { ...options.parse, positions: !!lines };
-    const read = /`[ \t]*[ct]sv\b/.test(text) ? engine.parseWithLayout?.(text, parse) : undefined;
+    const read = /`[ \t]*[ct]sv\b|:::[ \t]*>/.test(text) ? engine.parseWithLayout?.(text, parse) : undefined;
     const tree = read?.tree ?? read?.document ?? engine.parse(text, parse);
-    const dataTables = dataTablesOf(tree, read?.layout);
-    return treeToProseMirror(tree, { lines, dataTables, urlPolicy: options.urlPolicy, mapping: options.mapping });
+    const formats = formatsOf(tree, read?.layout);
+    return treeToProseMirror(tree, { lines, formats, urlPolicy: options.urlPolicy, mapping: options.mapping });
 }
 
-/** The format of each table written as CSV or TSV, where the spaces at the edge of a cell count. The tree does not say. */
-function dataTablesOf(tree, layout) {
+/**
+ * What the tree does not say: the format of each table written as CSV or TSV, where the spaces at the edge of a cell count, and which
+ * quotes are fenced.
+ */
+function formatsOf(tree, layout) {
     const found = new Map();
-    for (const { path, sourceFormat } of layout?.nodes ?? []) {
-        if (sourceFormat !== 'csv' && sourceFormat !== 'tsv') continue;
+    for (const { path, sourceFormat, fenced } of layout?.nodes ?? []) {
+        const format = fenced === true ? 'fenced' : sourceFormat;
         const node = path.slice(1).split('/').reduce((at, key) => at?.[key], tree);
-        if (node?.type === 'table') found.set(node, sourceFormat);
+        if (takesFormat(node, format)) found.set(node, format);
     }
     return found;
 }
@@ -87,9 +90,9 @@ function stringOffsets(source) {
     return map;
 }
 
-/** Writer layout that names the format of the data tables among `children`, or null without one. */
-function dataTableLayout(formats, children, version = 2) {
-    const nodes = tableFormats(children, formats).map(([path, sourceFormat]) => ({ path: `/children${path}`, sourceFormat, startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 }));
+/** Writer layout that names the data tables and fenced quotes among `children`, or null without one. */
+function formatLayout(formats, children, version = 2) {
+    const nodes = formatsIn(children, formats).map(([path, format]) => ({ path: `/children${path}`, ...(format === 'fenced' ? { fenced: true } : { sourceFormat: format }), startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 }));
     return nodes.length > 0 ? { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes } : null;
 }
 
@@ -102,15 +105,17 @@ function overriding(engine, methods) {
     return { ...own, ...methods };
 }
 
-/** `engine` with a `write` that keeps the CSV or TSV tables of `formats`, which the tree alone does not tell from pipe tables. */
+/** `engine` with a `write` that keeps the CSV or TSV tables and fenced quotes of `formats`, which the tree alone does not tell from others. */
 function keepingFormats(engine, formats) {
     return overriding(engine, { write(document, settings) {
-        const layout = settings?.layout === undefined ? dataTableLayout(formats, document.children, engine.LAYOUT_VERSION) : null;
-        if (layout !== null) {
+        const layout = settings?.layout === undefined ? formatLayout(formats, document.children, engine.LAYOUT_VERSION) : null;
+        const tables = layout?.nodes.filter((entry) => entry.fenced === undefined) ?? [];
+        const layouts = layout === null ? [] : tables.length === 0 || tables.length === layout.nodes.length ? [layout] : [layout, { ...layout, nodes: tables }];
+        for (const layout of layouts) {
             try {
                 return engine.write(document, { ...settings, layout });
             } catch {
-                // An engine without this layout version, or a table only the plain writer can spell.
+                // An engine without this layout version, or a block only the plain writer can spell.
             }
         }
         return engine.write(document, settings);
@@ -122,7 +127,7 @@ function keepingFormats(engine, formats) {
  * runs of unchanged blocks keep their source, the other runs are written by the engine. An edited
  * CSV or TSV table keeps its format.
  */
-function splice(tree, origins, original, source, engine, writeOptions) {
+function splice(tree, origins, original, openers, source, engine, writeOptions) {
     const before = original.children ?? [];
     const after = tree.children ?? [];
     if (before.length === 0 || before.some((node) => node.pos?.startOffset === undefined)) return null;
@@ -168,6 +173,7 @@ function splice(tree, origins, original, source, engine, writeOptions) {
             const end = offsets.get(olds[0].pos?.endOffset);
             if (start !== undefined && end !== undefined) out = numberedMarkers(out, source.slice(start, end));
         }
+        out = fenceLengths(out, run, run.map((node, at) => (before[origins[index + at]]?.type === node.type ? openers.get(origins[index + at]) : undefined)), engine);
         // A run that replaces its old blocks one for one, each keeping its type, stands where they stood.
         const aligned = olds.length === run.length && olds.length > 0 && olds.every((node, at) => node.type === run[at].type);
         parts.push({ text: out, first: aligned ? from : -1, last: aligned ? from + olds.length - 1 : -1 });
@@ -294,6 +300,31 @@ function numberedMarkers(text, old) {
         out.push(`${' '.repeat(shift)}${marker[1]}${spelling}${raw.slice(marker[1].length + 1)}`);
     }
     return out.join('\n');
+}
+
+/** `text`, the source of `run`, with a fence at least as long as the one in `fences` for each block. The writer makes them as short as it can. */
+function fenceLengths(text, run, fences, engine) {
+    if (!fences.some((fence) => fence?.length > 3)) return text;
+    const written = engine.parse(text).children ?? [];
+    if (written.length !== run.length) return text;
+    const offsets = stringOffsets(text);
+    let out = text;
+    for (let at = run.length - 1; at >= 0; at--) {
+        const start = offsets.get(written[at].pos?.startOffset);
+        const end = offsets.get(written[at].pos?.endOffset);
+        if (fences[at] && start !== undefined && end !== undefined) out = out.slice(0, start) + fenceLength(out.slice(start, end), fences[at]) + out.slice(end);
+    }
+    return out;
+}
+
+function fenceLength(block, fence) {
+    const now = /^(?:\{.*\}\n)*(`{3,}|:{3,})/.exec(block);
+    if (now === null || fence[0] !== now[1][0] || fence.length <= now[1].length) return block;
+    // A caption can follow the closing fence.
+    const close = `${block}\n`.lastIndexOf(`\n${now[1]}\n`);
+    const open = now[0].length - now[1].length;
+    if (close < open) return block;
+    return `${block.slice(0, open)}${fence}${block.slice(now[0].length, close + 1)}${fence}${block.slice(close + 1 + now[1].length)}`;
 }
 
 /** For each line, whether it is the content of a fenced block (`` ``` `` or `~~~`), whose lines are no markers. */
@@ -431,20 +462,25 @@ function serializeTree(tree, origins, engine, options) {
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
     const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
+    const openers = new Map();
+    for (const { path, openerRaw } of withLayout?.layout?.nodes ?? []) {
+        const at = /^\/children\/(\d+)$/.exec(path)?.[1];
+        if (at !== undefined && openerRaw) openers.set(Number(at), openerRaw);
+    }
     let full;
     try {
         full = writeSpellable(engine, tree, options.write);
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
-            const kept = splice(tree, origins, original, options.source, host, options.write);
+            const kept = splice(tree, origins, original, openers, options.source, host, options.write);
             if (kept !== null && equal(engine.parse(kept, options.parse), tree)) return kept;
         } catch {
             throw error;
         }
         throw error;
     }
-    const spliced = splice(tree, origins, original, options.source, host, options.write);
+    const spliced = splice(tree, origins, original, openers, options.source, host, options.write);
     if (spliced === null || spliced === full) return full;
     return equal(engine.parse(spliced, options.parse), engine.parse(full, options.parse)) ? spliced : full;
 }

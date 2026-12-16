@@ -21,6 +21,7 @@ The Tiptap kit preserves more of your source when you edit links, tables, lists,
 - A hard break inside a line of a line block starts a new line.
 - Code applied over text that already holds code, quotes, dashes, a formula or raw text saves.
 - A space typed at the edge of a table cell is dropped. It used to turn the whole pipe table into a CSV data table. A table written as CSV or TSV keeps it, and stays CSV or TSV after an edit.
+- An edited fenced quote (`::: >`) stays fenced, and a longer code or div fence keeps its length.
 - A quote mark next to edited text saves. Deleting the space before a quoted word used to refuse the save.
 - A table cell that spans rows past the header, or rows and columns at once, leaves empty cells below it. The cells beside it used to move one column to the left.
 - A letter typed right behind an abbreviation, a tag or a mention saves. So does a tag, mention or symbol that ends up right behind a word.

@@ -642,6 +642,78 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     }
 }
 
+// An edited block keeps the fence of its source, however the document was loaded.
+for (const source of [
+    '````\nx\n````\n',
+    '{.a}\n````js\nx\n````\n',
+    '````\nx\n````\n^ Cap\n',
+    ':::: note\nx\n::::\n',
+]) {
+    for (const doc of [carveToProseMirror(source, { engine }), treeToProseMirror(engine.parse(source))]) {
+        const edited = JSON.parse(JSON.stringify(doc).replace('"text":"x"', '"text":"xy"'))
+        assert.notDeepStrictEqual(edited, JSON.parse(JSON.stringify(doc)))
+        assert.strictEqual(serializeToCarve(edited, { engine, source }), source.replace('x', 'xy'))
+    }
+}
+
+// Several edited blocks keep their own fences, also behind a CRLF attribute line.
+for (const [source, from, to] of [
+    ['````\nx\n````\n\nText\n', ['x', 'Text'], '````\nx!\n````\n\nText!\n'],
+    ['{.a}\r\n````\r\nx\r\n````\r\n', ['x'], '{.a}\n````\nx!\n````\n'],
+]) {
+    const doc = carveToProseMirror(source, { engine })
+    const edited = from.reduce((json, text) => json.replace(`"text":"${text}`, `"text":"${text}!`), JSON.stringify(doc))
+    assert.strictEqual(serializeToCarve(JSON.parse(edited), { engine, source }).replaceAll('\r', ''), to)
+}
+
+// The fence goes with a block that moves, and a new code block next to it gets a short one.
+{
+    const source = '````\nx\n````\n\nText\n'
+    const moved = carveToProseMirror(source, { engine })
+    moved.content[0].content[0].text = 'y'
+    moved.content.reverse()
+    assert.strictEqual(serializeToCarve(moved, { engine, source }), 'Text\n\n````\ny\n````\n')
+    const added = carveToProseMirror(source, { engine })
+    added.content[0].content[0].text = 'y'
+    added.content.splice(1, 0, { type: 'codeBlock', content: [{ type: 'text', text: 'z' }] })
+    assert.strictEqual(serializeToCarve(added, { engine, source }), '````\ny\n````\n\n```\nz\n```\n\nText\n')
+}
+
+// Blocks that move or get a new neighbor inside a quote take their format along.
+{
+    const tsv = '> {table}\n> ```tsv\n> A\tB\n> a\tb\n> ```\n'
+    const pipe = '> |= C |\n> | c |\n'
+    const source = `${tsv}>\n${pipe}`
+    const swapped = carveToProseMirror(source, { engine })
+    for (const table of swapped.content[0].content) table.content[1].content[0].content[0].content[0].text += '2'
+    swapped.content[0].content.reverse()
+    assert.strictEqual(serializeToCarve(swapped, { engine, source }), `${pipe.replace('| c |', '| c2 |')}>\n${tsv.replace('a\tb', 'a2\tb')}`)
+    const named = '> {#one}\n> ::: >\n> x\n> :::\n>\n> {#two}\n> > y\n'
+    const turned = carveToProseMirror(named, { engine })
+    for (const quote of turned.content[0].content) quote.content[0].content[0].text += '2'
+    turned.content[0].content.reverse()
+    assert.strictEqual(serializeToCarve(turned, { engine, source: named }), '> {#two}\n> > y2\n>\n> {#one}\n> ::: >\n> x2\n> :::\n')
+    const twins = '> ::: >\n> x\n> :::\n>\n> > x\n'
+    const first = carveToProseMirror(twins, { engine })
+    first.content[0].content[0].content[0].content[0].text = 'xy'
+    assert.strictEqual(serializeToCarve(first, { engine, source: twins }), twins.replace('x', 'xy'))
+    const pushed = carveToProseMirror(twins, { engine })
+    pushed.content[0].content.unshift({ type: 'paragraph', content: [{ type: 'text', text: 'New' }] })
+    assert.strictEqual(serializeToCarve(pushed, { engine, source: twins }), `> New\n>\n${twins}`)
+    const fenced = '> ::: >\n> x\n> :::\n'
+    for (const source of [fenced, '::: >\nx\n\ny\n:::\n^ Cap\n', '> {#q}\n> ::: >\n> > x\n> :::\n']) {
+        for (const options of [{ source }, {}]) {
+            const doc = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"x"', '"text":"xy"'))
+            assert.strictEqual(serializeToCarve(doc, { engine, ...options }), source.replace('x', 'xy'))
+        }
+    }
+    {
+        const grown = carveToProseMirror(fenced, { engine })
+        grown.content[0].content.push({ type: 'paragraph', content: [{ type: 'text', text: 'New' }] })
+        assert.strictEqual(serializeToCarve(grown, { engine, source: fenced }), `${fenced}>\n> New\n`)
+    }
+}
+
 // A comment between rows makes one table a pipe table and leaves the other in its format.
 {
     const tsv = '{table}\n```tsv\nA\tB\na\tb\n```\n\n'
