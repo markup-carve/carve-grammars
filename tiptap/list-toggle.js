@@ -2,6 +2,7 @@ import { findParentNode, isList } from '@tiptap/core';
 import { Fragment } from '@tiptap/pm/model';
 import { AllSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import { canJoin } from '@tiptap/pm/transform';
+import { coversData } from './block-commands.js';
 
 /*
  * List toggles that keep the document's structure. Stock `toggleList` clears a range that mixes a list with
@@ -135,6 +136,13 @@ function rangeBlocks(range) {
     return blocks;
 }
 
+/** Stock toggles would turn a data block into an item, and a footnote into its content. */
+function keepsBlocks(state) {
+    const range = state.selection.$from.blockRange(state.selection.$to);
+    if (!range || range.endIndex - range.startIndex < 2) return false;
+    return coversData(state) || rangeBlocks(range).some(({ node }) => node.type.name === 'carveFootnote');
+}
+
 function holdsList(node, lists) {
     let found = isList(node.type.name, lists);
     node.descendants((child) => {
@@ -207,7 +215,7 @@ function toggleMixedRange(listName, itemName, editingRules) {
         const range = selection.$from.blockRange(selection.$to);
         if (!range || !types.listType || !types.itemType || isList(range.parent.type.name, lists)) return null;
         const blocks = rangeBlocks(range);
-        if (!blocks.some(({ node }) => holdsList(node, lists))) return null;
+        if (!keepsBlocks(state) && !blocks.some(({ node }) => holdsList(node, lists))) return null;
         const changes = ({ node }) => (isList(node.type.name, lists) ? node.type !== types.listType : node.type === types.paragraph && node.content.size > 0);
         const changing = blocks.some(changes);
         if (!blocks.some(({ node }) => node.type === types.listType) && !changing) return false;
@@ -259,7 +267,7 @@ export function toggleCarveList(listName, itemName, fallback, editingRules) {
         const parent = selectedList(state, lists);
         const range = selection.$from.blockRange(selection.$to);
         const togglingOff = parent && range && parent.node.type.name === listName && range.depth >= parent.depth;
-        let touchesList = false;
+        let touchesList = keepsBlocks(state);
         state.doc.nodesBetween(selection.from, selection.to, (node) => {
             touchesList ||= isList(node.type.name, lists);
             return !touchesList;

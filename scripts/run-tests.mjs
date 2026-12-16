@@ -78,6 +78,7 @@ for (const file of [
     'tests/tiptap-reserved-mapping-test.js',
     'tests/tiptap-editing-commands-test.js',
     'tests/tiptap-wrapper-rules-test.js',
+    'tests/tiptap-save-after-edits-test.js',
     'tests/tiptap-html-cycle-test.js',
     'tests/tiptap-html-whitespace-test.js',
     'tests/tiptap-html-line-feed-test.js',

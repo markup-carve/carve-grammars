@@ -10,6 +10,15 @@ The Tiptap kit preserves more of your source when you edit links, tables, lists,
 
 ### Fixes
 
+- Selecting everything and applying a heading, paragraph or code block no longer makes the next save throw. Neither does turning a tab of a code group into text.
+- A heading, paragraph, code block or list applied to several blocks leaves frontmatter, comments and raw blocks alone. It used to turn metadata and hidden comments into visible text.
+- A heading, paragraph or code block applied to several blocks keeps the id and attributes of each.
+- A quote or list put around frontmatter, a footnote or a link definition saves; those blocks stay in the document, outside the quote or list.
+- An empty heading, an emptied footnote, a definition without its term and a stray space at the start of a paragraph or the end of a title no longer refuse the save.
+- Text joined behind a `%%` line comment, or a mark around one, saves the comment braced, so the comment no longer swallows the text or the closing marker.
+- A list made of the paragraph before a `%%` comment saves the comment as a `%%%` block, which the list does not take in.
+- A link keeps its destination, and an abbreviation its text, when an edit removes the definition.
+- A hard break inside a line of a line block starts a new line.
 - Edited paragraphs save even when a reference link points to a definition in another block (#1127).
 - Tables keep their explicit `header-rows` count when saved (#1130).
 - Pasting multiline text into a single-line field keeps the text on one line. Nested figure captions stay with their figures (#1135).
