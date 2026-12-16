@@ -107,6 +107,9 @@ function retainedBlocks(tr, positions, wrapper, start, taken) {
     return found.length || empty === null ? found : [empty];
 }
 
+// Carve writes these also without content. An empty list or definition list is not written.
+const writtenEmpty = new Set(['blockquote', 'carveAdmonition', 'carveDiv', 'carveDirective', 'carveFigureGroup', 'table']);
+
 function updatedFields(attrs, edited) {
     const visited = new Set();
     while (attrs && edited.has(attrs) && !visited.has(attrs)) {
@@ -190,6 +193,9 @@ function repairs(tr, edited, selection) {
         const taken = new Set();
         const blocks = retainedBlocks(tr, positions, wrapper, start, taken);
         if (!blocks.length) continue;
+        // Emptied in place, so it keeps its attributes. They follow only content that went elsewhere.
+        if (hollow.has(attrs) && writtenEmpty.has(doc.nodeAt(hollow.get(attrs)).type.name)
+            && blocks.every(pos => !doc.nodeAt(pos).isLeaf && !holdsContent(doc.nodeAt(pos)))) continue;
         // What is left of the wrapper is empty and not saved.
         if (hollow.has(attrs) && attrs.id) removeCopiedId(change, hollow.get(attrs));
         let placed = false;

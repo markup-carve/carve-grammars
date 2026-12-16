@@ -1,5 +1,6 @@
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
+import { merge } from './wrapper-rules.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Mapping, RemoveNodeMarkStep, ReplaceAroundStep } from '@tiptap/pm/transform';
 
@@ -333,11 +334,23 @@ function openNestedGroups(tr) {
         if (found === null) return;
         const group = tr.doc.nodeAt(found);
         const { attrs } = group.attrs.carve ?? {};
-        const { carve } = group.firstChild.attrs;
-        let holders = 0;
-        tr.doc.descendants(node => { if (attrs?.id && node.attrs.carve?.attrs?.id === attrs.id) holders++; });
-        // A pasted copy leaves its id with the original.
-        if (attrs && !carve?.attrs && holders < 2) tr.setNodeAttribute(found + 1, 'carve', { ...carve, attrs });
+        if (attrs) {
+            let holders = 0;
+            tr.doc.descendants(node => { if (attrs.id && node.attrs.carve?.attrs?.id === attrs.id) holders++; });
+            const bodies = [];
+            group.forEach((child, offset) => {
+                // A captioned figure is written with the attributes of its body.
+                const captioned = child.type.name === 'carveCaptioned';
+                bodies.push({ node: captioned ? child.firstChild : child, pos: found + 1 + offset + Number(captioned) });
+            });
+            // A pasted copy leaves its id with the original.
+            const { id, ...rest } = attrs;
+            const free = id && holders < 2 ? bodies.find(({ node }) => !node.attrs.carve?.attrs?.id) : null;
+            const { node, pos } = free ?? bodies[0];
+            const { carve } = node.attrs;
+            const merged = merge(carve?.attrs, free ? attrs : rest);
+            if (Object.keys(merged).length) tr.setNodeAttribute(pos, 'carve', { ...carve, attrs: merged });
+        }
         const end = found + group.nodeSize;
         tr.step(new ReplaceAroundStep(found, end, found + 1, end - 1, Slice.empty, 0, true));
     } while (found !== null);

@@ -56,7 +56,8 @@ function carryAttributes(tr, first) {
 }
 
 // `clearNodes` as in Tiptap 3: Tiptap 2 lifts less deeply and throws on a selected block with inline atoms.
-function clearBlocks(tr) {
+// `keep` leaves figure lines, captions, titles and cells where they are.
+function clearBlocks(tr, keep = false) {
     const first = tr.steps.length;
     for (const { $from, $to } of tr.selection.ranges) {
         let before;
@@ -64,8 +65,8 @@ function clearBlocks(tr) {
             before = tr.doc;
             const outer = tr.mapping.slice(first);
             const start = tr.steps.length;
-            before.nodesBetween(outer.map($from.pos), outer.map($to.pos), (node, pos) => {
-                if (node.isInline) return false;
+            before.nodesBetween(outer.map($from.pos), outer.map($to.pos), (node, pos, parent, index) => {
+                if (node.isInline || (keep && node.isTextblock && fixedLine({ node, parent, index }))) return false;
                 const moved = tr.mapping.slice(start);
                 const $start = tr.doc.resolve(moved.map(pos));
                 const range = $start.blockRange(tr.doc.resolve(moved.map(pos + node.nodeSize)));
@@ -116,10 +117,11 @@ export const CarveBlockCommands = Extension.create({
                     if (!type.isTextblock || withinBlock(state.selection)) return stock.setNode(typeOrName, attributes)(props);
                     // Tried on a copy first: lifting blocks that still cannot convert would be an edit of its own.
                     const copy = EditorState.create({ doc: tr.doc, selection: state.selection }).tr;
-                    clearBlocks(copy);
+                    clearBlocks(copy, true);
                     if (!convertible(copy, type).length) return false;
                     if (!dispatch) return true;
-                    return props.chain().clearNodes().command(({ tr: cleared }) => {
+                    return props.chain().command(({ tr: cleared }) => {
+                        clearBlocks(cleared, true);
                         convert(cleared, convertible(cleared, type), type, attributes);
                         return true;
                     }).run();

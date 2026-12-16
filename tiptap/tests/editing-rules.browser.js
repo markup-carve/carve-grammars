@@ -832,3 +832,28 @@ check('> ```=html\n> <b>x</b>\n> ```\n\nText ![in](b.png) more\n', ({ positions,
     if (view.state.doc.nodeAt(positions('carveRawBlock')[0]).textContent !== '<b>x</b>\n') throw Error('text went into the raw block');
     commands.undo();
 });
+for (const [open, close] of [['::: note\n', ':::\n'], [':::\n', ':::\n']]) {
+    check(`{#q}\n${open}Hello\n\nBye\n${close}`, ({ positions, view }) => {
+        view.dispatch(view.state.tr.delete(positions('text', 'Hello')[0], positions('text', 'Bye')[0] + 3));
+        view.dispatch(view.state.tr.insertText('New'));
+    }, `{#q}\n${open}New\n${close}`);
+}
+check('![a](a.png)\n^ Author\n\n::: note "News"\nBody\n:::\n', ({ positions, commands }) => {
+    commands.setTextSelection({ from: positions('text', 'Author')[0] + 2, to: positions('text', 'News')[0] + 2 });
+    commands.toggleHeading({ level: 2 });
+});
+for (const own of ['', '{#p}\n']) {
+    check(`Start\n\n{#g .wide}\n::: figure\n${own}![a](a.png)\n^ A\n\n![b](b.png)\n:::\n`, ({ view, positions }) => {
+        const [group] = positions('carveFigureGroup');
+        const { tr } = view.state;
+        const node = tr.doc.nodeAt(group);
+        const outer = node.type.create(null, [tr.doc.child(0), node]);
+        view.dispatch(tr.replaceWith(0, tr.doc.content.size, outer).setMeta('uiEvent', 'drop'));
+    }, own ? '::: figure\nStart\n\n{#p}\n![a](a.png)\n^ A\n\n{#g .wide}\n![b](b.png)\n:::\n' : '::: figure\nStart\n\n{#g .wide}\n![a](a.png)\n^ A\n\n![b](b.png)\n:::\n');
+}
+check('%% Hello\n\nHello\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('carveComment')[0]);
+    const from = positions('text', 'Hello')[1];
+    commands.setTextSelection({ from, to: from + 5 });
+    paste(html, text);
+}, '%% Hello\n\n%% Hello\n');

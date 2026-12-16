@@ -126,7 +126,7 @@ function hidesText(tr) {
         return !node.isTextblock;
     });
     if (!ranges.length) return false;
-    if (tr.steps.some((step, index) => rebuildsHidden(step, tr.docs[index]))) return true;
+    if (!isPaste(tr) && tr.steps.some((step, index) => rebuildsHidden(step, tr.docs[index]))) return true;
     // Only text that maps back into one of them can have moved in. The ranges it maps
     // back to are merged, so a paste of many comments over one selection reads it once.
     const back = tr.mapping.invert();
