@@ -63,7 +63,7 @@ function droppedIds(before, doc, mapping, edited) {
     before.descendants((node, pos) => {
         if (!node.isTextblock) return true;
         const attrs = node.attrs.carve?.attrs;
-        if (!attrs?.id || now.has(attrs.id) || node.content.size === 0) return false;
+        if (!attrs || now.has(attrs.id) || node.content.size === 0) return false;
         if (edited.has(pos)) return false;
         // Its last surviving character (a trailing break may have been replaced).
         let end = null;
@@ -74,6 +74,15 @@ function droppedIds(before, doc, mapping, edited) {
         if (end === null) return false;
         const $at = doc.resolve(end.pos);
         if (!$at.parent.isTextblock) return false;
+        // Clearing a heading to wrap it in a list also clears classes and
+        // key-value pairs, even when the heading had no explicit id.
+        if (!attrs.id) {
+            if (node.type.name === 'heading' && $at.parent.type.name === 'paragraph' &&
+                ['listItem', 'taskItem'].includes($at.node(-1).type.name) && anchorable($at)) {
+                moves.push({ pos: $at.before(), attrs });
+            }
+            return false;
+        }
         // Text in a cell, caption, title, term, comment, line or raw block carries no block attributes.
         if (!anchorable($at)) {
             refused = true;
