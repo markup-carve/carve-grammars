@@ -167,8 +167,8 @@ export function pasteAcrossFigure(view, slice) {
     if (!blocks.length) return false;
     const tr = view.state.tr.replaceWith(start, end, blocks);
     const inserted = tr.mapping.map(end);
-    // The rebuilt rest is still the original block, whose id a pasted copy must not take.
-    if (kept) tr.setMeta('carveOriginal', kept);
+    // The rebuilt rest is still the original, whose ids a pasted copy must not take.
+    tr.setMeta('carveOriginal', [kept, ...rest]);
     // A rule between that end and the selection's own has no text position, but it is selected too.
     const rules = [];
     if ($to.pos < selection.to) $to.doc.nodesBetween($to.pos, selection.to, (node, pos) => {
@@ -398,6 +398,10 @@ export function repairFigures(transactions, old, state) {
     for (; pos !== null; pos = brokenFigure(tr.doc)) {
         const node = tr.doc.nodeAt(pos);
         const previous = old.doc.nodeAt(inverse.map(tr.mapping.invert().map(pos)));
+        // A pasted group's caption shows the number it was copied with, not the one of a panel.
+        if (node.firstChild.type.name === 'carveFigureGroup') node.lastChild.descendants(child => {
+            if (child.attrs.carve?.type === 'caption_number' && child.attrs.carve.n) numbers.set(child, child.attrs.carve.n);
+        });
         const blocks = replacement(node, previous, state.schema, numbers);
         const { from } = tr.selection;
         // A body that stays keeps its position, so repairs computed on the edit still map onto it.

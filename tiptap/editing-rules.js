@@ -188,12 +188,15 @@ function allowed(tr, state) {
 // line, so it stays as it is, with its task mark and attributes.
 function splitBefore(editor, { $from, $to }) {
     if ($to.parentOffset > 0 || !$to.parent.content.size) return false;
-    let between = false;
-    $from.doc.nodesBetween($from.end(), $to.pos, node => {
-        between ||= (node.isLeaf && !node.isInline) || (node.isTextblock && node !== $from.parent && node !== $to.parent);
-    });
-    if (between || lineDepth($to) || figureDepth($to) || lineDepth($from) || figureDepth($from)) return false;
+    if (lineDepth($to) || figureDepth($to) || lineDepth($from) || figureDepth($from)) return false;
     const { tr } = editor.state;
+    const between = [];
+    tr.doc.nodesBetween($from.end(), $to.pos, (node, pos) => {
+        if (pos < $from.end() || pos + node.nodeSize > $to.pos) return true;
+        between.push([pos, pos + node.nodeSize]);
+        return false;
+    });
+    for (const [from, to] of between.reverse()) tr.delete(from, to);
     tr.delete($from.pos, $from.end());
     tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map($to.pos)));
     editor.view.dispatch(tr.scrollIntoView());

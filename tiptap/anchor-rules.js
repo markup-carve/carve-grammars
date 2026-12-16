@@ -136,7 +136,7 @@ function droppedIds(before, doc, mapping, transactions, selection) {
 function pastedDuplicates(transactions, before, doc, mapping) {
     const strip = new Map();
     if (!transactions.some(isPaste)) return strip;
-    const rebuilt = new Set(transactions.map(tr => tr.getMeta('carveOriginal')));
+    const rebuilt = new Set(transactions.flatMap(tr => tr.getMeta('carveOriginal') ?? []));
     const originals = new Map();
     before.descendants((node, pos) => {
         const id = idOf(node);

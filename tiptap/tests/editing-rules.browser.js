@@ -904,3 +904,27 @@ check('- == One\n- Two\n\nLast\n\n![a](a.png)\n^ Caption\n', ({ positions, comma
     if ($from.parent.textContent.slice(0, $from.parentOffset) !== 'Las') throw Error(`caret after ${$from.parent.textContent.slice(0, $from.parentOffset)}`);
     commands.undo();
 });
+check('![a](a.png)\n^ Caption\n\nAfter\n\n> %% hidden\n>\n> ***\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('blockquote')[0]);
+    commands.setTextSelection({ from: positions('text', 'Caption')[0] + 3, to: positions('text', 'After')[0] + 2 });
+    paste(html, text);
+    if (view.state.doc.child(0).textContent.includes('hidden')) throw Error('the comment is visible');
+    commands.undo();
+});
+check('- [ ] One\n- [ ] Middle\n\n  - Nested\n-{#t} [x] Two\n', ({ positions, commands, key }) => {
+    commands.setTextSelection({ from: positions('text', 'One')[0] + 1, to: positions('text', 'Two')[0] });
+    key('Enter');
+}, '- [ ] O\n-{#t} [x] Two\n');
+check('![a](a.png)\n^ A\n\nRest ![x](x.png){#x} end\n', ({ positions, commands, copy, paste }) => {
+    const [figure, image] = positions('image');
+    const [html, text] = copy(image);
+    commands.setTextSelection({ from: figure, to: positions('text', 'Rest ')[0] + 1 });
+    paste(html, text);
+}, '![x](x.png)est ![x](x.png){#x} end\n');
+check('::: figure\n![a](a.png)\n^ A\n\n![b](b.png)\n:::\n^ Fig #: Both\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('carveCaptioned')[0]);
+    commands.setTextSelection(positions('image')[1] + 1);
+    paste(html, text);
+    positions('text', 'Fig 1: Both');
+    commands.undo();
+});

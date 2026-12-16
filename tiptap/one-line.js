@@ -35,7 +35,7 @@ function mixesHidden(fragment) {
     let blocks = 0;
     let found = false;
     fragment.descendants(node => {
-        if (node.isTextblock) blocks++;
+        if (node.isTextblock || (node.isLeaf && !node.isInline)) blocks++;
         found ||= hidden.has(node.type.name);
         return !node.isTextblock;
     });
