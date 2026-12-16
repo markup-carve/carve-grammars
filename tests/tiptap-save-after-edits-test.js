@@ -295,6 +295,14 @@ for (const [name, source, edit, expected] of [
     ['code over a formula, literal text and raw text', '$`x`b!`y`c`z`{=html}\n', all('toggleCode'), '$`x`{%%}`b`!`y`{%%}`c`{%%}`z`{=html}\n'],
     ['code over an admonition title', '::: note "a `b` c"\nBody\n:::\n', all('toggleCode'), '::: note "`a b c`"\n`Body`\n:::\n'],
 
+    ['text typed behind a line comment in a title', '::: note "Title %% hi"\nB\n:::\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insert(editor.state.doc.firstChild.firstChild.nodeSize, editor.schema.text('new')))
+    }, '::: note "Title{% hi %}new"\nB\n:::\n'],
+    ['a second line in a comment behind a list', '- a\n\n\n{.c}\n%% x\n- b\n', (editor) => {
+        after(editor, 'x')
+        type(editor, '\ny')
+    }, '- a\n\n%%%\nx\ny\n%%%\n\n\n\n{.c}\n- b\n'],
+
     // A tag or mention ends where a word goes on.
     ['a letter typed behind a tag', 'a #tag b\n', (editor) => {
         editor.view.dispatch(editor.state.tr.insertText('s', 4))

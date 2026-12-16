@@ -404,7 +404,7 @@ function freeComments(nodes, ctx) {
 function loadBlocks(children, state) {
     const out = children.map((child, at) => {
         const pm = loadBlock(child, state);
-        if (takesComment(child, children[at - 1]) && pm.type === 'carveComment') pm.attrs = { ...pm.attrs, carve: { ...pm.attrs.carve, $loose: true } };
+        if (takesComment(child, children[at - 1]) && pm.type === 'carveComment') pm.attrs = { ...pm.attrs, carve: { ...pm.attrs.carve, $placed: true } };
         return pm;
     });
     return out.length > 0 ? out : [{ ...PLACEHOLDER }];
@@ -466,6 +466,7 @@ function loadContainer(node, state) {
     if (titled) {
         const title = loadInlines(node.title, state);
         const separate = clean(node.title);
+        closeLineComments(separate);
         separateInlines(separate);
         const loose = /[ \t]$|^$/.test(node.title[node.title.length - 1].value ?? 'x') || JSON.stringify(separate) !== JSON.stringify(clean(node.title)) ? { attrs: { carve: { $loose: true } } } : {};
         content.unshift(title.length > 0 ? { type: 'carveTitle', ...loose, content: title } : { type: 'carveTitle' });
@@ -1094,6 +1095,8 @@ function saveCodeLike(pm, type, ctx) {
         }
         if (node.form !== 'block' && node.value.includes('\n')) node.form = 'block';
         else if (node.form === 'line') node.value = node.value.replace(/[ \t]+$/, '');
+        // It stood behind a list when it was loaded.
+        if (carveOf(pm).$placed === true && node.form === 'line') ctx.whole.add(node);
     } else if (node.value !== '' && !node.value.endsWith('\n') && carveOf(pm).$newline !== false) node.value += '\n';
     return node;
 }
@@ -1359,7 +1362,10 @@ function saveContainer(pm, ctx, ptr) {
     if (content[0]?.type === 'carveTitle') {
         const saved = saveInlines(content[0].content ?? [], ctx, `${ptr}/content/0`);
         const title = ctx.fed ? spaced(saved, ctx) : saved;
-        if (carveOf(content[0]).$loose !== true) separateInlines(title);
+        if (carveOf(content[0]).$loose !== true) {
+            closeLineComments(title);
+            separateInlines(title);
+        }
         // The space typed before the next word of a title has no spelling at its end.
         const last = title[title.length - 1];
         if (last?.type === 'text' && carveOf(content[0]).$loose !== true) {
