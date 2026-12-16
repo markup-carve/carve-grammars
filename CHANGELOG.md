@@ -28,6 +28,7 @@ The Tiptap kit preserves more of your source when you edit links, tables, lists,
 - Joining two headings, or deleting or typing over a selection across them, moves an explicit id to the joined block. An edit that would leave one block with two ids is refused.
 - Turning a block into a code block, or joining one with a code block, comment, raw block or frontmatter, no longer drops its images, math, references or inline notes: the edit is refused.
 - A heading turned into a list item keeps its explicit id.
+- Text never moves into a comment, raw block or frontmatter, where it would no longer be shown: Backspace at the start of the next paragraph, a selection deleted across the boundary and a pasted comment that would take in the rest of a line are refused (#1140).
 - Edited paragraphs save even when a reference link points to a definition in another block (#1127).
 - Tables keep their explicit `header-rows` count when saved (#1130).
 - Pasting multiline text into a single-line field keeps the text on one line. Nested figure captions stay with their figures (#1135).

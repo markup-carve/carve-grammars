@@ -22,6 +22,12 @@ function check(source, edit, expected = source) {
     function key(key, shiftKey = false) {
         view.someProp('handleKeyDown', handler => handler(view, new KeyboardEvent('keydown', { key, shiftKey })));
     }
+    function copy(from, to) {
+        commands.setTextSelection({ from, to });
+        const clipboardData = new DataTransfer();
+        view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+        return [clipboardData.getData('text/html'), clipboardData.getData('text/plain')];
+    }
     function paste(html, text = '') {
         const clipboardData = new DataTransfer();
         if (html) clipboardData.setData('text/html', html);
@@ -29,7 +35,7 @@ function check(source, edit, expected = source) {
         view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
     }
     try {
-        edit({ commands, view, positions, select, key, paste });
+        edit({ commands, view, positions, select, key, paste, copy });
         const saved = serializeToCarve(editor.getJSON(), { engine, source });
         const again = serializeToCarve(carveToProseMirror(saved, { engine }), { engine, source: saved });
         if (saved !== expected || again !== saved) throw Error(JSON.stringify({ source, expected, saved, again }));
@@ -353,4 +359,91 @@ check('```\ncode\n```\n\n> Pic ![i](i.png) rest\n', ({ positions, commands }) =>
 check('One\nTwo\n', ({ select, commands }) => {
     select('One');
     commands.toggleCodeBlock();
+});
+// Visible text never moves into a comment, raw block or frontmatter (#1140);
+// text typed inside one stays.
+for (const hiddenSource of ['%% note\n\nVisible\n', '```=html\n<b>x</b>\n```\n\nVisible\n', '---\ntitle: T\n---\n\nVisible\n']) {
+    check(hiddenSource, ({ positions, commands, key }) => {
+        commands.setTextSelection(positions('text', 'Visible')[0]);
+        key('Backspace');
+    });
+}
+check('%% note\n\nVisible\n', ({ select, commands }) => {
+    select('note');
+    commands.insertContent(' more');
+}, '%% note more\n\nVisible\n');
+check('```\ncode\n```\n\nVisible\n', ({ positions, commands, key }) => {
+    commands.setTextSelection(positions('text', 'Visible')[0]);
+    key('Backspace');
+}, '```\ncodeVisible\n```\n');
+// The join is judged by its boundary, not the caret: joinBackward is refused;
+// a frontmatter edit with the caret in the body and a whole replacement are not.
+check('%% note\n\nVisible\n', ({ positions, commands }) => {
+    commands.setTextSelection(positions('text', 'Visible')[0]);
+    commands.joinBackward();
+});
+check('---\ntitle: T\n---\n\nBody\n', ({ positions, commands, view }) => {
+    commands.setTextSelection(positions('text', 'Body')[0]);
+    const pos = 0;
+    const node = view.state.doc.nodeAt(pos);
+    view.dispatch(view.state.tr.replaceWith(pos + 1, pos + node.nodeSize - 1, view.state.schema.text('title: Longer\nauthor: A')));
+}, '---\ntitle: Longer\nauthor: A\n---\n\nBody\n');
+check('%% hi\n\nBody\n\n%% longer\n\nTail\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('text', 'longer')[0], positions('text', 'Tail')[0] + 4);
+    commands.selectAll();
+    paste(html, text);
+}, '%% longer\n\nTail\n');
+check('%% Long comment\n\nVisible\n', ({ positions, commands, key }) => {
+    commands.setTextSelection({ from: positions('text', 'Long comment')[0] + 5, to: positions('text', 'Visible')[0] + 2 });
+    key('Backspace');
+});
+check('%% note\n\nBody\n\nVisible\n', ({ positions, commands, key }) => {
+    commands.setTextSelection({ from: positions('text', 'note')[0] + 2, to: positions('text', 'Visible')[0] + 2 });
+    key('Backspace');
+});
+check('%% note\n\nVisible\\\n', ({ positions, commands, key }) => {
+    commands.setTextSelection(positions('text', 'Visible')[0]);
+    key('Backspace');
+});
+check('%% note\n\nVisible\n', ({ positions, commands }) => {
+    const at = positions('text', 'Visible')[0];
+    commands.command(({ tr }) => {
+        tr.delete(at + 6, at + 7);
+        tr.delete(at - 3, at + 1);
+        return true;
+    });
+});
+// An attribute update and a join in one transaction: the transaction is refused.
+check('```=html\n<b>x</b>\n```\n\nVisible\n', ({ positions, commands, view }) => {
+    commands.setTextSelection(positions('text', 'Visible')[0]);
+    let joinRan = false;
+    commands.command(({ tr, commands: chained }) => {
+        const node = tr.doc.nodeAt(0);
+        tr.setNodeMarkup(0, undefined, { ...node.attrs, carve: { ...node.attrs.carve, format: 'latex' } });
+        joinRan = chained.joinBackward();
+        return true;
+    });
+    if (!joinRan) throw Error('the join did not run');
+});
+// A pasted comment does not absorb the unselected rest of the line it lands in.
+check('One\n\n%% note\n\nVisible\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'One')[0] + 1, positions('text', 'note')[0] + 2);
+    commands.setTextSelection(positions('text', 'Visible')[0] + 2);
+    paste(html, text);
+}, 'One\n\n%% note\n\nVisible\n');
+// A comment whose own text stays unchanged still may not take in the rest of a later paragraph.
+check('%% A note\n', ({ positions, commands, view }) => {
+    commands.setTextSelection(view.state.doc.firstChild.nodeSize - 1);
+    commands.exitCode();
+    commands.insertContent('Take note');
+    commands.splitBlock();
+    commands.insertContent('Other');
+    commands.setTextSelection({ from: positions('text', 'A note')[0] + 2, to: positions('text', 'Take note')[0] + 5 });
+    commands.deleteSelection();
+}, '%% A note\n\nTake note\n\nOther\n');
+// A one-character rest after the pasted comment stays visible too.
+check('One\n\n%% note\n\nVis\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'One')[0] + 1, positions('text', 'note')[0] + 2);
+    commands.setTextSelection(positions('text', 'Vis')[0] + 2);
+    paste(html, text);
 });
