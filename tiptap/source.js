@@ -438,11 +438,19 @@ function writeSpellable(engine, tree, options) {
  * @param {object} doc
  * @param {{ engine: { parse: Function, write: Function, treesEqual?: Function, parseWithLayout?: Function }, source?: string, parse?: object, write?: object, mapping?: object }} options
  */
+// Only a blank line between two items makes a list loose: one that lost all others but one is tight.
+function tightenLists(node) {
+    if (node === null || typeof node !== 'object') return;
+    if (node.type === 'list' && node.spacing === 'loose' && node.children?.length === 1) node.spacing = 'tight';
+    Object.values(node).forEach(tightenLists);
+}
+
 export function serializeToCarve(doc, options = {}) {
     const explicit = new Set();
     const formats = new Map();
     const given = requireEngine(options.engine, ['write']);
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
+    tightenLists(tree);
     const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {
         const writer = overriding(engine, { write(document, settings) {

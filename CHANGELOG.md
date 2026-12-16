@@ -17,7 +17,7 @@ All notable changes to `carve-grammars` are documented here.
 - Enter over a selection across blocks keeps the text behind the selection and is one undo step. (#1152)
 - Lifting a quote out of nested figures keeps the quote's id and saves. (#1152)
 - A figure group pasted into another one gives its blocks, or becomes a plain container when it has an id or classes, as Carve has no nested groups. Such a document could not be saved. (#1152)
-- A list whose item ends with a comment line saves after an edit. (#1152)
+- A list whose item ends with a comment line saves after an edit, and so does a loose list that is down to one item. (#1152)
 - The `#` of a panel caption stays `#` when it is pasted as text. (#1152)
 - Backspace behind a raw block in a quote no longer moves visible text into the raw block. (#1152)
 - Enter over a selection that ends at the start of a list item keeps that item's task mark and attributes. (#1152)

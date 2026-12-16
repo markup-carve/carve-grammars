@@ -284,6 +284,21 @@ function liftCaption(schema, caption, numbers) {
     return blocks;
 }
 
+// Whether text from outside `[start, end]` of the old document is now in `[from, to]`.
+function movedInto(doc, mapping, start, end, from, to) {
+    let found = false;
+    doc.descendants((node, pos) => {
+        if (found || (pos >= start && pos + node.nodeSize <= end)) return false;
+        if (!node.isInline) return true;
+        for (let at = pos; at < pos + node.nodeSize && !found; at++) {
+            const now = mapping.mapResult(at, 1);
+            found = !now.deletedAfter && now.pos >= from && now.pos < to;
+        }
+        return false;
+    });
+    return found;
+}
+
 // An edit across blocks can leave content in a caption that was never part of it.
 function foreign(caption, previous) {
     let found = false;
@@ -296,13 +311,13 @@ function foreign(caption, previous) {
     return found;
 }
 
-function replacement(node, previous, schema, numbers) {
+function replacement(node, previous, schema, numbers, moved) {
     const body = node.firstChild;
     const oldType = previous?.type.name === 'carveCaptioned' ? previous.firstChild.type.name : null;
     const result = [];
     if (!body.isTextblock || body.content.size) result.push(body);
     if (oldType === 'table' && !result.length) return [];
-    if (oldType === 'paragraph' && body.type.name === 'paragraph' && !foreign(node.lastChild, previous.lastChild)) {
+    if (oldType === 'paragraph' && body.type.name === 'paragraph' && !moved() && !foreign(node.lastChild, previous.lastChild)) {
         // Deleting the media can leave its trailing comment lines behind.
         if (body.firstChild?.type.name === 'carveSoftBreak' && body.childCount > 1 && comment(body.child(1))) return [];
         return result;
@@ -391,18 +406,26 @@ export function repairFigures(transactions, old, state) {
     const pasted = transactions.some(isPaste);
     if (pos === null && !lines.length && !pasted) return null;
     const numbers = captionNumbers(state.doc);
+    // A caption that loses its figure keeps the number it showed.
+    for (const [node, number] of displayedCaptionNumbers(old.doc)) if (numbers.has(node)) numbers.set(node, number);
     const tr = state.tr.setMeta('carveFigureRepair', true);
     for (const [from, to] of lines) clearMarks(tr, from, to);
     if (lines.length) pos = brokenFigure(tr.doc);
     // Opening an outer figure first keeps every step valid; each round leaves one figure less.
     for (; pos !== null; pos = brokenFigure(tr.doc)) {
         const node = tr.doc.nodeAt(pos);
-        const previous = old.doc.nodeAt(inverse.map(tr.mapping.invert().map(pos)));
+        const origin = inverse.map(tr.mapping.invert().map(pos));
+        const previous = old.doc.nodeAt(origin);
         // A pasted group's caption shows the number it was copied with, not the one of a panel.
         if (node.firstChild.type.name === 'carveFigureGroup') node.lastChild.descendants(child => {
             if (child.attrs.carve?.type === 'caption_number' && child.attrs.carve.n) numbers.set(child, child.attrs.carve.n);
         });
-        const blocks = replacement(node, previous, state.schema, numbers);
+        const now = new Mapping();
+        now.appendMapping(mapping);
+        now.appendMapping(tr.mapping);
+        const caption = pos + 1 + node.firstChild.nodeSize;
+        const blocks = replacement(node, previous, state.schema, numbers,
+            () => movedInto(old.doc, now, origin, origin + previous.nodeSize, caption, caption + node.lastChild.nodeSize));
         const { from } = tr.selection;
         // A body that stays keeps its position, so repairs computed on the edit still map onto it.
         if (blocks[0] === node.firstChild) {

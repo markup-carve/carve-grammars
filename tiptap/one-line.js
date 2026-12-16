@@ -31,23 +31,25 @@ export function validLine(node, previous) {
     return !count || (previous?.type === node.type && count <= breaks(previous));
 }
 
-function mixesHidden(fragment) {
+function mixesHidden(fragment, openStart = null) {
     let blocks = 0;
     let found = false;
-    fragment.descendants(node => {
+    const visit = depth => node => {
         if (node.isTextblock || (node.isLeaf && !node.isInline)) blocks++;
-        found ||= hidden.has(node.type.name);
-        return !node.isTextblock;
-    });
-    return found && blocks > 1;
+        // Copied whole it is a comment, copied from inside it is text.
+        if (hidden.has(node.type.name)) found ||= blocks > 1 || openStart === null ? 'mixed' : openStart > depth ? 'text' : 'whole';
+        if (!node.isTextblock) node.forEach(visit(depth + 1));
+    };
+    fragment.forEach(visit(0));
+    return found && (blocks > 1 || found === 'whole');
 }
 
 // Delay separators until the next inline, so empty blocks and trailing breaks
 // cannot introduce a space at the edge of a cell.
 // A comment or raw block among other blocks stays hidden: only its own text, copied alone, is text.
-function inlineContent(fragment, schema) {
+function inlineContent(fragment, schema, openStart = null) {
     const content = [];
-    const skip = mixesHidden(fragment);
+    const skip = mixesHidden(fragment, openStart);
     let separate = false;
     fragment.descendants(node => {
         if (!node.isInline) {
@@ -148,7 +150,7 @@ function asPasted(content) {
 export function transformPasted(slice, view) {
     const { schema, selection } = view.state;
     if (selection instanceof CellSelection && !slice.content.firstChild?.type.spec.tableRole) {
-        const paragraph = schema.nodes.paragraph.create(null, inlineContent(slice.content, schema));
+        const paragraph = schema.nodes.paragraph.create(null, inlineContent(slice.content, schema, slice.openStart));
         return new Slice(Fragment.from(paragraph), 1, 1);
     }
     const closed = closeFigures(slice.content, slice.openStart, slice.openEnd);
@@ -168,8 +170,8 @@ export function pasteLine(view, slice) {
     // Leave rectangular table pastes to prosemirror-tables.
     if (cells.has($from.node(depth).type.name) && slice.content.firstChild?.type.spec.tableRole) return false;
     // A title or term and the block after it take pasted blocks as they are, and a comment has room behind the line.
-    if (!$from.sameParent($to) && (mixesHidden(slice.content) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
-    const content = inlineContent(slice.content, schema);
+    if (!$from.sameParent($to) && (mixesHidden(slice.content, slice.openStart) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
+    const content = inlineContent(slice.content, schema, slice.openStart);
     if (!content.size) return true;
     let at = selection.from;
     if ($from.sameParent($to)) tr.delete(at, selection.to);

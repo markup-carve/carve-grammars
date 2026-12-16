@@ -952,3 +952,37 @@ check('{#h}\n= Title\n', ({ commands, positions }) => {
     commands.setTextSelection(positions('text', 'Title')[0]);
     commands.clearNodes();
 }, 'Title\n', { editingRules: false });
+for (const [second, kept, saved] of [['Caption', 1, 'aption\n'], ['Fig #: Two', 4, '2: Two\n']]) {
+    const first = second.replace('Two', 'One');
+    check(`![a](a.png)\n^ ${first}\n\n![b](b.png)\n^ ${second}\n`, ({ positions, commands, key, view }) => {
+        const captions = positions('carveCaption');
+        commands.setTextSelection({ from: positions('image')[0], to: captions[1] + 2 + kept });
+        key('Enter');
+        if (view.state.doc.textContent.trim() !== saved.trim()) throw Error(String(view.state.doc));
+        commands.undo();
+    });
+}
+for (const [marker, end] of [['- ', '- End\n'], ['. ', '. End\n'], ['- [x] ', '- [x] End\n']]) {
+    check(`Begin\n\n${marker}One\n\n${marker}End\n`, ({ positions, commands, key }) => {
+        commands.setTextSelection({ from: positions('text', 'Begin')[0] + 1, to: positions('text', 'End')[0] });
+        key('Enter');
+    }, `B\n\n${end}`);
+}
+for (const [from, start, saved] of [
+    ['![a](a.png)\n^ Caption', positions => positions('text', 'Caption')[0] + 1, '![a](a.png)\n^ C'],
+    ['![a](a.png)\n^ Caption', positions => positions('image')[0], null],
+    ['![a](a.png)\n^ Caption', positions => positions('image')[0] + 1, '![a](a.png)'],
+    ['::: note "Title"\nBody\n:::', positions => positions('text', 'Title')[0] + 1, '::: note "T"\n\n:::'],
+]) {
+    check(`${from}\n\n-{#t} [x] Two\n`, ({ positions, commands, key }) => {
+        commands.setTextSelection({ from: start(positions), to: positions('text', 'Two')[0] });
+        key('Enter');
+    }, `${saved ? `${saved}\n\n` : ''}-{#t} [x] Two\n`);
+}
+check('![a](a.png)\n^ Caption\n\nAfter\n\n> %% Secret note\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('blockquote')[0]);
+    commands.setTextSelection({ from: positions('text', 'Caption')[0] + 3, to: positions('text', 'After')[0] + 2 });
+    paste(html, text);
+    if (view.state.doc.child(0).textContent.includes('Secret')) throw Error('the comment is visible');
+    commands.undo();
+});
