@@ -26,7 +26,7 @@ To replace the content of a running editor, use `editor.commands.setCarveContent
 With `source`:
 
 - An unedited document returns `source` byte for byte.
-- After an edit, the top-level blocks the edit did not touch keep their original text. The carve-js writer writes the changed blocks. With `source`, an edited CSV or TSV table, or fenced quote keeps its format, and a top-level code block or div keeps the length of its fence. A CSV or TSV table loaded with `carveToProseMirror` keeps its format without `source` too (the engine's `parseWithLayout` names it), unless an edit put something in it that only a pipe table can hold. If the spliced result does not read back as the writer's own output, the kit returns the writer's output for the whole tree instead.
+- After an edit, the top-level blocks the edit did not touch keep their original text. The carve-js writer writes the changed blocks. With `source`, a fenced quote stays fenced, and a top-level code block or div keeps the length of its opening fence. A CSV or TSV table keeps its format, unless an edit put something in it that only a pipe table can hold. This needs a document loaded with `carveToProseMirror`: a parsed tree given to `treeToProseMirror` does not say how a table was written. If the spliced result does not read back as the writer's own output, the kit returns the writer's output for the whole tree instead.
 
 Without `source`, `serializeToCarve` returns the writer's output. When the writer cannot spell an edited tree, the engine's `CarveWriteError` is thrown, for example for text typed directly against a symbol.
 

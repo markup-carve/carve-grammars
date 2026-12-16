@@ -1,5 +1,5 @@
 import { restoreHeaders } from './table-headers.js';
-import { isDelimited, proseMirrorToTreeWithOrigins, tableFormats, treeToProseMirror } from './tree.js';
+import { proseMirrorToTreeWithOrigins, tableFormats, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -69,31 +69,26 @@ function dataTablesOf(tree, layout) {
     return found;
 }
 
-/**
- * Adds to `formats` what the layout of the source says about the block each node came from: the format of a
- * table and the fence of a quote. A format the editor document carries stays.
- */
-function pairFormats(formats, tree, origins, original, layout) {
-    const facts = new Map();
-    // The blocks around a fact: only these are worth matching.
+/** Adds to `formats` the quotes that came from a fenced quote (`::: >`), which the editor document does not say. */
+function pairFencedQuotes(formats, tree, origins, original, layout) {
+    const fenced = new Set();
+    // The blocks around a fenced quote: only these are worth matching.
     const holders = new Set();
-    for (const { path, sourceFormat, fenced } of layout?.nodes ?? []) {
-        const format = sourceFormat === 'csv' || sourceFormat === 'tsv' ? sourceFormat : fenced === true ? 'fenced' : null;
-        if (format === null) continue;
+    for (const entry of layout?.nodes ?? []) {
+        if (entry.fenced !== true) continue;
         let node = original;
-        for (const key of path.slice(1).split('/')) {
+        for (const key of entry.path.slice(1).split('/')) {
             holders.add(node);
             node = node?.[key];
         }
-        facts.set(node, format);
+        fenced.add(node);
     }
     const pair = (node, old) => {
         if (node.type !== old?.type) return;
-        const format = facts.get(old);
-        if (format !== undefined && !formats.has(node) && (node.type !== 'table' || isDelimited(node))) formats.set(node, format);
+        if (fenced.has(old)) formats.set(node, 'fenced');
         if (holders.has(old)) for (const [child, was] of pairUp(node.children ?? [], old.children ?? [])) pair(child, was);
     };
-    if (facts.size > 0) for (const [at, node] of tree.children.entries()) pair(node, original.children[origins[at]]);
+    if (fenced.size > 0) for (const [at, node] of tree.children.entries()) pair(node, original.children[origins[at]]);
 }
 
 /** `node` as text that ignores positions and the order of its fields. */
@@ -107,7 +102,7 @@ function nodeKey(node) {
 
 /**
  * The nodes of an edited list next to the ones they came from. Equal nodes pair up wherever they moved. The
- * others pair up in order when as many of their type are left on both sides; a guess would swap formats.
+ * others pair up in order when as many of their type are left on both sides; a guess could pick the wrong one.
  */
 function pairUp(nodes, olds) {
     const pairs = [];
@@ -529,7 +524,7 @@ function serializeTree(tree, origins, engine, options, formats) {
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
     const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
-    pairFormats(formats, tree, origins, original, withLayout?.layout);
+    pairFencedQuotes(formats, tree, origins, original, withLayout?.layout);
     const openers = new Map();
     for (const { path, openerRaw } of withLayout?.layout?.nodes ?? []) {
         const at = /^\/children\/(\d+)$/.exec(path)?.[1];

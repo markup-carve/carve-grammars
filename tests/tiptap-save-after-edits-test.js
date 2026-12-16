@@ -650,7 +650,6 @@ for (const source of [
     ':::: note\nx\n::::\n',
     '::: >\nx\n\ny\n:::\n',
     '> ::: >\n> x\n> :::\n',
-    '> {table}\n> ```tsv\n> A\tB\n> x\tb\n> ```\n',
 ]) {
     for (const doc of [carveToProseMirror(source, { engine }), treeToProseMirror(engine.parse(source))]) {
         const edited = JSON.parse(JSON.stringify(doc).replace('"text":"x"', '"text":"xy"'))
@@ -687,18 +686,14 @@ for (const [source, from, to] of [
     const tsv = '> {table}\n> ```tsv\n> A\tB\n> a\tb\n> ```\n'
     const pipe = '> |= C |\n> | c |\n'
     const source = `${tsv}>\n${pipe}`
-    for (const load of [(text) => carveToProseMirror(text, { engine }), (text) => treeToProseMirror(engine.parse(text))]) {
-        const swapped = load(source)
-        swapped.content[0].content.reverse()
-        assert.strictEqual(serializeToCarve(swapped, { engine, source }), `${pipe}>\n${tsv}`)
-        const fenced = '> ::: >\n> x\n> :::\n'
-        const grown = load(fenced)
+    const swapped = carveToProseMirror(source, { engine })
+    for (const table of swapped.content[0].content) table.content[1].content[0].content[0].content[0].text += '2'
+    swapped.content[0].content.reverse()
+    assert.strictEqual(serializeToCarve(swapped, { engine, source }), `${pipe.replace('| c |', '| c2 |')}>\n${tsv.replace('a\tb', 'a2\tb')}`)
+    const fenced = '> ::: >\n> x\n> :::\n'
+    for (const grown of [carveToProseMirror(fenced, { engine }), treeToProseMirror(engine.parse(fenced))]) {
         grown.content[0].content.push({ type: 'paragraph', content: [{ type: 'text', text: 'New' }] })
         assert.strictEqual(serializeToCarve(grown, { engine, source: fenced }), `${fenced}>\n> New\n`)
-        const shrunk = load(source)
-        shrunk.content[0].content.shift()
-        shrunk.content[0].content[0].content[1].content[0].content[0].content[0].text = 'd'
-        assert.strictEqual(serializeToCarve(shrunk, { engine, source }), '> |= C |\n> | d |\n')
     }
 }
 
