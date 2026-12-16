@@ -3,7 +3,7 @@ import * as History from '@tiptap/pm/history';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
-import { besideFigure, figureDepth, invalidMedia, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
+import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
@@ -98,6 +98,21 @@ function losesAtomsToCode(tr, state, start, end) {
     return atoms(tr.doc) < atoms(tr.before) - deleted;
 }
 
+function hiddenSize(fragment, from, to) {
+    let size = 0;
+    fragment.nodesBetween(from, to, (node, pos) => {
+        if (hidden.has(node.type.name)) size += Math.min(to, pos + node.nodeSize - 1) - Math.max(from, pos + 1);
+        return !node.isTextblock;
+    });
+    return size;
+}
+
+// A join can rebuild its range in one step, which maps the moved text as deleted:
+// the same text with more of it in a hidden block.
+const rebuildsHidden = (step, doc) => step instanceof ReplaceStep && step.slice.content.firstChild?.isBlock === true
+    && hiddenSize(step.slice.content, 0, step.slice.content.size) > hiddenSize(doc, step.from, step.to)
+    && step.slice.content.textBetween(0, step.slice.content.size) === doc.textBetween(step.from, step.to);
+
 // A comment, raw output or frontmatter is not shown: no surviving character of
 // visible text may end up inside one (a join from the next paragraph, a pasted
 // comment absorbing the rest of a line). Typing or pasting inside one, and
@@ -111,6 +126,7 @@ function hidesText(tr) {
         return !node.isTextblock;
     });
     if (!ranges.length) return false;
+    if (tr.steps.some((step, index) => rebuildsHidden(step, tr.docs[index]))) return true;
     // Only text that maps back into one of them can have moved in. The ranges it maps
     // back to are merged, so a paste of many comments over one selection reads it once.
     const back = tr.mapping.invert();
@@ -162,6 +178,7 @@ function allowed(tr, state) {
     tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
         const previous = tr.before.nodeAt(back.map(pos));
         if (!validLine(node, previous) || invalidMedia(node, previous)) valid = false;
+        if (node.type.name === 'carveFigureGroup' && !isPaste(tr) && nestedGroup(tr.doc.resolve(pos))) valid = false;
         return valid && !node.isTextblock;
     });
     return valid;
@@ -225,8 +242,10 @@ export const CarveEditingRules = Extension.create({
                     const live = (fragment) => {
                         const out = [];
                         fragment.forEach((node) => {
-                            if (numbers.has(node) && typeof numbers.get(node) === 'number') {
-                                out.push(node.type.create({ ...node.attrs, carve: { ...node.attrs.carve, n: numbers.get(node) } }, node.content, node.marks));
+                            if (numbers.has(node)) {
+                                const { n, ...carve } = node.attrs.carve;
+                                const number = numbers.get(node);
+                                out.push(node.type.create({ ...node.attrs, carve: number === '#' ? carve : { ...carve, n: number } }, node.content, node.marks));
                             } else out.push(node.isLeaf ? node : node.copy(live(node.content)));
                         });
                         return Fragment.from(out);

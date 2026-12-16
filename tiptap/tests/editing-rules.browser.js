@@ -779,3 +779,56 @@ check('> ![a](a.png)\n> ^ Caption\n\n> ***\n\n***\n\nText\n', ({ positions, comm
     commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Text')[0] });
     paste('<p>Hey</p>');
 }, '> Hey\n\nText\n');
+check('$$`x`\n^ Formula\n\nAfter\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('carveMath')[0]);
+    const caption = positions('text', 'Formula')[0];
+    commands.setTextSelection({ from: caption, to: caption + 7 });
+    paste(html, text);
+}, '$$`x`\n^ $$`x`\n\nAfter\n');
+check('- Nested\n\n{#l}\n* ***\n\nMid\n', ({ positions, commands, view }) => {
+    view.dispatch(view.state.tr.insert(positions('horizontalRule')[0] + 1, view.state.schema.nodes.paragraph.create()));
+    commands.setTextSelection({ from: positions('text', 'Nested')[0] + 2, to: positions('horizontalRule')[0] + 2 });
+    commands.toggleOrderedList();
+}, '{#l}\n. Nested\n. ***\n\nMid\n');
+check('![a](a.png)\n%% note\n^ Caption\n', ({ positions, commands }) => {
+    const [image] = positions('image');
+    commands.setTextSelection({ from: image + 1, to: image + 3 });
+    commands.toggleBold();
+});
+for (const [first, saved] of [['First', '{#a .red}\nFirstTitle\n'], ['{#f}\nFirst', null]]) {
+    const source = `${first}\n\n{#a .red}\n= Title\n`;
+    check(source, ({ commands, select, view, positions }) => {
+        commands.setTextSelection(positions('text', 'Title')[0]);
+        view.dom.editor.chain().clearNodes().joinBackward().run();
+    }, saved ?? source);
+}
+check('One\n\n{#r}\n***\n\nTwo\n', ({ view, positions }) => {
+    const rule = positions('horizontalRule')[0];
+    const { tr } = view.state;
+    view.dispatch(tr.insert(0, tr.doc.nodeAt(rule)).setMeta('uiEvent', 'drop'));
+}, '***\n\nOne\n\n{#r}\n***\n\nTwo\n');
+const panels = '::: figure\n![a](a.png)\n^ Panel #\n\n![b](b.png)\n^ B\n:::\n^ Fig #\n\nEnd\n';
+check(panels, ({ positions, commands, copy, paste, select }) => {
+    const number = positions('carveInline')[0];
+    const [html, text] = copy(number, number + 1);
+    select('End');
+    paste(html, text);
+}, panels.replace('End', 'End#'));
+check('::: figure\n![a](a.png)\n\n![b](b.png)\n:::\n^ Two\n\nEnd\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('carveCaptioned')[0]);
+    commands.setTextSelection(positions('image')[0] + 1);
+    paste(html, text);
+}, '::: figure\n![a](a.png)\n\n![a](a.png)\n\n![b](b.png)\n\nTwo\n\n![b](b.png)\n:::\n^ Two\n\nEnd\n');
+check('m\n\n%% note\n\n- L\n', ({ view, positions }) => {
+    const { bulletList, listItem } = view.state.schema.nodes;
+    const [list] = positions('bulletList');
+    const { doc, tr } = view.state;
+    view.dispatch(tr.replaceWith(0, doc.content.size, bulletList.create(null, [listItem.create(null, [doc.child(0), doc.child(1)]), doc.nodeAt(list).firstChild])).setMeta('carveSetContent', true));
+}, '- m\n\n  %% note\n\n- L\n');
+check('> ```=html\n> <b>x</b>\n> ```\n\nText ![in](b.png) more\n', ({ positions, commands, key, view }) => {
+    commands.setTextSelection(positions('text', 'Text ')[0]);
+    key('Backspace');
+    // Tiptap 2 moves the paragraph into the quote instead, which is fine.
+    if (view.state.doc.nodeAt(positions('carveRawBlock')[0]).textContent !== '<b>x</b>\n') throw Error('text went into the raw block');
+    commands.undo();
+});

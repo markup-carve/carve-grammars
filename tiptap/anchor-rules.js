@@ -1,3 +1,4 @@
+import { isPaste } from './figure-edits.js';
 import * as History from '@tiptap/pm/history';
 import { AttrStep, Mapping, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { Plugin } from '@tiptap/pm/state';
@@ -64,15 +65,24 @@ export const markupStep = step => step instanceof ReplaceAroundStep && step.stru
     && step.gapFrom === step.from + 1 && step.gapTo === step.to - 1;
 
 // Positions, in the first document, of nodes whose attributes a step set while
-// keeping the type: an id changed there is the author's edit.
-function editedMarkup(transactions) {
+// keeping the type: an id changed there is the author's edit. A step that gives a
+// cleared block its id back is not.
+function editedMarkup(transactions, before) {
     const maps = [];
     const edited = new Set();
     for (const tr of transactions) {
         tr.steps.forEach((step, index) => {
-            const pos = step instanceof AttrStep ? step.pos
-                : markupStep(step) && tr.docs[index].nodeAt(step.from)?.type === step.slice.content.firstChild?.type ? step.from : null;
-            if (pos !== null) edited.add(new Mapping(maps).invert().map(pos, 1));
+            let pos = null;
+            let carve = null;
+            if (step instanceof AttrStep && step.attr === 'carve') [pos, carve] = [step.pos, step.value];
+            else if (markupStep(step) && tr.docs[index].nodeAt(step.from)?.type === step.slice.content.firstChild?.type) {
+                [pos, carve] = [step.from, step.slice.content.firstChild.attrs.carve];
+            }
+            if (pos !== null) {
+                pos = new Mapping(maps).invert().map(pos, 1);
+                if (carve?.attrs?.id && carve.attrs.id === idOf(before.nodeAt(pos) ?? before)) edited.delete(pos);
+                else edited.add(pos);
+            }
             maps.push(tr.mapping.maps[index]);
         });
     }
@@ -87,7 +97,7 @@ export function anchorable($pos) {
 }
 
 function droppedIds(before, doc, mapping, transactions, selection) {
-    const edited = editedMarkup(transactions);
+    const edited = editedMarkup(transactions, before);
     const now = authoredIds(doc);
     const moves = [];
     const targets = new Map();
@@ -125,7 +135,7 @@ function droppedIds(before, doc, mapping, transactions, selection) {
 // original empty, or every holder is new, the first holder with text keeps it.
 function pastedDuplicates(transactions, before, doc, mapping) {
     const strip = new Map();
-    if (!transactions.some(tr => tr.getMeta('paste') || ['paste', 'drop'].includes(tr.getMeta('uiEvent')))) return strip;
+    if (!transactions.some(isPaste)) return strip;
     const rebuilt = new Set(transactions.map(tr => tr.getMeta('carveOriginal')));
     const originals = new Map();
     before.descendants((node, pos) => {

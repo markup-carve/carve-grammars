@@ -50,7 +50,7 @@ function pastedMedia(slice) {
 function plainInline(content, schema, numbers = new Map()) {
     const out = [];
     content.forEach((child) => out.push(child.type.name === 'carveInline' && child.attrs.carve?.type === 'caption_number'
-        ? schema.text(String(numbers.get(child) ?? child.attrs.carve.n ?? 1), child.marks) : child));
+        ? schema.text(String(numbers.get(child) ?? child.attrs.carve.n ?? '#'), child.marks) : child));
     return out;
 }
 
@@ -208,6 +208,8 @@ export function pasteFigure(view, slice) {
     return true;
 }
 
+export const isPaste = tr => Boolean(tr.getMeta('paste')) || ['paste', 'drop'].includes(tr.getMeta('uiEvent'));
+
 export function figureBody(body) {
     const children = [];
     body.forEach(child => {
@@ -313,6 +315,34 @@ function replacement(node, previous, schema, numbers) {
     return result.concat(lifted);
 }
 
+/** Whether the figure group at `$pos` is in another one, at any depth. Carve has no nested groups. */
+export function nestedGroup($pos) {
+    for (let depth = $pos.depth; depth > 0; depth--) if ($pos.node(depth).type.name === 'carveFigureGroup') return true;
+    return false;
+}
+
+// A group pasted or dropped into another gives its blocks; its first one takes the attributes.
+function openNestedGroups(tr) {
+    let found;
+    do {
+        found = null;
+        tr.doc.descendants((node, pos) => {
+            if (found === null && node.type.name === 'carveFigureGroup' && nestedGroup(tr.doc.resolve(pos))) found = pos;
+            return found === null && !node.isTextblock;
+        });
+        if (found === null) return;
+        const group = tr.doc.nodeAt(found);
+        const { attrs } = group.attrs.carve ?? {};
+        const { carve } = group.firstChild.attrs;
+        let holders = 0;
+        tr.doc.descendants(node => { if (attrs?.id && node.attrs.carve?.attrs?.id === attrs.id) holders++; });
+        // A pasted copy leaves its id with the original.
+        if (attrs && !carve?.attrs && holders < 2) tr.setNodeAttribute(found + 1, 'carve', { ...carve, attrs });
+        const end = found + group.nodeSize;
+        tr.step(new ReplaceAroundStep(found, end, found + 1, end - 1, Slice.empty, 0, true));
+    } while (found !== null);
+}
+
 // The outermost figure whose body can no longer carry a caption.
 function brokenFigure(doc) {
     let broken = null;
@@ -320,7 +350,7 @@ function brokenFigure(doc) {
         if (broken !== null) return false;
         if (node.type.name !== 'carveCaptioned') return true;
         const body = node.firstChild;
-        if (uncaptionable.has(body.type.name) || (body.type.name === 'paragraph' && !figureBody(body))) broken = pos;
+        if (uncaptionable.has(body.type.name) || (body.type.name === 'carveFigureGroup' && nestedGroup(doc.resolve(pos))) || (body.type.name === 'paragraph' && !figureBody(body))) broken = pos;
         return broken === null;
     });
     return broken;
@@ -345,12 +375,13 @@ function markedLines(doc, previous) {
 
 export function repairFigures(transactions, old, state) {
     if (!transactions.some(tr => tr.docChanged)) return null;
-    let pos = brokenFigure(state.doc);
-    if (pos === null) return null;
     const mapping = new Mapping();
     for (const transaction of transactions) mapping.appendMapping(transaction.mapping);
     const inverse = mapping.invert();
     const lines = markedLines(state.doc, at => old.doc.nodeAt(inverse.map(at)));
+    let pos = brokenFigure(state.doc);
+    const pasted = transactions.some(isPaste);
+    if (pos === null && !lines.length && !pasted) return null;
     const numbers = captionNumbers(state.doc);
     const tr = state.tr.setMeta('carveFigureRepair', true);
     for (const [from, to] of lines) clearMarks(tr, from, to);
@@ -370,7 +401,8 @@ export function repairFigures(transactions, old, state) {
             tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1 + blocks[0].content.size)));
         }
     }
-    return tr;
+    if (pasted) openNestedGroups(tr);
+    return tr.docChanged ? tr : null;
 }
 
 // Carve numbers a caption once, outside any mark. A number anywhere else (pasted,
@@ -389,7 +421,7 @@ export function repairNumbers(transactions, old, state) {
         if (node.attrs.carve?.type !== 'caption_number') return;
         const at = tr.mapping.map(pos);
         if (state.doc.resolve(pos).node(-1).type.name !== 'carveCaption' || numbered.has(parent)) {
-            tr.replaceWith(at, at + node.nodeSize, state.schema.text(String(shownNumber(node) ?? node.attrs.carve.n ?? 1), node.marks));
+            tr.replaceWith(at, at + node.nodeSize, state.schema.text(String(shownNumber(node) ?? node.attrs.carve.n ?? '#'), node.marks));
             return;
         }
         numbered.add(parent);

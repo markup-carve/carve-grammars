@@ -12,6 +12,7 @@ const sources = {
     hidden: '---\ntitle: T\n---\n\n%% note\n\nVisible\n\n```=html\n<b>x</b>\n```\n\nText ![in](b.png) and $`x` more\n\n{#c}\n``` js\ncode\n```\n\nLast\n',
     tables: '|= A |= B |\n| a | ![i](i.png) |\n^ Table cap\n\n::: note "News"\nBody\n\n- item\n:::\n\n:: Term\n:  Def\n\nTail\n',
     wrapped: '{#q}\n> {#n}\n> ::: note "News"\n> Body\n> :::\n\n{#r}\n***\n\n{#s}\n> {#v}\n> :: Term\n> :  Def\n\n{#t}\n> {#u}\n> | a | b |\n\n{#x}\n- > ![a](a.png)\n  > ^ Fig #: one\n\nText\n\n![b](b.png)\n^ Fig #*: two*\n',
+    panels: '{#g}\n::: figure\n{#p}\n![a](a.png)\n^ Panel #\n\n![b](b.png)\n^ Second\n:::\n^ Fig #\n\n{#r}\n***\n\n{#e}\n= End\n',
     quote: '{#q}\n> Quoted *text*\n>\n> Second\n^ Author\n\nAfter\n\n$$`a+b`\n^ Formula\n',
 };
 
@@ -40,6 +41,19 @@ const type = text => editor => {
         editor.view.dispatch(editor.state.tr.insertText(text, from, to));
     }
 };
+const chain = (...names) => editor => names.reduce((commands, name) => commands[name](), editor.chain()).run();
+// A drag with the copy key held: the block before or after which it lands is random.
+const dragCopy = editor => {
+    const { doc, selection, tr } = editor.state;
+    const at = pick([0, ...Array.from({ length: doc.childCount }, (_, index) => index + 1)]);
+    let pos = 0;
+    for (let index = 0; index < at; index++) pos += doc.child(index).nodeSize;
+    let slice = selection.content();
+    editor.view.someProp('transformPasted', transform => { slice = transform(slice, editor.view); });
+    if (slice.openStart || slice.openEnd || slice.content.childCount !== 1) tr.replaceRange(pos, pos, slice);
+    else tr.replaceRangeWith(pos, pos, slice.content.firstChild);
+    if (tr.docChanged) editor.view.dispatch(tr.setMeta('uiEvent', 'drop'));
+};
 const edits = {
     bold: command('toggleBold'), h2: command('toggleHeading', { level: 2 }), paragraph: command('setParagraph'),
     bullets: command('toggleBulletList'), numbers: command('toggleOrderedList'), tasks: command('toggleTaskList'),
@@ -48,6 +62,7 @@ const edits = {
     enter: key('Enter'), softEnter: key('Enter', true), backspace: key('Backspace'), delete: key('Delete'),
     tab: key('Tab'), shiftTab: key('Tab', true), deleteSelection: command('deleteSelection'), type: type('z'),
     pasteText: paste('', 'uu'), pasteLines: paste('<p>uu</p><p>vv</p>'), pasteImage: paste('<img src="p.png" alt="p">'),
+    dragCopy, clearJoin: chain('clearNodes', 'joinBackward'), quoteList: chain('toggleBlockquote', 'toggleBulletList'),
     pasteList: paste('<ul><li>uu</li><li>vv</li></ul>'), pasteHeading: paste('<h2>uu</h2>'),
 };
 
@@ -76,7 +91,8 @@ function select(editor) {
 }
 
 // Formatting may lose nothing at all; the other edits replace or delete the selection.
-const formatting = new Set(['bold', 'h2', 'paragraph', 'bullets', 'numbers', 'tasks', 'quote', 'code', 'clear', 'tab', 'shiftTab']);
+const formatting = new Set(['bold', 'h2', 'paragraph', 'bullets', 'numbers', 'tasks', 'quote', 'code', 'clear', 'tab', 'shiftTab',
+    'dragCopy', 'clearJoin', 'quoteList']);
 const concealed = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
 const atom = node => ['image', 'carveMath', 'horizontalRule'].includes(node.type.name);
 
@@ -168,7 +184,7 @@ function fault(before, selection, edit, editor, source) {
     // An empty code block is saved, so an id may stay on one.
     const all = contents(doc, [], true);
     // Backspace or Delete beside a rule removes the rule.
-    if (selection.empty && ['backspace', 'delete'].includes(edit)) {
+    if (edit === 'clearJoin' || (selection.empty && ['backspace', 'delete'].includes(edit))) {
         kept.counts.delete('horizontalRule ');
         before.descendants(node => { if (node.type.name === 'horizontalRule') kept.ids.delete(node.attrs.carve?.attrs?.id); });
     }

@@ -76,14 +76,16 @@ function removeCopiedId(change, pos) {
 
 // Where the blocks of a vanished wrapper are now, in order, as far as they can carry attributes.
 // Lists and quotes pass theirs on to their content; other containers come before it.
-function retainedBlocks(tr, positions, wrapper, start) {
+function retainedBlocks(tr, positions, wrapper, start, taken) {
     const found = [];
     let empty = null;
     const add = (pos) => {
         const node = tr.doc.nodeAt(pos);
         const $inside = tr.doc.resolve(pos + 1);
         if (container(node) && !attributed.has(node.type.name)) return;
-        if (node.isLeaf || $inside.node(-1).type.name === 'carveCaption' || anchorable($inside)) found.push(pos);
+        if (!node.isLeaf && $inside.node(-1).type.name !== 'carveCaption' && !anchorable($inside)) return;
+        if (node.isLeaf || holdsContent(node)) found.push(pos);
+        else empty ??= pos;
     };
     wrapper.descendants((node, offset) => {
         if (family(node)) return true;
@@ -96,13 +98,13 @@ function retainedBlocks(tr, positions, wrapper, start) {
             const at = mapped.deletedAcross ? null : tr.doc.resolve(mapped.pos);
             if (at && (node.isTextblock ? at.parent.isTextblock : at.parent.type === node.type)) now = at.before();
         }
-        if (node.isTextblock && !node.content.size) empty ??= now ?? null;
-        else if (now !== undefined) add(now);
+        // The anchor rules give this block its own id back.
+        if (now !== undefined && node.isTextblock && authored(node)?.id && !authored(tr.doc.nodeAt(now))?.id) taken.add(now);
+        if (now !== undefined) add(now);
         return !node.isTextblock;
     });
     // An empty block is not saved, so it stands for the wrapper only when there is no other.
-    if (!found.length && empty !== null) add(empty);
-    return found;
+    return found.length || empty === null ? found : [empty];
 }
 
 function updatedFields(attrs, edited) {
@@ -131,7 +133,7 @@ function removedWithSelection(tr, positions, selection, wrapper, start) {
     wrapper.descendants((node, offset) => {
         kept ||= (node.isLeaf || node.isInline) && start + 1 + offset >= $to.end();
         // A conversion replaces the same range but keeps its blocks.
-        kept ||= node.isTextblock && node.content.size > 0 && positions.has(node);
+        kept ||= (node.isLeaf || (node.isTextblock && node.content.size > 0)) && positions.has(node);
     });
     return !kept;
 }
@@ -146,13 +148,14 @@ function repairs(tr, edited, selection) {
     before.descendants((node, start) => {
         if (!node.isBlock) return false;
         const attrs = authored(node);
-        if (attrs?.id) originals.set(attrs.id, originals.has(attrs.id) ? null : node);
+        if (attrs?.id) originals.set(attrs.id, originals.has(attrs.id) ? null : { node, start });
         if (container(node) && attrs) wrappers.push({ wrapper: node, start });
         return !node.isTextblock;
     });
     if (!wrappers.length && !originals.size) return change;
 
     const positions = new Map();
+    const ids = new Set();
     const seen = new Map();
     doc.descendants((node, pos) => {
         if (!node.isBlock) return false;
@@ -162,15 +165,18 @@ function repairs(tr, edited, selection) {
             else hollow.set(attrs, pos);
         }
         if (wrappers.length) positions.set(node, pos);
+        if (attrs?.id) ids.add(attrs.id);
         const original = originals.get(attrs?.id);
         if (original) {
             const kept = seen.get(attrs);
             // A copied block may precede the original. Only splits lose both node identities;
             // then the first half with content keeps the id.
-            const better = kept && kept.node !== original
-                && (node === original || (!holdsContent(kept.node) && holdsContent(node)));
+            // A dragged copy of a rule is the same node, so the original's position decides there.
+            const at = tr.mapping.mapResult(original.start, 1);
+            const rank = node !== original.node ? 0 : !at.deletedAfter && at.pos === pos ? 2 : 1;
+            const better = kept && (rank > kept.rank || (!rank && !kept.rank && !holdsContent(kept.node) && holdsContent(node)));
             if (kept) removeCopiedId(change, better ? kept.pos : pos);
-            if (!kept || better) seen.set(attrs, { node, pos });
+            if (!kept || better) seen.set(attrs, { node, pos, rank });
         }
         return !node.isTextblock;
     });
@@ -178,14 +184,17 @@ function repairs(tr, edited, selection) {
         const attrs = updatedFields(authored(wrapper), edited);
         // A wrapper that was empty before (an extension with its content in slots) keeps what it has.
         if (!attrs || surviving.has(attrs) || (hollow.has(attrs) && !holdsContent(wrapper))) continue;
+        // One of two holders of the id is gone (an opened copy): the other one keeps it.
+        if (originals.get(attrs.id) === null && ids.has(attrs.id)) continue;
         if (removedWithSelection(tr, positions, selection, wrapper, start)) continue;
-        const blocks = retainedBlocks(tr, positions, wrapper, start);
+        const taken = new Set();
+        const blocks = retainedBlocks(tr, positions, wrapper, start, taken);
         if (!blocks.length) continue;
         // What is left of the wrapper is empty and not saved.
         if (hollow.has(attrs) && attrs.id) removeCopiedId(change, hollow.get(attrs));
         let placed = false;
         for (const pos of blocks) {
-            placed = relocate(change, pos, wrapper, attrs);
+            placed = !(attrs.id && taken.has(pos)) && relocate(change, pos, wrapper, attrs);
             if (placed !== false) break;
         }
         if (!placed) return null;

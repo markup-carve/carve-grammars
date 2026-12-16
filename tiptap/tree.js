@@ -1498,7 +1498,11 @@ function saveList(pm, ctx, ptr) {
         node.children = saved;
         children.push(node);
     }
-    return children.length > 0 ? { type: 'list', spacing: 'tight', ...fieldsOf, marker, children } : null;
+    if (!children.length) return null;
+    const list = { type: 'list', spacing: 'tight', ...fieldsOf, marker, children };
+    // The reader takes a list as loose when a line comment block ends an item before the last.
+    if (children.slice(0, -1).some(({ children: blocks }) => blocks.length > 1 && blocks.at(-1).type === 'comment' && blocks.at(-1).form === 'line')) list.spacing = 'loose';
+    return list;
 }
 
 function saveTable(pm, ctx, ptr) {

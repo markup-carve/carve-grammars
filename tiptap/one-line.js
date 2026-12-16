@@ -113,9 +113,14 @@ function closeFigures(content, start, end) {
 }
 
 // `$inline` says the loaded source held the image as text. Pasted alone on a line it is a block again.
+// The role of a line with one image or formula follows from where it lands: a caption has none.
 function asPasted(content) {
     const nodes = [];
     content.forEach(node => {
+        if (node.attrs.carve?.role && !/\n/.test(node.firstChild?.attrs.alt ?? node.firstChild?.attrs.value ?? '')) {
+            const { role, ...carve } = node.attrs.carve;
+            node = node.type.create({ ...node.attrs, carve: Object.keys(carve).length ? carve : null }, node.content, node.marks);
+        }
         if (!node.isLeaf) nodes.push(node.copy(asPasted(node.content)));
         else if (!node.attrs.carve?.$inline) nodes.push(node);
         else {

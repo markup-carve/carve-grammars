@@ -149,6 +149,10 @@ class Notes {
 export function displayedCaptionNumbers(doc) {
     const numbers = new Map();
     labelDecorations(doc, numbers);
+    // A number mark without a number, as in a panel's caption, shows as it is written.
+    doc.descendants(node => {
+        if (node.attrs.carve?.type === 'caption_number' && !numbers.has(node)) numbers.set(node, '#');
+    });
     return numbers;
 }
 
