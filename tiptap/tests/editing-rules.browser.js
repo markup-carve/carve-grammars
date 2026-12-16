@@ -23,7 +23,8 @@ function check(source, edit, expected = source) {
         view.someProp('handleKeyDown', handler => handler(view, new KeyboardEvent('keydown', { key, shiftKey })));
     }
     function copy(from, to) {
-        commands.setTextSelection({ from, to });
+        if (to === undefined) commands.setNodeSelection(from);
+        else commands.setTextSelection({ from, to });
         const clipboardData = new DataTransfer();
         view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
         return [clipboardData.getData('text/html'), clipboardData.getData('text/plain')];
@@ -735,3 +736,18 @@ check('{#old}\n== Title\n', ({ commands }) => commands.setContent('<h2>New</h2><
 check('![a](a.png)\n^ Fig #*hello*\n\nText\n', ({ positions, commands }) => {
     commands.insertContentAt(positions('text', 'Text')[0] + 4, 'x');
 }, '![a](a.png)\n^ Fig #*hello*\n\nTextx\n');
+check('![a](a.png)\n^ Author\n\n$$`a\nb`\n', ({ positions, commands, copy, paste }) => {
+    const formula = positions('carveMath')[0];
+    const [html, text] = copy(formula, formula + 1);
+    commands.setNodeSelection(positions('image')[0]);
+    paste(html, text);
+}, '$$`a\nb`\n\n$$`a\nb`\n');
+check('> [![x](x.png)](https://example.com)\n^ Author\n', ({ commands, positions }) => {
+    commands.setTextSelection(positions('image')[0]);
+    commands.toggleBlockquote();
+}, '[![x](x.png)](https://example.com)\n\nAuthor\n');
+check('Text\n\n{#c}\n```\n```\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('codeBlock')[0]);
+    commands.setTextSelection(1);
+    paste(html, text);
+}, '```\n```\n\nText\n\n{#c}\n```\n```\n');

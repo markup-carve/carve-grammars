@@ -12,9 +12,11 @@ const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr
 const exempt = tr => isHistoryTransaction(tr) || tr.getMeta('carveSetContent');
 
 const idOf = node => node.attrs.carve?.attrs?.id;
+// Carve writes no empty paragraph, heading or item. An empty code block, quote or table is written.
+const unwritten = new Set(['paragraph', 'heading', 'bulletList', 'orderedList', 'taskList', 'listItem', 'taskItem']);
 function vacant(node) {
-    let found = node.isLeaf;
-    node.descendants(child => { found ||= child.isLeaf || child.isInline; });
+    let found = !unwritten.has(node.type.name);
+    node.descendants(child => { found ||= child.isInline || !unwritten.has(child.type.name); });
     return !found;
 }
 

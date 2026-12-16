@@ -1,5 +1,6 @@
 import { Extension, extensions, getNodeType } from '@tiptap/core';
 import { EditorState } from '@tiptap/pm/state';
+import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
 
@@ -54,6 +55,37 @@ function carryAttributes(tr, first) {
     }
 }
 
+// `clearNodes` as in Tiptap 3: Tiptap 2 lifts less deeply and throws on a selected block with inline atoms.
+function clearBlocks(tr) {
+    const first = tr.steps.length;
+    for (const { $from, $to } of tr.selection.ranges) {
+        let before;
+        do {
+            before = tr.doc;
+            const outer = tr.mapping.slice(first);
+            const start = tr.steps.length;
+            before.nodesBetween(outer.map($from.pos), outer.map($to.pos), (node, pos) => {
+                if (node.isInline) return false;
+                const moved = tr.mapping.slice(start);
+                const $start = tr.doc.resolve(moved.map(pos));
+                const range = $start.blockRange(tr.doc.resolve(moved.map(pos + node.nodeSize)));
+                if (!range) return true;
+                const depth = liftTarget(range);
+                if (node.isTextblock) {
+                    const { defaultType } = $start.parent.contentMatchAt($start.index());
+                    const target = tr.doc.nodeAt(range.start);
+                    if (defaultType && target && !target.hasMarkup(defaultType) && defaultType.validContent(target.content)) {
+                        tr.setNodeMarkup(range.start, defaultType);
+                    }
+                }
+                if (depth !== null) tr.lift(range, depth);
+                return true;
+            });
+        } while (!tr.doc.eq(before));
+    }
+    carryAttributes(tr, first);
+}
+
 function convert(tr, blocks, type, attributes) {
     // Back to front, so the earlier positions stay valid.
     for (const { node, pos } of blocks.reverse()) {
@@ -71,10 +103,8 @@ export const CarveBlockCommands = Extension.create({
     addCommands() {
         return {
             clearNodes: () => (props) => {
-                const first = props.tr.steps.length;
-                const cleared = stock.clearNodes()(props);
-                if (props.dispatch) carryAttributes(props.tr, first);
-                return cleared;
+                if (props.dispatch) clearBlocks(props.tr);
+                return true;
             },
             setNode: (typeOrName, attributes = {}) => (props) => {
                 const { state, tr, dispatch } = props;
@@ -86,7 +116,7 @@ export const CarveBlockCommands = Extension.create({
                     if (!type.isTextblock || withinBlock(state.selection)) return stock.setNode(typeOrName, attributes)(props);
                     // Tried on a copy first: lifting blocks that still cannot convert would be an edit of its own.
                     const copy = EditorState.create({ doc: tr.doc, selection: state.selection }).tr;
-                    stock.clearNodes()({ state, tr: copy, dispatch: () => {} });
+                    clearBlocks(copy);
                     if (!convertible(copy, type).length) return false;
                     if (!dispatch) return true;
                     return props.chain().clearNodes().command(({ tr: cleared }) => {

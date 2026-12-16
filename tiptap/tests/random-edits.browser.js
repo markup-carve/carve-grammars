@@ -97,7 +97,7 @@ function selected(doc, selection) {
 }
 
 // Text and atoms outside the ranges, as counts, and the ids of blocks with content outside them.
-function contents(doc, ranges = []) {
+function contents(doc, ranges = [], after = false) {
     const counts = new Map();
     const ids = new Map();
     const add = (name, map = counts) => map.set(name, (map.get(name) ?? 0) + 1);
@@ -115,7 +115,7 @@ function contents(doc, ranges = []) {
     };
     doc.descendants((node, pos, parent) => {
         const id = node.attrs.carve?.attrs?.id;
-        const held = node.isLeaf ? outside(pos, pos + node.nodeSize) : remains(node, pos) || (!ranges.length && node.isTextblock && node.content.size > 0);
+        const held = node.isLeaf ? outside(pos, pos + node.nodeSize) : remains(node, pos) || (!ranges.length && node.isTextblock && (node.content.size > 0 || (after && node.type.name === 'codeBlock')));
         if (id && node.isBlock && held) add(id, ids);
         if (node.isText) {
             [...node.text].forEach((char, index) => {
@@ -124,7 +124,7 @@ function contents(doc, ranges = []) {
                 if (!concealed.has(parent.type.name)) add(`visible ${char}`);
             });
         } else if (atom(node) && outside(pos, pos + node.nodeSize)) {
-            add(`${node.type.name} ${node.attrs.src ?? node.attrs.tex ?? node.textContent}`);
+            add(`${node.type.name} ${node.attrs.src ?? node.attrs.value ?? node.textContent}`);
         }
     });
     return { counts, ids };
@@ -165,7 +165,8 @@ function fault(before, selection, edit, editor, source) {
     const ranges = formatting.has(edit) ? [] : edit === 'pasteImage' && selection instanceof NodeSelection
         ? [[selection.from, selection.to]] : selected(before, selection);
     const kept = contents(before, ranges);
-    const all = contents(doc);
+    // An empty code block is saved, so an id may stay on one.
+    const all = contents(doc, [], true);
     // Backspace or Delete beside a rule removes the rule.
     if (selection.empty && ['backspace', 'delete'].includes(edit)) {
         kept.counts.delete('horizontalRule ');

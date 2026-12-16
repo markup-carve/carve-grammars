@@ -36,7 +36,8 @@ function pastedMedia(slice) {
     if (content.childCount === 1 && content.firstChild.type.name === 'paragraph') content = content.firstChild.content;
     const node = content.childCount === 1 ? content.firstChild : null;
     if (!node || !media(node)) return null;
-    if (node.type.name !== 'image') return node.mark([]);
+    // A formula over several lines cannot have a caption.
+    if (node.type.name !== 'image') return node.attrs.value?.includes('\n') ? null : node.mark([]);
     const { carve } = node.attrs;
     return node.type.create({
         ...node.attrs,
@@ -320,7 +321,8 @@ function brokenFigure(doc) {
 }
 
 // Formatting a selection around a figure also marks its media line, which Carve writes plain.
-function markedLines(doc) {
+// A marked image that only now got a caption is not such a line: it keeps its link.
+function markedLines(doc, previous) {
     const lines = [];
     doc.descendants((node, pos) => {
         if (node.isTextblock) return false;
@@ -328,7 +330,8 @@ function markedLines(doc) {
         if (body?.type.name !== 'paragraph') return true;
         let marked = false;
         body.forEach(child => { marked ||= child.marks.length > 0; });
-        if (marked && figureBody(plainLine(body))) lines.push([pos + 2, pos + 2 + body.content.size]);
+        const before = marked && previous(pos);
+        if (before?.type === node.type && figureBody(before.firstChild) && figureBody(plainLine(body))) lines.push([pos + 2, pos + 2 + body.content.size]);
         return true;
     });
     return lines;
@@ -336,12 +339,12 @@ function markedLines(doc) {
 
 export function repairFigures(transactions, old, state) {
     if (!transactions.some(tr => tr.docChanged)) return null;
-    const lines = markedLines(state.doc);
-    let pos = lines.length ? null : brokenFigure(state.doc);
-    if (pos === null && !lines.length) return null;
+    let pos = brokenFigure(state.doc);
+    if (pos === null) return null;
     const mapping = new Mapping();
     for (const transaction of transactions) mapping.appendMapping(transaction.mapping);
     const inverse = mapping.invert();
+    const lines = markedLines(state.doc, at => old.doc.nodeAt(inverse.map(at)));
     const numbers = captionNumbers(state.doc);
     const tr = state.tr.setMeta('carveFigureRepair', true);
     for (const [from, to] of lines) clearMarks(tr, from, to);
