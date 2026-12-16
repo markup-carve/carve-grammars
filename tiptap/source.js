@@ -107,13 +107,18 @@ function nodeKey(node) {
 function pairUp(nodes, olds) {
     const pairs = [];
     const left = new Map();
-    for (const old of olds) {
-        const key = nodeKey(old);
+    const keys = nodes.map(nodeKey);
+    const oldKeys = olds.map(nodeKey);
+    // Of several equal nodes the one at the same place is meant.
+    const stays = (at) => keys[at] !== undefined && keys[at] === oldKeys[at];
+    for (const [at, old] of olds.entries()) {
+        const key = oldKeys[at];
+        if (stays(at)) continue;
         if (left.has(key)) left.get(key).push(old);
         else left.set(key, [old]);
     }
-    const open = nodes.filter((node) => {
-        const same = left.get(nodeKey(node))?.shift();
+    const open = nodes.filter((node, at) => {
+        const same = stays(at) ? olds[at] : left.get(keys[at])?.shift();
         if (same !== undefined) pairs.push([node, same]);
         return same === undefined;
     });
