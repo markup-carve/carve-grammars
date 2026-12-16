@@ -1123,11 +1123,11 @@ function saveTextblock(pm, ctx, ptr) {
 
 /** Inline content as Carve can spell it. A line of verse keeps its spaces. */
 function tidyInlines(children, type, spaces = false, caption = false) {
+    // Only a data fence can hold a cell that ends in a space, so a typed one would rewrite the whole table.
+    if (type === 'cell_paragraph' && !spaces) dropTrailingSpaces(children);
     closeLineComments(children);
     separateInlines(children);
     const tidy = spaces || type === 'line' ? children : withoutEdgeSpaces(children);
-    // Only a data fence can hold a cell that ends in a space, so a typed one would rewrite the whole table.
-    if (type === 'cell_paragraph' && !spaces) dropTrailingSpaces(tidy);
     if (type === 'paragraph' && !caption && tidy[0]?.type === 'comment' && tidy[0].form === 'line') brace(tidy[0]);
     return tidy;
 }
@@ -1366,15 +1366,10 @@ function saveContainer(pm, ctx, ptr) {
         const saved = saveInlines(content[0].content ?? [], ctx, `${ptr}/content/0`);
         const title = ctx.fed ? spaced(saved, ctx) : saved;
         if (carveOf(content[0]).$loose !== true) {
+            // The space typed before the next word of a title has no spelling at its end.
+            dropTrailingSpaces(title);
             closeLineComments(title);
             separateInlines(title);
-        }
-        // The space typed before the next word of a title has no spelling at its end.
-        const last = title[title.length - 1];
-        if (last?.type === 'text' && carveOf(content[0]).$loose !== true) {
-            const value = last.value.replace(/[ \t]+$/, '');
-            if (value === '') title.pop();
-            else last.value = value;
         }
         if (title.length > 0) node.title = title;
         content = content.slice(1);

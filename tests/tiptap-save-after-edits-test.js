@@ -548,6 +548,15 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
         { type: 'text', text: ' ', marks: [{ type: 'carveTextData', attrs: { carve: { id: 't1' } } }] },
     ] }] }
     assert.strictEqual(proseMirrorToTree(doc).children[0].children[2].id, 't1')
+
+    // A title and a cell cannot keep it, so the comment stays as it is.
+    const line = doc.content[0].content
+    const note = { type: 'carveAdmonition', attrs: { kind: 'note' }, content: [{ type: 'carveTitle', content: line }, { type: 'paragraph', content: [{ type: 'text', text: 'B' }] }] }
+    const table = { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'paragraph', content: line }] }] }] }
+    const [{ title }, saved] = proseMirrorToTree({ type: 'doc', content: [note, table] }).children
+    for (const nodes of [title, saved.children[0].children[0].children[0].children[0].children]) {
+        assert.deepStrictEqual(nodes.map((node) => node.form ?? node.value), ['One', 'line'])
+    }
 }
 
 // A cleared table cell keeps the id of its paragraph.
