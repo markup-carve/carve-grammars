@@ -298,6 +298,12 @@ for (const [name, source, edit, expected] of [
     ['text typed behind a line comment in a title', '::: note "Title %% hi"\nB\n:::\n', (editor) => {
         editor.view.dispatch(editor.state.tr.insert(editor.state.doc.firstChild.firstChild.nodeSize, editor.schema.text('new')))
     }, '::: note "Title{% hi %}new"\nB\n:::\n'],
+    ['a space typed behind a line comment in a title', '::: note "Title %% foo %} bar"\nB\n:::\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insert(editor.state.doc.firstChild.firstChild.nodeSize, editor.schema.text(' ')))
+    }, '::: note "Title %% foo %} bar"\nB\n:::\n'],
+    ['a space typed behind a line comment in a paragraph', 'One %% foo %} bar\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insert(editor.state.doc.firstChild.nodeSize - 1, editor.schema.text(' ')))
+    }, 'One %% foo %} bar\n'],
     ['a second line in a comment behind a list', '- a\n\n\n{.c}\n%% x\n- b\n', (editor) => {
         after(editor, 'x')
         type(editor, '\ny')

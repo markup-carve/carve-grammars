@@ -1313,6 +1313,9 @@ function brace(comment) {
 
 /** A line comment runs to the line end, so one an edit put before other content becomes a braced comment. */
 function closeLineComments(children, inMark = false) {
+    const [comment, blank] = children.slice(-2);
+    // Spaces typed at the end of a line are no content behind its comment.
+    if (!inMark && comment?.type === 'comment' && comment.form === 'line' && blank?.type === 'text' && /^[ \t]*$/.test(blank.value)) children.pop();
     for (const [at, node] of children.entries()) {
         if (Array.isArray(node.children)) closeLineComments(node.children, true);
         if (node.type !== 'comment' || node.form !== 'line') continue;
