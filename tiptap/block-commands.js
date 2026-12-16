@@ -27,7 +27,7 @@ export function coversData(state) {
 }
 
 /** A figure's image or formula, a caption, a cell: lines that stay what they are when the blocks around them change. */
-const fixedLine = ({ node, parent, index }) => lines.has(parent.type.name) ||
+const fixedLine = ({ node, parent, index }) => lines.has(node.type.name) || lines.has(parent.type.name) ||
     (parent.type.name === 'carveCaptioned' && index === 0 && node.type.name === 'paragraph');
 
 /** The blocks of the selection that can become `type`. An empty paragraph among them is a placeholder, such as the one Tiptap keeps at the end. */

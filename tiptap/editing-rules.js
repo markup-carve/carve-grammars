@@ -2,7 +2,7 @@ import { Extension } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
+import { enterLine, lineDepth, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
@@ -102,7 +102,6 @@ function losesAtomsToCode(tr, state, start, end) {
 // visible text may end up inside one (a join from the next paragraph, a pasted
 // comment absorbing the rest of a line). Typing or pasting inside one, and
 // replacing one whole, move no visible text and stay allowed (#1140).
-const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
 function hidesText(tr) {
     // Every hidden block of the result, found in one pass over the blocks (their inline
     // content is skipped): one that kept its place maps back onto itself and costs nothing.
@@ -195,7 +194,8 @@ export const CarveEditingRules = Extension.create({
                 // Tiptap splits across blocks at stale positions and drops text behind the selection.
                 // In a chain each split reads the document after the deletion.
                 if (selection instanceof TextSelection && !selection.$from.sameParent(selection.$to)) {
-                    return this.editor.chain().deleteSelection().command(({ state, commands }) => {
+                    if (exposesHidden(selection.$to)) return true;
+                    this.editor.chain().deleteSelection().command(({ state, commands }) => {
                         const { $from } = state.selection;
                         if (lineDepth($from) || figureDepth($from)) return true;
                         return commands.first([
@@ -207,6 +207,7 @@ export const CarveEditingRules = Extension.create({
                             () => commands.splitBlock(),
                         ]);
                     }).scrollIntoView().run();
+                    return true;
                 }
                 const depth = lineDepth(this.editor.state.selection.$from);
                 return depth ? enterLine(this.editor, depth) : besideFigure(this.editor.view, '');

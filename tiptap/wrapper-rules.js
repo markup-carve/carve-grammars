@@ -51,6 +51,8 @@ function relocate(change, pos, wrapper, attrs) {
         if (family(host) !== family(wrapper)) continue;
         // The second list's anchor belongs at the first item it contributed to the join.
         if (transfer(change, at.before(depth), attrs)) return true;
+        // A quote joined into a quote with an id of its own: its first block takes the id.
+        if (family(host) === 'quote') break;
         if (family(host) !== 'list' || depth === at.depth) return null;
         const { id, ...rest } = attrs;
         return (transfer(change, at.before(depth + 1), { id }) && transfer(change, at.before(depth), rest)) || null;

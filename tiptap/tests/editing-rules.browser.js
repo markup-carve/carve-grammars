@@ -751,3 +751,31 @@ check('Text\n\n{#c}\n```\n```\n', ({ positions, commands, copy, paste }) => {
     commands.setTextSelection(1);
     paste(html, text);
 }, '```\n```\n\nText\n\n{#c}\n```\n```\n');
+check('{#q}\n> Quoted text\n\n{#s}\n> Cut\n>\n> Second\n', ({ positions, commands, key }) => {
+    commands.setTextSelection({ from: positions('text', 'Quoted text')[0] + 6, to: positions('text', 'Cut')[0] + 3 });
+    key('Enter');
+}, '{#q}\n> Quoted\n>\n> {#s}\n> Second\n');
+check('![a](a.png)\n^ Fig #: One\n\n![b](b.png)\n^ Fig #: Two\n', ({ positions, commands, key }) => {
+    const [first, second] = positions('carveInline');
+    commands.setTextSelection({ from: first + 1, to: second });
+    key('Enter');
+}, '![a](a.png)\n^ Fig # 2: Two\n');
+for (const act of [({ key }) => key('Enter'), ({ paste }) => paste('<p>uu</p><p>vv</p>')]) {
+    check('![a](a.png)\n^ Caption\n\n%% Secret note\n\nEnd\n', (tools) => {
+        const { positions, commands } = tools;
+        commands.setTextSelection({ from: positions('text', 'Caption')[0] + 3, to: positions('text', 'Secret note')[0] + 3 });
+        act(tools);
+    });
+}
+check('> ![a](a.png)\n> ^ Caption\n\n***\n\nText\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Text')[0] });
+    paste('<p>Hey</p>');
+}, '> Hey\n\nText\n');
+check('![a](a.png)\n^ Caption\n\n::: note "News"\nBody\n:::\n', ({ commands }) => {
+    commands.selectAll();
+    commands.toggleHeading({ level: 2 });
+}, '![a](a.png)\n^ Caption\n\n::: note "News"\n== Body\n:::\n');
+check('> ![a](a.png)\n> ^ Caption\n\n> ***\n\n***\n\nText\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Text')[0] });
+    paste('<p>Hey</p>');
+}, '> Hey\n\nText\n');

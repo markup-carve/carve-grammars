@@ -136,6 +136,11 @@ export function transformPasted(slice, view) {
     return new Slice(normalizeCells(asPasted(closed.content), schema), closed.start, closed.end);
 }
 
+export const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
+
+/** Whether deleting up to `$to` would join the rest of a comment, raw block or frontmatter into visible text. */
+export const exposesHidden = ($to) => hidden.has($to.parent.type.name) && $to.parentOffset < $to.parent.content.size;
+
 export function pasteLine(view, slice) {
     const { selection, schema, tr } = view.state;
     const { $from, $to } = selection;
@@ -147,6 +152,7 @@ export function pasteLine(view, slice) {
     if (!content.size) return true;
     let at = selection.from;
     if ($from.sameParent($to)) tr.delete(at, selection.to);
+    else if (exposesHidden($to)) return true;
     else {
         // What is left of the last block joins the line, as it does when the selection is deleted.
         at = tr.deleteSelection().selection.from;

@@ -168,6 +168,12 @@ export function pasteAcrossFigure(view, slice) {
     const tr = view.state.tr.replaceWith(start, end, blocks);
     // The rebuilt rest is still the original block, whose id a pasted copy must not take.
     if (kept) tr.setMeta('carveOriginal', kept);
+    // A rule between that end and the selection's own has no text position, but it is selected too.
+    const rules = [];
+    if ($to.pos < selection.to) $to.doc.nodesBetween($to.pos, selection.to, (node, pos) => {
+        if (node.isLeaf && node.isBlock && pos >= end) rules.push([pos, pos + node.nodeSize]);
+    });
+    for (const [from, to] of rules.reverse()) tr.deleteRange(tr.mapping.map(from), tr.mapping.map(to));
     let caret = start;
     const placed = blocks.slice(0, ($from.parentOffset > 0 ? 1 : 0) + pasted);
     placed.forEach((node) => { caret += node.nodeSize; });
@@ -379,7 +385,7 @@ export function repairNumbers(transactions, old, state) {
         shown ??= displayedCaptionNumbers(old.doc);
         return shown.get(node);
     };
-    state.doc.descendants((node, pos, parent, index) => {
+    state.doc.descendants((node, pos, parent) => {
         if (node.attrs.carve?.type !== 'caption_number') return;
         const at = tr.mapping.map(pos);
         if (state.doc.resolve(pos).node(-1).type.name !== 'carveCaption' || numbered.has(parent)) {
@@ -387,10 +393,15 @@ export function repairNumbers(transactions, old, state) {
             return;
         }
         numbered.add(parent);
-        // Letters right behind the number sign would read as a tag.
-        const next = parent.maybeChild(index + 1);
-        if (next?.isText && next.marks.every(mark => mark.type.name === 'carveTextData') && /^[A-Za-z0-9_-]/.test(next.text)) tr.insertText(' ', at + node.nodeSize);
         if (node.marks.length) tr.replaceWith(at, at + node.nodeSize, node.mark([]));
     });
+    // Letters or digits right behind the number sign would read as a tag.
+    const glued = [];
+    tr.doc.descendants((node, pos, parent, index) => {
+        if (node.attrs.carve?.type !== 'caption_number') return;
+        const next = parent.maybeChild(index + 1);
+        if (next?.isText && next.marks.every(mark => mark.type.name === 'carveTextData') && /^[A-Za-z0-9_-]/.test(next.text)) glued.push(pos + node.nodeSize);
+    });
+    for (const at of glued.reverse()) tr.insertText(' ', at);
     return tr.docChanged ? tr : null;
 }
