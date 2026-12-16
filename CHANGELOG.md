@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- A list made of a heading or paragraph inside a quote keeps the ids and attributes of both: the quote's go to the list or its item, the block's stay on the text (#1150).
+
 ## [0.2.6] - 2026-12-16
 
 The Tiptap kit preserves more of your source when you edit links, tables, lists, and figures.
