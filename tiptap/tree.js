@@ -1180,7 +1180,8 @@ function textOf(pm) {
 function saveTextblock(pm, ctx, ptr) {
     const { tree, owned } = TREE_OF_TEXTBLOCK.get(pm.type);
     const carve = carveOf(pm);
-    const type = carve.$type ?? tree;
+    // A cell's paragraph that was pasted or lifted out of its cell is a paragraph.
+    const type = carve.$type === 'cell_paragraph' && !ctx.cellBlocks?.has(pm) ? tree : carve.$type ?? tree;
     const node = { type, ...treeFields(carve, type) };
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
     node.children = saveInlines(pm.content ?? [], ctx, ptr, true);
@@ -1634,6 +1635,7 @@ function saveCell(pm, ctx, ptr) {
     const children = [];
     for (const [at, child] of content.entries()) {
         if (isPlaceholder(child)) continue;
+        (ctx.cellBlocks ??= new Set()).add(child);
         const outer = { cell: ctx.cell, cellLine: ctx.cellLine };
         ctx.cell = true;
         ctx.cellLine = single && child.type === 'paragraph' ? child : null;

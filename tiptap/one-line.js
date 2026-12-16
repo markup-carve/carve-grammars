@@ -1,6 +1,7 @@
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
+import { figureBody } from './figure-edits.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
 const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
@@ -67,13 +68,58 @@ function normalizeCells(fragment, schema) {
     return Fragment.from(children);
 }
 
+function wholeFigure(node) {
+    try {
+        node.check();
+    } catch {
+        return false;
+    }
+    return node.firstChild.type.name !== 'paragraph' || figureBody(node.firstChild);
+}
+
+// A copy that starts or ends inside a figure leaves the figure open, at any
+// depth, and the document cannot take it. Inner figures are closed first; then
+// a complete figure closes and a partial one gives way to its blocks.
+// Start and end count the open levels, the node's own included.
+function closeNode(node, start, end) {
+    if (node.isTextblock || node.isLeaf || (!start && !end)) return { nodes: [node], start, end };
+    const inner = closeFigures(node.content, Math.max(0, start - 1), Math.max(0, end - 1));
+    const closed = node.copy(inner.content);
+    if (node.type.name !== 'carveCaptioned') {
+        return { nodes: [closed], start: start && inner.start + 1, end: end && inner.end + 1 };
+    }
+    if (wholeFigure(closed)) return { nodes: [closed], start: 0, end: 0 };
+    const nodes = [];
+    closed.forEach(child => {
+        if (child.type.name === 'carveCaption') nodes.push(...child.content.content);
+        else nodes.push(child);
+    });
+    const depth = (edge, child) => Math.max(0, child?.type.name === 'carveCaption' ? edge - 1 : edge);
+    return { nodes, start: depth(inner.start, closed.firstChild), end: depth(inner.end, closed.lastChild) };
+}
+
+function closeFigures(content, start, end) {
+    if (!content.childCount) return { content, start, end };
+    if (content.childCount === 1) {
+        const only = closeNode(content.firstChild, start, end);
+        return { content: Fragment.from(only.nodes), start: only.start, end: only.end };
+    }
+    const first = closeNode(content.firstChild, start, 0);
+    const last = closeNode(content.lastChild, 0, end);
+    const nodes = [...first.nodes];
+    for (let index = 1; index < content.childCount - 1; index++) nodes.push(content.child(index));
+    nodes.push(...last.nodes);
+    return { content: Fragment.from(nodes), start: first.start, end: last.end };
+}
+
 export function transformPasted(slice, view) {
     const { schema, selection } = view.state;
     if (selection instanceof CellSelection && !slice.content.firstChild?.type.spec.tableRole) {
         const paragraph = schema.nodes.paragraph.create(null, inlineContent(slice.content, schema));
         return new Slice(Fragment.from(paragraph), 1, 1);
     }
-    return new Slice(normalizeCells(slice.content, schema), slice.openStart, slice.openEnd);
+    const closed = closeFigures(slice.content, slice.openStart, slice.openEnd);
+    return new Slice(normalizeCells(closed.content, schema), closed.start, closed.end);
 }
 
 export function pasteLine(view, slice) {

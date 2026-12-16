@@ -72,7 +72,7 @@ function labelPanels(group, label, labels) {
 }
 
 // Visit the owner's caption immediately, before its nested figures open.
-function numberCaption({ node, pos }, counts, labels, decorations) {
+function numberCaption({ node, pos }, counts, labels, decorations, numbers) {
     const caption = node.lastChild;
     if (caption?.type.name !== 'carveCaption') return;
     const start = pos + node.nodeSize - caption.nodeSize;
@@ -92,6 +92,7 @@ function numberCaption({ node, pos }, counts, labels, decorations) {
             const number = (counts.get(key) ?? 0) + 1;
             counts.set(key, number);
             decorations.push(decorate(child, start + offset + 1 + at, { 'data-caption-number': String(number) }));
+            numbers?.set(child, number);
             const label = (key + ' ' + number).trim();
             if (id && !labels.has(id)) labels.set(id, label);
             if (node.firstChild.type.name === 'carveFigureGroup') labelPanels(node.firstChild, label, labels);
@@ -144,7 +145,14 @@ class Notes {
     }
 }
 
-export function labelDecorations(doc) {
+// The caption numbers as the editor shows them, by caption number node.
+export function displayedCaptionNumbers(doc) {
+    const numbers = new Map();
+    labelDecorations(doc, numbers);
+    return numbers;
+}
+
+export function labelDecorations(doc, numbers = null) {
     const decorations = [];
     const taken = new Set();
     const headings = [];
@@ -169,7 +177,7 @@ export function labelDecorations(doc) {
     });
     const labels = headingLabels(headings, taken);
     const counts = new Map();
-    for (const figure of figures) numberCaption(figure, counts, labels, decorations);
+    for (const figure of figures) numberCaption(figure, counts, labels, decorations, numbers);
     const normalized = new Map();
     for (const [id, label] of labels) {
         const key = id.normalize('NFC');

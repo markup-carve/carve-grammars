@@ -45,15 +45,13 @@ function relocate(change, pos, wrapper, attrs) {
         const { id, ...rest } = attrs;
         return transfer(change, at.before(depth + 1), { id }) && transfer(change, at.before(depth), rest);
     }
-    // A list toggle can lift several quotes and reset their text block in one
-    // transaction. Leave the paragraph to the anchor rules. A joined list's
-    // other items must not acquire the new item's anchor. An ordinary quote
-    // lift follows the existing item's required opening paragraph.
-    if (family(wrapper) === 'quote' && at.index() === 0 && family(at.parent) === 'item' && family(at.node(-1)) === 'list') {
-        if (at.node(-1).childCount === 1 && transfer(change, at.before(-1), attrs)) return true;
-        return transfer(change, at.before(), attrs);
-    }
     const body = change.doc.nodeAt(pos).type.name === 'carveCaptioned' ? pos + 1 : pos;
+    // A block in a list may have attributes of its own: the quote's then belong to the list
+    // it alone makes up, or to its item.
+    if (family(wrapper) === 'quote' && authored(change.doc.nodeAt(body)) && at.index() === 0 && family(at.parent) === 'item') {
+        if (at.node(-1).childCount === 1 && transfer(change, at.before(-1), attrs)) return true;
+        if (transfer(change, at.before(), attrs)) return true;
+    }
     return transfer(change, body, attrs);
 }
 
@@ -67,19 +65,25 @@ function removeCopiedId(change, pos) {
 // A list conversion rebuilds wrappers but reuses their children. Lifting a middle
 // block instead reuses the wrapper fields on both remaining halves.
 function retainedBlock(tr, positions, wrapper, start) {
-    let child = wrapper.firstChild;
-    let pos = start + 1;
-    while (child && family(child)) {
-        child = child.firstChild;
-        pos++;
+    const blocks = [];
+    let first = null;
+    wrapper.descendants((node, offset) => {
+        if (!node.isTextblock && !node.isLeaf) return true;
+        first ??= [node, start + 1 + offset];
+        // An empty block is not saved, so the next one with content stands for the wrapper.
+        if (node.isLeaf || node.content.size) blocks.push([node, start + 1 + offset]);
+        return false;
+    });
+    for (const [node, pos] of blocks.length ? blocks : first ? [first] : []) {
+        if (positions.has(node)) return positions.get(node);
+        if (!node.isTextblock) continue;
+        // Retyping or editing the lifted block in the same chain replaces its node.
+        const mapped = tr.mapping.mapResult(pos + 1);
+        if (mapped.deletedAcross) continue;
+        const at = tr.doc.resolve(mapped.pos);
+        if (at.parent.isTextblock) return at.before();
     }
-    if (positions.has(child)) return positions.get(child);
-    // Retyping or editing the lifted block in the same chain replaces its node.
-    if (!child?.isTextblock) return undefined;
-    const mapped = tr.mapping.mapResult(pos + 1);
-    if (mapped.deletedAcross) return undefined;
-    const at = tr.doc.resolve(mapped.pos);
-    return at.parent.isTextblock ? at.before() : undefined;
+    return undefined;
 }
 
 function updatedFields(attrs, edited) {
@@ -91,8 +95,15 @@ function updatedFields(attrs, edited) {
     return attrs;
 }
 
+function holdsContent(node) {
+    let found = false;
+    node.descendants(child => { found ||= child.isLeaf || child.isInline; });
+    return found;
+}
+
 function repairs(tr, edited) {
     const surviving = new Set();
+    const hollow = new Map();
     const { before, doc } = tr;
     const change = new Transform(doc);
     const wrappers = [];
@@ -111,7 +122,10 @@ function repairs(tr, edited) {
     doc.descendants((node, pos) => {
         if (!node.isBlock) return false;
         const attrs = authored(node);
-        if (family(node) && attrs) surviving.add(attrs);
+        if (family(node) && attrs) {
+            if (holdsContent(node)) surviving.add(attrs);
+            else hollow.set(attrs, pos);
+        }
         if (wrappers.length) positions.set(node, pos);
         const original = originals.get(attrs?.id);
         if (original && seen.has(attrs)) {
@@ -125,7 +139,10 @@ function repairs(tr, edited) {
         const attrs = updatedFields(authored(wrapper), edited);
         if (!attrs || surviving.has(attrs)) continue;
         const pos = retainedBlock(tr, positions, wrapper, start);
-        if (pos !== undefined && !relocate(change, pos, wrapper, attrs)) return null;
+        if (pos === undefined) continue;
+        // What is left of the wrapper is empty and not saved.
+        if (hollow.has(attrs) && attrs.id) removeCopiedId(change, hollow.get(attrs));
+        if (!relocate(change, pos, wrapper, attrs)) return null;
     }
     return change;
 }
@@ -188,9 +205,14 @@ function proseSpaces(node, pattern) {
 
 function enter(editor) {
     const { selection, schema, tr } = editor.state;
-    const { $from } = selection;
+    if (!selection.empty) {
+        // Enter over the first words of a block splits what is left of it.
+        if (!selection.$from.sameParent(selection.$to) || selection.$from.parentOffset > 0) return false;
+        tr.deleteSelection();
+    }
+    const { $from } = tr.selection;
     const block = $from.parent;
-    if (!selection.empty || !['heading', 'paragraph'].includes(block.type.name) || !block.content.size) return false;
+    if (!['heading', 'paragraph'].includes(block.type.name) || !block.content.size) return false;
     const holder = $from.node(-1);
     const item = family(holder) === 'item';
     const start = $from.pos - proseSpaces($from.nodeBefore, /[ \t]+$/);

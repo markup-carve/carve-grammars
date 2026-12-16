@@ -11,50 +11,44 @@ import { merge } from './wrapper-rules.js';
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
 const exempt = tr => isHistoryTransaction(tr) || tr.getMeta('carveSetContent');
 
+const idOf = node => node.attrs.carve?.attrs?.id;
+const vacant = node => node.isTextblock && node.content.size === 0;
+
+// An empty block is not saved, so an id on one is not held.
 function authoredIds(doc) {
     const ids = new Set();
     doc.descendants((node) => {
-        const id = node.attrs?.carve?.attrs?.id;
-        if (id) ids.add(id);
+        if (idOf(node) && !vacant(node)) ids.add(idOf(node));
     });
     return ids;
 }
 
-// Positions, in the first document, of nodes whose attributes a step set on
-// purpose (setNodeMarkup keeping the type, setNodeAttribute): an id changed
-// there is the author's edit. A type change (a heading cleared to a paragraph
-// before a list wraps it) is not.
-const markupStep = step => step instanceof ReplaceAroundStep && step.structure && step.insert === 1
+// Where the block's last surviving character is now (a trailing break may have been replaced).
+function survivor(node, pos, mapping) {
+    for (let offset = node.content.size - 1; offset >= 0; offset--) {
+        const char = mapping.mapResult(pos + 1 + offset, 1);
+        if (!char.deletedAfter) return char.pos;
+    }
+    return null;
+}
+
+export const markupStep = step => step instanceof ReplaceAroundStep && step.structure && step.insert === 1
     && step.gapFrom === step.from + 1 && step.gapTo === step.to - 1;
 
+// Positions, in the first document, of nodes whose attributes a step set while
+// keeping the type: an id changed there is the author's edit.
 function editedMarkup(transactions) {
     const maps = [];
     const edited = new Set();
-    const headings = new Map();
     for (const tr of transactions) {
-        // A list or quote toggle first resets the blocks it wraps (clearNodes): those resets
-        // come with wrapping or lifting steps and are not the author's edit.
-        const restructures = tr.steps.some(step => step instanceof ReplaceAroundStep && !markupStep(step));
         tr.steps.forEach((step, index) => {
-            let pos = null;
-            // Read the heading at the conversion step, after any explicit
-            // attribute changes earlier in the host's command chain.
-            if (markupStep(step) && step.slice.content.firstChild?.type.name === 'paragraph') {
-                const from = tr.docs[index].nodeAt(step.from);
-                if (from?.type.name === 'heading') {
-                    headings.set(new Mapping(maps).invert().map(step.from, 1), from.attrs.carve?.attrs);
-                }
-            }
-            const setsId = Boolean(step.slice?.content.firstChild?.attrs.carve?.attrs?.id ?? step.value?.attrs?.id);
-            // In a restructuring transaction only a markup step that sets an id is the author's.
-            if (restructures && !setsId) pos = null;
-            else if (step instanceof AttrStep) pos = step.pos;
-            else if (markupStep(step) && tr.docs[index].nodeAt(step.from)?.type === step.slice.content.firstChild?.type) pos = step.from;
+            const pos = step instanceof AttrStep ? step.pos
+                : markupStep(step) && tr.docs[index].nodeAt(step.from)?.type === step.slice.content.firstChild?.type ? step.from : null;
             if (pos !== null) edited.add(new Mapping(maps).invert().map(pos, 1));
             maps.push(tr.mapping.maps[index]);
         });
     }
-    return { edited, headings };
+    return edited;
 }
 
 const unanchored = new Set(['tableCell', 'tableHeader', 'carveCaption', 'carveTitle', 'carveDefinitionTerm',
@@ -64,34 +58,20 @@ function anchorable($pos) {
     return true;
 }
 
-function droppedIds(before, doc, mapping, { edited, headings }) {
+function droppedIds(before, doc, mapping, edited) {
     const now = authoredIds(doc);
     const moves = [];
     const targets = new Map();
     let refused = false;
     before.descendants((node, pos) => {
         if (!node.isTextblock) return true;
-        const attrs = headings.has(pos) ? headings.get(pos) : node.attrs.carve?.attrs;
-        if (!attrs || now.has(attrs.id) || node.content.size === 0) return false;
+        const attrs = node.attrs.carve?.attrs;
+        if (!attrs?.id || now.has(attrs.id) || node.content.size === 0) return false;
         if (edited.has(pos)) return false;
-        // Its last surviving character (a trailing break may have been replaced).
-        let end = null;
-        for (let offset = node.content.size - 1; offset >= 0 && end === null; offset--) {
-            const char = mapping.mapResult(pos + 1 + offset, 1);
-            if (!char.deletedAfter) end = char;
-        }
+        const end = survivor(node, pos, mapping);
         if (end === null) return false;
-        const $at = doc.resolve(end.pos);
+        const $at = doc.resolve(end);
         if (!$at.parent.isTextblock) return false;
-        // Clearing a heading to wrap it in a list also clears classes and
-        // key-value pairs, even when the heading had no explicit id.
-        if (!attrs.id) {
-            if (headings.has(pos) && $at.parent.type.name === 'paragraph' &&
-                ['listItem', 'taskItem'].includes($at.node(-1).type.name) && anchorable($at)) {
-                moves.push({ pos: $at.before(), attrs });
-            }
-            return false;
-        }
         // Text in a cell, caption, title, term, comment, line or raw block carries no block attributes.
         if (!anchorable($at)) {
             refused = true;
@@ -110,6 +90,42 @@ function droppedIds(before, doc, mapping, { edited, headings }) {
     return { refused, moves };
 }
 
+// A paste or drop can bring an id the document already has. The block that was
+// there before keeps it and the pasted copies drop it. When the paste left the
+// original empty, or every holder is new, the first holder with text keeps it.
+function pastedDuplicates(transactions, before, doc, mapping) {
+    const strip = new Map();
+    if (!transactions.some(tr => tr.getMeta('paste') || ['paste', 'drop'].includes(tr.getMeta('uiEvent')))) return strip;
+    const rebuilt = new Set(transactions.map(tr => tr.getMeta('carveOriginal')));
+    const originals = new Map();
+    before.descendants((node, pos) => {
+        const id = idOf(node);
+        if (!id) return;
+        const end = node.isTextblock ? survivor(node, pos, mapping) : null;
+        const inside = mapping.mapResult(pos + 1, 1);
+        if (end === null && inside.deletedAcross) return;
+        originals.set(id, [...(originals.get(id) ?? []), doc.resolve(end ?? inside.pos).before()]);
+    });
+    const holders = new Map();
+    doc.descendants((node, pos) => {
+        const id = idOf(node);
+        if (id) holders.set(id, [...(holders.get(id) ?? []), { node, pos }]);
+    });
+    for (const [id, entries] of holders) {
+        const pasted = entries.filter(({ node, pos }) => !rebuilt.has(node) && (vacant(node) || !originals.get(id)?.includes(pos)));
+        if (pasted.length === entries.length) pasted.splice(Math.max(0, pasted.findIndex(({ node }) => !vacant(node))), 1);
+        for (const { node, pos } of pasted) strip.set(pos, node);
+    }
+    return strip;
+}
+
+function withoutId(node) {
+    const { id, ...rest } = node.attrs.carve.attrs;
+    const { attrs: _, ...carve } = node.attrs.carve;
+    if (Object.keys(rest).length) carve.attrs = rest;
+    return { ...node.attrs, carve: Object.keys(carve).length ? carve : null };
+}
+
 export function anchorPlugin() {
     return new Plugin({
         filterTransaction: (tr, state) => !tr.docChanged || exempt(tr) || !droppedIds(state.doc, tr.doc, tr.mapping, editedMarkup([tr])).refused,
@@ -117,9 +133,15 @@ export function anchorPlugin() {
             if (!transactions.some((tr) => tr.docChanged) || transactions.some(exempt)) return null;
             const mapping = new Mapping();
             transactions.forEach((tr) => mapping.appendMapping(tr.mapping));
+            const strip = pastedDuplicates(transactions, old.doc, state.doc, mapping);
             const { moves } = droppedIds(old.doc, state.doc, mapping, editedMarkup(transactions));
-            if (!moves.length) return null;
+            // The empty half a split left behind gives the id up.
+            state.doc.descendants((node, pos) => {
+                if (vacant(node) && moves.some(({ attrs }) => attrs.id === idOf(node))) strip.set(pos, node);
+            });
+            if (!moves.length && !strip.size) return null;
             const tr = state.tr;
+            for (const [pos, node] of strip) tr.setNodeMarkup(pos, undefined, withoutId(node));
             for (const { pos, attrs } of moves) {
                 const node = tr.doc.nodeAt(pos);
                 if (!node?.isTextblock) continue;

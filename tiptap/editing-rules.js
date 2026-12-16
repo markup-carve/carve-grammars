@@ -3,7 +3,9 @@ import * as History from '@tiptap/pm/history';
 import { Plugin } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
-import { besideFigure, figureDepth, invalidMedia, pasteFigure, repairFigures } from './figure-edits.js';
+import { besideFigure, figureDepth, invalidMedia, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
+import { displayedCaptionNumbers } from './reference-labels.js';
+import { Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
@@ -165,6 +167,13 @@ function allowed(tr, state) {
     return valid;
 }
 
+// After the wrapper rules (priority 110), whose repairs these check and complete.
+export const CarveAnchorRules = Extension.create({
+    name: 'carveAnchorRules',
+    priority: 105,
+    addProseMirrorPlugins: () => [anchorPlugin()],
+});
+
 export const CarveEditingRules = Extension.create({
     name: 'carveEditingRules',
     priority: 1100,
@@ -188,7 +197,21 @@ export const CarveEditingRules = Extension.create({
             appendTransaction: repairFigures,
             props: {
                 transformPasted,
-                handlePaste: (view, event, slice) => pasteLine(view, slice) || pasteFigure(view, slice),
+                // A copied caption number carries the number it shows now, for a paste that writes it as text.
+                transformCopied(slice, view) {
+                    const numbers = displayedCaptionNumbers(view.state.doc);
+                    const live = (fragment) => {
+                        const out = [];
+                        fragment.forEach((node) => {
+                            if (numbers.has(node) && typeof numbers.get(node) === 'number') {
+                                out.push(node.type.create({ ...node.attrs, carve: { ...node.attrs.carve, n: numbers.get(node) } }, node.content, node.marks));
+                            } else out.push(node.isLeaf ? node : node.copy(live(node.content)));
+                        });
+                        return Fragment.from(out);
+                    };
+                    return new Slice(live(slice.content), slice.openStart, slice.openEnd);
+                },
+                handlePaste: (view, event, slice) => pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
                 handleTextInput(view, from, to, text) {
                     if (from === to && besideFigure(view, text)) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
@@ -196,6 +219,6 @@ export const CarveEditingRules = Extension.create({
                     return true;
                 },
             },
-        }), anchorPlugin()];
+        }), new Plugin({ appendTransaction: repairNumbers })];
     },
 });

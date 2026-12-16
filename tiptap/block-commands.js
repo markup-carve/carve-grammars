@@ -1,4 +1,5 @@
 import { Extension, extensions, getNodeType } from '@tiptap/core';
+import { markupStep } from './anchor-rules.js';
 
 /** Blocks whose text is data or hidden, which a command over several blocks must not turn into visible content. */
 const DATA = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock']);
@@ -34,6 +35,27 @@ const withinBlock = ({ $from, $to }) => $from.sameParent($to) && $from.parent.is
 
 const stock = extensions.Commands.config.addCommands();
 
+// Clearing a block resets its attributes. Its id, classes and key-values are the author's, not
+// formatting, so they come along.
+function carryAttributes(tr, first) {
+    for (let index = first, { length } = tr.steps; index < length; index++) {
+        const step = tr.steps[index];
+        const attrs = markupStep(step) && tr.docs[index].nodeAt(step.from)?.attrs.carve?.attrs;
+        if (!attrs) continue;
+        const pos = tr.mapping.slice(index + 1).map(step.from + 1) - 1;
+        const node = tr.doc.nodeAt(pos);
+        if (node?.isTextblock && !node.attrs.carve?.attrs) tr.setNodeAttribute(pos, 'carve', { ...node.attrs.carve, attrs });
+    }
+}
+
+function convert(tr, blocks, type, attributes) {
+    // Back to front, so the earlier positions stay valid.
+    for (const { node, pos } of blocks.reverse()) {
+        const carve = type.spec.attrs?.carve !== undefined ? { carve: node.attrs.carve } : {};
+        tr.setBlockType(pos + 1, pos + 1, type, { ...carve, ...attributes });
+    }
+}
+
 /**
  * `setNode` and `toggleNode` (headings, paragraphs, code blocks) over more than one block: each block keeps its own id and
  * attributes, where the stock commands drop them, and data blocks stay as they are.
@@ -42,27 +64,39 @@ export const CarveBlockCommands = Extension.create({
     name: 'carveBlockCommands',
     addCommands() {
         return {
+            clearNodes: () => (props) => {
+                const first = props.tr.steps.length;
+                const cleared = stock.clearNodes()(props);
+                if (props.dispatch) carryAttributes(props.tr, first);
+                return cleared;
+            },
             setNode: (typeOrName, attributes = {}) => (props) => {
                 const { state, tr, dispatch } = props;
                 const type = getNodeType(typeOrName, state.schema);
                 const blocks = type.isTextblock && !withinBlock(state.selection) ? convertible(state, type) : [];
                 // Stock also lifts blocks out of a list to convert them.
-                if (blocks.length === 0) return coversData(state) ? false : stock.setNode(typeOrName, attributes)(props);
-                const changes = blocks.filter(({ node }) => !matches(node, type, attributes));
-                if (dispatch) {
-                    // Back to front, so the earlier positions stay valid.
-                    for (const { node, pos } of changes.reverse()) {
-                        const carve = type.spec.attrs?.carve !== undefined ? { carve: node.attrs.carve } : {};
-                        tr.setBlockType(pos + 1, pos + 1, type, { ...carve, ...attributes });
-                    }
+                if (blocks.length === 0) {
+                    if (coversData(state)) return false;
+                    if (!type.isTextblock || withinBlock(state.selection)) return stock.setNode(typeOrName, attributes)(props);
+                    return props.chain().clearNodes().command(({ tr: cleared }) => {
+                        const lifted = convertible(cleared, type);
+                        if (dispatch) convert(cleared, [...lifted], type, attributes);
+                        return lifted.length > 0;
+                    }).run();
                 }
+                const changes = blocks.filter(({ node }) => !matches(node, type, attributes));
+                if (dispatch) convert(tr, [...changes], type, attributes);
                 return changes.length > 0;
             },
             toggleNode: (typeOrName, toggleTypeOrName, attributes = {}) => (props) => {
                 const { state, commands } = props;
                 const type = getNodeType(typeOrName, state.schema);
                 const blocks = withinBlock(state.selection) ? [] : convertible(state, type);
-                if (blocks.length === 0) return coversData(state) ? false : stock.toggleNode(typeOrName, toggleTypeOrName, attributes)(props);
+                if (blocks.length === 0) {
+                    if (coversData(state)) return false;
+                    return withinBlock(state.selection) ? stock.toggleNode(typeOrName, toggleTypeOrName, attributes)(props)
+                        : commands.setNode(typeOrName, attributes);
+                }
                 return blocks.every(({ node }) => matches(node, type, attributes)) ? commands.setNode(toggleTypeOrName) : commands.setNode(typeOrName, attributes);
             },
         };
