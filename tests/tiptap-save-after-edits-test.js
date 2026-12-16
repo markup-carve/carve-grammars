@@ -310,6 +310,17 @@ for (const [name, source, edit, expected] of [
         after(editor, 'A')
         type(editor, ' ')
     }, '{table}\n```csv\nA ,B\na ,b\n```\n'],
+    ['a CSV table that bold text turns into a pipe table', '{table}\n```csv\nA,B\na,b\n```\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+        let at
+        editor.state.doc.descendants((node, pos) => { if (node.text === 'B') at = pos })
+        editor.chain().setTextSelection({ from: at, to: at + 1 }).toggleBold().run()
+    }, '|= A |= *B* |\n| a | b |\n'],
+    ['a pipe table whose title names a CSV fence', '{title="Use ```csv here"}\n|= A |\n| a |\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+    }, '{title="Use ```csv here"}\n|= A |\n| a |\n'],
     ['a space typed in front of a line comment in a title', '::: note "Title %% hi"\nB\n:::\n', (editor) => {
         after(editor, 'Title')
         type(editor, ' ')

@@ -8,7 +8,7 @@
  * `$`-prefixed keys of `carve` are the kit's own bookkeeping; no tree field starts with `$`.
  */
 
-import { explicitHeader, isDataTable, placeTableRows } from './table-headers.js';
+import { explicitHeader, placeTableRows } from './table-headers.js';
 import { isUrlAllowed } from './url-policy.js';
 
 const DROPPED = new Set(['type', 'pos', 'segments', 'srcByteLength']);
@@ -330,7 +330,7 @@ function saveMappedMark(mark, entry) {
  */
 export function treeToProseMirror(tree, options = {}) {
     if (tree?.type !== 'document') throw new TypeError('treeToProseMirror expects a Carve document tree');
-    const state = { lines: options.lines, id: 0, urlPolicy: options.urlPolicy ?? {}, mapping: mappingOf(options.mapping), defined: new WeakSet() };
+    const state = { lines: options.lines, dataTables: options.dataTables, id: 0, urlPolicy: options.urlPolicy ?? {}, mapping: mappingOf(options.mapping), defined: new WeakSet() };
     for (const { node, resolves } of referencesOf(tree)) if (resolves()) state.defined.add(node);
     const content = loadBlocks(tree.children ?? [], state);
     // Each top-level node knows which block of the loaded tree it is, so the source of that block can be kept.
@@ -591,13 +591,45 @@ function loadTable(node, state) {
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
     // Without the source, a cell with such a space tells: no other table can hold it.
-    if ((state.lines && isDataTable(node, state.lines)) || cells.some(hasEdgeSpace)) carve.$data = true;
+    if (state.dataTables?.has(node) || cells.some(hasEdgeSpace)) carve.$data = true;
     if (hasMarks) {
         carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
     }
     if (bare) carve.$bareSpans = true;
     return { type: 'table', attrs: { carve }, content: rows };
+}
+
+/** Whether the writer can spell a table as CSV or TSV: plain text cells, header cells only in leading rows, no spans (C2-W-066). */
+function isDelimited(table) {
+    const rowsOf = (group) => (group.children ?? []).filter((row) => row.type === 'table_row');
+    const plain = ({ attrs, align, valign, span, colspan = 1, rowspan = 1, children = [] }) => {
+        const [text, ...more] = children[0]?.children ?? [];
+        return (attrs ?? align ?? valign ?? span) === undefined && colspan === 1 && rowspan === 1 && children.length < 2
+            && (children[0]?.type ?? 'cell_paragraph') === 'cell_paragraph' && more.length === 0
+            && (text === undefined || (text.type === 'text' && text.attrs === undefined));
+    };
+    // A count key the parse left in the attributes is one the data form would have to write itself.
+    if (table.attrs?.keyValues?.some(([key]) => /^(?:body-)?header-rows$/.test(key))) return false;
+    return table.children.every((group) => {
+        if (group.attrs !== undefined) return false;
+        let leading = group.type !== 'table_foot';
+        return rowsOf(group).every((row) => {
+            const cells = row.children ?? [];
+            leading &&= cells.every((cell) => cell.header === true);
+            return row.attrs === undefined && (leading || group.type !== 'table_head')
+                && cells.every((cell) => cell.header === leading && plain(cell));
+        });
+    });
+}
+
+function trimCells(table, ctx) {
+    for (const row of table.children.flatMap((group) => group.children ?? [])) {
+        for (const { children = [] } of row.children ?? []) {
+            const [line] = children;
+            if (children.length === 1 && line.type === 'cell_paragraph' && !ctx.whole.has(line)) line.children = tidyInlines(line.children, line.type);
+        }
+    }
 }
 
 function hasEdgeSpace(cell) {
@@ -1470,6 +1502,7 @@ function saveTable(pm, ctx, ptr) {
     while (columns.length < width) columns.push({ type: 'table_column' });
     node.columns = columns;
     if (carve.$explicitHeader === true) ctx.explicit?.add(node);
+    if (carve.$data === true && !isDelimited(node)) trimCells(node, ctx);
     return node;
 }
 

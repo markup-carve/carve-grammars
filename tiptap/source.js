@@ -50,9 +50,21 @@ function sameTree(a, b) {
 export function carveToProseMirror(source, options = {}) {
     const engine = requireEngine(options.engine, ['parse']);
     const text = String(source ?? '');
-    const lines = /header-rows|`[ \t]*[ct]sv\b/.test(text) ? text.split('\n') : undefined;
+    const lines = text.includes('header-rows') ? text.split('\n') : undefined;
     const tree = engine.parse(text, { ...options.parse, positions: !!lines });
-    return treeToProseMirror(tree, { lines, urlPolicy: options.urlPolicy, mapping: options.mapping });
+    const dataTables = /`[ \t]*[ct]sv\b/.test(text) ? dataTablesOf(tree, engine.parseWithLayout?.(text, options.parse)?.layout) : undefined;
+    return treeToProseMirror(tree, { lines, dataTables, urlPolicy: options.urlPolicy, mapping: options.mapping });
+}
+
+/** The tables written as CSV or TSV, where the spaces at the edge of a cell count. The tree does not say. */
+function dataTablesOf(tree, layout) {
+    const found = new Set();
+    for (const { path, sourceFormat } of layout?.nodes ?? []) {
+        if (sourceFormat !== 'csv' && sourceFormat !== 'tsv') continue;
+        const node = path.slice(1).split('/').reduce((at, key) => at?.[key], tree);
+        if (node?.type === 'table') found.add(node);
+    }
+    return found;
 }
 
 /** Byte offsets of a parse are UTF-8; the string offsets of the same places. */

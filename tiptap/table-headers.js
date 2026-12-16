@@ -1,10 +1,4 @@
 /** A valid count disappears from attrs on parse. Look only above the first row, skipping quoted values. */
-/** Whether a table was written as CSV or TSV, where the spaces at the edge of a cell count. */
-export function isDataTable(table, lines) {
-    if (!table.pos) return false;
-    return lines.slice(table.pos.startLine - 1, table.pos.endLine).some((line) => /^[^|]*`{3,}[ \t]*[ct]sv\b/.test(line));
-}
-
 export function explicitHeader(table, lines) {
     const first = table.children.find((group) => group.type !== 'comment' && group.pos)?.pos?.startLine;
     if (!table.pos || table.attrs?.keyValues?.some(([key]) => key === 'header-rows')) return false;
