@@ -58,14 +58,13 @@ export function carveToProseMirror(source, options = {}) {
     return treeToProseMirror(tree, { lines, dataTables, urlPolicy: options.urlPolicy, mapping: options.mapping });
 }
 
-const dataTableEntries = (layout) => (layout?.nodes ?? []).filter(({ sourceFormat }) => sourceFormat === 'csv' || sourceFormat === 'tsv');
-
-/** The tables written as CSV or TSV, where the spaces at the edge of a cell count. The tree does not say. */
+/** The format of each table written as CSV or TSV, where the spaces at the edge of a cell count. The tree does not say. */
 function dataTablesOf(tree, layout) {
-    const found = new Set();
-    for (const { path } of dataTableEntries(layout)) {
+    const found = new Map();
+    for (const { path, sourceFormat } of layout?.nodes ?? []) {
+        if (sourceFormat !== 'csv' && sourceFormat !== 'tsv') continue;
         const node = path.slice(1).split('/').reduce((at, key) => at?.[key], tree);
-        if (node?.type === 'table') found.add(node);
+        if (node?.type === 'table') found.set(node, sourceFormat);
     }
     return found;
 }
@@ -88,25 +87,24 @@ function stringOffsets(source) {
     return map;
 }
 
-/** The formats of the data tables in the original blocks `from` to `from + count`, as layout of a document of those blocks. */
-function runLayout(layout, from, count) {
+/** Writer layout that names the format of the data tables in `run`, or null without one. */
+function dataTableLayout(formats, run, version = 2) {
     const nodes = [];
-    for (const entry of dataTableEntries(layout)) {
-        const match = /^\/children\/(\d+)(\/.*)?$/.exec(entry.path ?? '');
-        if (match === null) continue;
-        const index = Number(match[1]) - from;
-        if (index >= 0 && index < count) nodes.push({ ...entry, path: `/children/${index}${match[2] ?? ''}` });
-    }
-    return { ...layout, nodes };
+    const visit = (value, path) => {
+        if (value === null || typeof value !== 'object') return;
+        if (formats.has(value)) nodes.push({ path, sourceFormat: formats.get(value), startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 });
+        for (const [key, item] of Object.entries(value)) if (key !== 'attrs' && key !== 'pos') visit(item, `${path}/${key}`);
+    };
+    if (formats.size > 0) visit(run, '/children');
+    return nodes.length > 0 ? { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes } : null;
 }
 
 /**
  * Source for `tree` that keeps the original text of the top-level blocks an edit left alone:
- * runs of unchanged blocks keep their source, the other runs are written by the engine. A changed
- * run that stands where as many original blocks of the same types stood is written with their
- * data table formats, so an edited CSV or TSV table stays one.
+ * runs of unchanged blocks keep their source, the other runs are written by the engine. An edited
+ * CSV or TSV table keeps its format.
  */
-function splice(tree, origins, original, layout, source, engine, writeOptions) {
+function splice(tree, origins, original, formats, source, engine, writeOptions) {
     const before = original.children ?? [];
     const after = tree.children ?? [];
     if (before.length === 0 || before.some((node) => node.pos?.startOffset === undefined)) return null;
@@ -139,9 +137,10 @@ function splice(tree, origins, original, layout, source, engine, writeOptions) {
         const olds = before.slice(from, last < after.length ? matches[last] : before.length);
         const document = { ...tree, children: run };
         let written = null;
-        if (layout !== null && olds.length === run.length && olds.every((node, at) => node.type === run[at].type)) {
+        const layout = dataTableLayout(formats, run, engine.LAYOUT_VERSION);
+        if (layout !== null) {
             try {
-                written = writeInScope(engine, tree, document, { ...writeOptions, layout: runLayout(layout, from, run.length) });
+                written = writeInScope(engine, tree, document, { ...writeOptions, layout });
             } catch {
                 written = null;
             }
@@ -402,18 +401,19 @@ function writeSpellable(engine, tree, options) {
 export function serializeToCarve(doc, options = {}) {
     const engine = requireEngine(options.engine, ['write']);
     const explicit = new Set();
-    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit });
+    const formats = new Map();
+    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
     if (explicit.size) {
         const writer = { ...engine, write(document, settings) {
             const write = () => engine.write(document, settings);
             return restoreHeaders(write(), document, explicit, write);
         } };
-        return serializeTree(tree, origins, writer, options);
+        return serializeTree(tree, origins, writer, options, formats);
     }
-    return serializeTree(tree, origins, engine, options);
+    return serializeTree(tree, origins, engine, options, formats);
 }
 
-function serializeTree(tree, origins, engine, options) {
+function serializeTree(tree, origins, engine, options, formats) {
     if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write);
     requireEngine(engine, ['parse']);
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
@@ -427,14 +427,14 @@ function serializeTree(tree, origins, engine, options) {
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
-            const kept = splice(tree, origins, original, withLayout?.layout ?? null, options.source, host, options.write);
+            const kept = splice(tree, origins, original, formats, options.source, host, options.write);
             if (kept !== null && equal(engine.parse(kept, options.parse), tree)) return kept;
         } catch {
             throw error;
         }
         throw error;
     }
-    const spliced = splice(tree, origins, original, withLayout?.layout ?? null, options.source, host, options.write);
+    const spliced = splice(tree, origins, original, formats, options.source, host, options.write);
     if (spliced === null || spliced === full) return full;
     return equal(engine.parse(spliced, options.parse), engine.parse(full, options.parse)) ? spliced : full;
 }

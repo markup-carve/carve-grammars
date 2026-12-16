@@ -625,6 +625,15 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     }
 }
 
+// The format stays with its table when an edit deletes the one before it.
+{
+    const source = '> {table}\n> ```tsv\n> A\tB\n> a\tb\n> ```\n>\n> |= C |\n> | c |\n'
+    const editor = open(source)
+    editor.view.dispatch(editor.state.tr.delete(1, 1 + editor.state.doc.firstChild.firstChild.nodeSize))
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine, source }), '> |= C |\n> | c |\n')
+    editor.destroy()
+}
+
 // An edited data table keeps its delimiter.
 for (const [source, saved] of [
     ['{table}\n```tsv\nA\tB\na\tb\n```\n', '{table}\n```tsv\nA\tB\na \tb\n```\n'],

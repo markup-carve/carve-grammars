@@ -413,7 +413,7 @@ function loadBlocks(children, state) {
 function loadBlock(node, state) {
     if (node.caption !== undefined && node.type !== 'caption') {
         const { caption, ...rest } = node;
-        if (state.dataTables?.has(node)) state.dataTables.add(rest);
+        if (state.dataTables?.has(node)) state.dataTables.set(rest, state.dataTables.get(node));
         state.caption = true;
         const captionNode = loadContainer(caption, state);
         state.caption = false;
@@ -592,7 +592,7 @@ function loadTable(node, state) {
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
     // Without the source, a cell with such a space or a line feed tells: no other table can hold it.
-    if ((state.dataTables?.has(node) || cells.some(needsDataTable)) && isDelimited(node)) carve.$data = true;
+    if ((state.dataTables?.has(node) || cells.some(needsDataTable)) && isDelimited(node)) carve.$data = state.dataTables?.get(node) ?? 'csv';
     if (hasMarks) {
         carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
@@ -795,7 +795,7 @@ export function proseMirrorToTree(doc, options = {}) {
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
+    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -1473,7 +1473,7 @@ function saveList(pm, ctx, ptr) {
 function saveTable(pm, ctx, ptr) {
     const carve = carveOf(pm);
     const dataTable = ctx.dataTable;
-    ctx.dataTable = carve.$data === true;
+    ctx.dataTable = carve.$data !== undefined;
     const sections = Array.isArray(carve.$sections) && carve.$sections.length > 0 ? [...carve.$sections] : [{ type: 'table_body' }];
     const pmRows = (pm.content ?? []).map((row, at) => {
         const kept = [...(row.content ?? []).entries()]
@@ -1507,7 +1507,10 @@ function saveTable(pm, ctx, ptr) {
     while (columns.length < width) columns.push({ type: 'table_column' });
     node.columns = columns;
     if (carve.$explicitHeader === true) ctx.explicit?.add(node);
-    if (carve.$data === true && !isDelimited(node)) trimCells(node);
+    if (carve.$data !== undefined) {
+        if (isDelimited(node)) ctx.formats?.set(node, carve.$data);
+        else trimCells(node);
+    }
     return node;
 }
 
