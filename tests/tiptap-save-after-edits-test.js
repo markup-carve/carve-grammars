@@ -304,6 +304,36 @@ for (const [name, source, edit, expected] of [
     ['a space typed behind a line comment in a paragraph', 'One %% foo %} bar\n', (editor) => {
         editor.view.dispatch(editor.state.tr.insert(editor.state.doc.firstChild.nodeSize - 1, editor.schema.text(' ')))
     }, 'One %% foo %} bar\n'],
+    ['spaces typed in a CSV cell', '{table}\n```csv\nA,B\na,b\n```\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+        after(editor, 'A')
+        type(editor, ' ')
+    }, '{table}\n```csv\nA ,B\na ,b\n```\n'],
+    ['a CSV table that bold text turns into a pipe table', '{table}\n```csv\nA,B\na,b\n```\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+        let at
+        editor.state.doc.descendants((node, pos) => { if (node.text === 'B') at = pos })
+        editor.chain().setTextSelection({ from: at, to: at + 1 }).toggleBold().run()
+    }, '|= A |= *B* |\n| a | b |\n'],
+    ['a space typed in a captioned CSV table', '{table}\n```csv\nA,B\na,b\n```\n^ Prices\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+    }, '{table}\n```csv\nA,B\na ,b\n```\n^ Prices\n'],
+    ['bold text in a CSV table that was saved with a space', '{table}\n```csv\nA,B\n a,b\n```\n', (editor) => {
+        let at
+        editor.state.doc.descendants((node, pos) => { if (node.text === 'B') at = pos })
+        editor.chain().setTextSelection({ from: at, to: at + 1 }).toggleBold().run()
+    }, '|= A |= *B* |\n| a | b |\n'],
+    ['a space typed in a CSV table with a spare count key', '{table body-header-rows=1}\n```csv\nA,B\na,b\n```\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+    }, '{table body-header-rows=1}\n```csv\nA,B\na ,b\n```\n'],
+    ['a pipe table whose title names a CSV fence', '{title="Use ```csv here"}\n|= A |\n| a |\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+    }, '{title="Use ```csv here"}\n|= A |\n| a |\n'],
     ['a space typed in front of a line comment in a title', '::: note "Title %% hi"\nB\n:::\n', (editor) => {
         after(editor, 'Title')
         type(editor, ' ')
@@ -576,6 +606,15 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     const cell = (content) => ({ type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'paragraph', content }] }] }] }] })
     assert.strictEqual(serializeToCarve(cell([{ type: 'text', text: 'a ' }, { type: 'carveSoftBreak' }, { type: 'text', text: ' ' }]), { engine }), '| a |\n')
 
+    // A table that came without its source is a data table when a cell holds such a space.
+    const data = treeToProseMirror(engine.parse('{table}\n```csv\nA,B\n a,b\n```\n'))
+    data.content[0].content[1].content[1].content[0].content[0].text = 'b '
+    assert.strictEqual(serializeToCarve(data, { engine }), '{table}\n```csv\nA,B\n a,b \n```\n')
+
+    const lines = treeToProseMirror(engine.parse('{table}\n```csv\nA,B\n"x\ny",b\n```\n'))
+    lines.content[0].content[1].content[1].content[0].content[0].text = 'b '
+    assert.strictEqual(serializeToCarve(lines, { engine }), '{table}\n```csv\nA,B\n"x\ny",b \n```\n')
+
     // A title and a cell cannot keep it, so the comment stays as it is.
     const line = doc.content[0].content
     const note = { type: 'carveAdmonition', attrs: { kind: 'note' }, content: [{ type: 'carveTitle', content: line }, { type: 'paragraph', content: [{ type: 'text', text: 'B' }] }] }
@@ -584,6 +623,77 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     for (const nodes of [title, saved.children[0].children[0].children[0].children[0].children]) {
         assert.deepStrictEqual(nodes.map((node) => node.form ?? node.value), ['One', 'line'])
     }
+}
+
+// The format reaches the writer on every path: with a definition outside the quote, without positions, without source.
+{
+    const quoted = '> {table}\n> ```tsv\n> A\tB\n> a\tb\n> ```\n>\n> [x][key]\n\n[key]: /url\n'
+    const plain = '{table}\n```tsv\nA\tB\na\tb\n```\n'
+    for (const [source, options] of [
+        [quoted, { source: quoted }],
+        [plain, { source: plain, parse: { positions: false } }],
+        [plain, {}],
+    ]) {
+        const editor = open(source)
+        after(editor, 'a')
+        type(editor, 'x')
+        assert.strictEqual(serializeToCarve(editor.getJSON(), { engine, ...options }), source.replace('a\tb', 'ax\tb'))
+        editor.destroy()
+    }
+}
+
+// A comment between rows makes one table a pipe table and leaves the other in its format.
+{
+    const tsv = '{table}\n```tsv\nA\tB\na\tb\n```\n\n'
+    const doc = carveToProseMirror(`${tsv}{table}\n\`\`\`csv\nC,D\nc,d\ne,f\n\`\`\`\n`, { engine })
+    doc.content[1].content[2].attrs.carve.$before = [{ type: 'comment', form: 'line', value: 'note' }]
+    assert.strictEqual(serializeToCarve(doc, { engine }), `${tsv}|= C |= D |\n| c | d |\n%% note\n| e | f |\n`)
+}
+
+// An empty TSV table keeps its format when the text next to it changes.
+for (const table of ['{table}', '{table header-rows=0}']) {
+    const source = `> Text\n>\n> ${table}\n> \`\`\`tsv\n> \`\`\`\n`
+    const editor = open(source)
+    after(editor, 'Text')
+    type(editor, '!')
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine, source }), source.replace('Text', 'Text!'))
+    editor.destroy()
+}
+
+// An engine can be a class instance.
+{
+    class Engine {
+        #calls = 0
+        parse(...args) { this.#calls++; return engine.parse(...args) }
+        parseWithLayout(...args) { this.#calls++; return engine.parseWithLayout(...args) }
+        write(...args) { this.#calls++; return engine.write(...args) }
+    }
+    const source = '{table}\n```tsv\nA\tB\na\tb\n```\n\nText\n'
+    const doc = carveToProseMirror(source, { engine: new Engine() })
+    assert.strictEqual(serializeToCarve(doc, { engine: new Engine(), source }), source)
+    doc.content[0].content[1].content[0].content[0].content[0].text = 'a x'
+    assert.strictEqual(serializeToCarve(doc, { engine: new Engine(), source }), source.replace('a\tb', 'a x\tb'))
+}
+
+// The format stays with its table when an edit deletes the one before it.
+{
+    const source = '> {table}\n> ```tsv\n> A\tB\n> a\tb\n> ```\n>\n> |= C |\n> | c |\n'
+    const editor = open(source)
+    editor.view.dispatch(editor.state.tr.delete(1, 1 + editor.state.doc.firstChild.firstChild.nodeSize))
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine, source }), '> |= C |\n> | c |\n')
+    editor.destroy()
+}
+
+// An edited data table keeps its delimiter.
+for (const [source, saved] of [
+    ['{table}\n```tsv\nA\tB\na\tb\n```\n', '{table}\n```tsv\nA\tB\na \tb\n```\n'],
+    ['Top\n\n{table}\n```csv\nA,B\na,b\n```\n', 'Top\n\n{table}\n```csv\nA,B\na ,b\n```\n'],
+]) {
+    const editor = open(source)
+    after(editor, 'a')
+    type(editor, ' ')
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine, source }), saved)
+    editor.destroy()
 }
 
 // A cleared table cell keeps the id of its paragraph.

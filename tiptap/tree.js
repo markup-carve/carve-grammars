@@ -148,8 +148,25 @@ function carveOf(pm) {
 const PLACEHOLDER = { type: 'paragraph' };
 
 function blockAtom(node, state) {
-    return { type: 'carveBlock', attrs: { carve: heldReferences(node, clean(node), state) } };
+    const carve = heldReferences(node, clean(node), state);
+    const tables = state.dataTables?.size > 0 ? tableFormats(node, state.dataTables) : [];
+    if (tables.length > 0) carve.$tables = tables;
+    return { type: 'carveBlock', attrs: { carve } };
 }
+
+/** The path and format of each table of `formats` in `root`. */
+export function tableFormats(root, formats) {
+    const found = [];
+    const visit = (value, path) => {
+        if (value === null || typeof value !== 'object') return;
+        if (formats.has(value)) found.push([path, formats.get(value)]);
+        for (const [key, item] of Object.entries(value)) if (key !== 'attrs' && key !== 'pos') visit(item, `${path}/${key}`);
+    };
+    visit(root, '');
+    return found;
+}
+
+const isTableFormat = (value) => value === 'csv' || value === 'tsv';
 
 function inlineAtom(node, marks) {
     return withMarks({ type: 'carveInline', attrs: { carve: clean(node) } }, marks);
@@ -330,7 +347,7 @@ function saveMappedMark(mark, entry) {
  */
 export function treeToProseMirror(tree, options = {}) {
     if (tree?.type !== 'document') throw new TypeError('treeToProseMirror expects a Carve document tree');
-    const state = { lines: options.lines, id: 0, urlPolicy: options.urlPolicy ?? {}, mapping: mappingOf(options.mapping), defined: new WeakSet() };
+    const state = { lines: options.lines, dataTables: options.dataTables, id: 0, urlPolicy: options.urlPolicy ?? {}, mapping: mappingOf(options.mapping), defined: new WeakSet() };
     for (const { node, resolves } of referencesOf(tree)) if (resolves()) state.defined.add(node);
     const content = loadBlocks(tree.children ?? [], state);
     // Each top-level node knows which block of the loaded tree it is, so the source of that block can be kept.
@@ -413,6 +430,7 @@ function loadBlocks(children, state) {
 function loadBlock(node, state) {
     if (node.caption !== undefined && node.type !== 'caption') {
         const { caption, ...rest } = node;
+        if (state.dataTables?.has(node)) state.dataTables.set(rest, state.dataTables.get(node));
         state.caption = true;
         const captionNode = loadContainer(caption, state);
         state.caption = false;
@@ -578,7 +596,9 @@ function loadTable(node, state) {
     }
     const explicit = state.lines && explicitHeader(node, state.lines);
     if (rows.length === 0 || rows.some((row) => row.content.length === 0)) {
-        return blockAtom(explicit ? { ...node, $explicitHeader: true } : node, state);
+        const atom = blockAtom(node, state);
+        if (explicit) atom.attrs.carve.$explicitHeader = true;
+        return atom;
     }
     // ProseMirror tables are rectangular: short rows get marked padding cells, which the way back drops while empty.
     const widths = gridWidths(rows.map((row) => row.content.map((cell) => [cell.attrs.colspan ?? 1, cell.attrs.rowspan ?? 1])));
@@ -590,12 +610,55 @@ function loadTable(node, state) {
     }
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
+    // Without the source, a cell with such a space or a line feed tells: no other table can hold it.
+    if ((state.dataTables?.has(node) || cells.some(needsDataTable)) && isDelimited(node)) carve.$data = state.dataTables?.get(node) ?? 'csv';
     if (hasMarks) {
         carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
     }
     if (bare) carve.$bareSpans = true;
     return { type: 'table', attrs: { carve }, content: rows };
+}
+
+/** Whether the writer can spell a table as CSV or TSV: plain text cells, header cells only in leading rows, no spans, no comments (C2-W-066). */
+function isDelimited(table) {
+    const rowsOf = (group) => (group.children ?? []).filter((row) => row.type === 'table_row');
+    const plain = ({ attrs, align, valign, span, colspan = 1, rowspan = 1, children = [] }) => {
+        const [text, ...more] = children[0]?.children ?? [];
+        return (attrs ?? align ?? valign ?? span) === undefined && colspan === 1 && rowspan === 1 && children.length < 2
+            && (children[0]?.type ?? 'cell_paragraph') === 'cell_paragraph' && more.length === 0
+            && (text === undefined || (text.type === 'text' && text.attrs === undefined));
+    };
+    // A count key the parse left in the attributes cannot stand beside a count the data form has to write.
+    const keys = new Set(table.attrs?.keyValues?.map(([key]) => key));
+    const heads = table.children.filter((group) => group.type === 'table_head').flatMap(rowsOf).length;
+    if (keys.has('header-rows') && heads !== 1) return false;
+    if (['body-rows', 'body-header-rows', 'body-header-cols'].some((key) => keys.has(key)) && table.children.some((group) => group.type === 'table_body' && rowsOf(group)[0]?.children?.every((cell) => cell.header === true))) return false;
+    return table.children.every((group) => {
+        if (group.attrs !== undefined || group.type === 'comment' || rowsOf(group).length !== (group.children ?? []).length) return false;
+        let leading = group.type !== 'table_foot';
+        return rowsOf(group).every((row) => {
+            const cells = row.children ?? [];
+            leading &&= cells.every((cell) => cell.header === true);
+            return row.attrs === undefined && (leading || group.type !== 'table_head')
+                && cells.every((cell) => cell.header === leading && plain(cell));
+        });
+    });
+}
+
+/** An edit made the table one that only pipes can spell, so loaded spaces go too. */
+function trimCells(table) {
+    for (const row of table.children.flatMap((group) => group.children ?? [])) {
+        for (const { children = [] } of row.children ?? []) {
+            const [line] = children;
+            if (children.length === 1 && line.type === 'cell_paragraph') line.children = tidyInlines(line.children, line.type);
+        }
+    }
+}
+
+function needsDataTable(cell) {
+    const inlines = (cell.children ?? []).flatMap((child) => child.type === 'cell_paragraph' ? child.children ?? [] : []);
+    return /^[ \t]|\n/.test(textSource(inlines[0])) || /[ \t]$/.test(textSource(inlines[inlines.length - 1]));
 }
 
 /** The width of each row of `rows` ([colspan, rowspan] per cell), row spans from above included. */
@@ -751,7 +814,7 @@ export function proseMirrorToTree(doc, options = {}) {
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
+    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -1003,10 +1066,14 @@ function saveBlockOf(pm, ctx, ptr) {
             return node;
         }
         case 'carveBlock': {
-            const { $index: _index, $explicitHeader, $defined, ...node } = carve;
+            const { $index: _index, $explicitHeader, $defined, $tables, ...node } = carve;
             const saved = clean(node);
             restoreHeld(saved, $defined, ctx);
             if ($explicitHeader && saved.type === 'table') ctx.explicit?.add(saved);
+            for (const [path, format] of $tables ?? []) {
+                const table = path.split('/').slice(1).reduce((at, key) => at?.[key], saved);
+                if (table?.type === 'table' && isTableFormat(format)) ctx.formats?.set(table, format);
+            }
             return saved;
         }
         case 'codeBlock': {
@@ -1113,7 +1180,7 @@ function saveTextblock(pm, ctx, ptr) {
     node.children = saveInlines(pm.content ?? [], ctx, ptr, true);
     const saved = [pm, ...pm.content ?? []];
     if (carve.$loose === true) ctx.whole.add(node);
-    else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved), ctx.caption);
+    else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved) || (ctx.cellLine === pm && ctx.dataTable), ctx.caption);
     if (node.type !== 'paragraph') return node;
     const out = withRole(node, ctx.caption || loadedInline(saved));
     if (ctx.caption) ctx.captions.add(out);
@@ -1428,6 +1495,8 @@ function saveList(pm, ctx, ptr) {
 
 function saveTable(pm, ctx, ptr) {
     const carve = carveOf(pm);
+    const dataTable = ctx.dataTable;
+    ctx.dataTable = isTableFormat(carve.$data);
     const sections = Array.isArray(carve.$sections) && carve.$sections.length > 0 ? [...carve.$sections] : [{ type: 'table_body' }];
     const pmRows = (pm.content ?? []).map((row, at) => {
         const kept = [...(row.content ?? []).entries()]
@@ -1444,6 +1513,7 @@ function saveTable(pm, ctx, ptr) {
     const sameRows = placed.length === carve.$rowCount && placed.every((row, at) =>
         row.carve.$rowIndex === at && row.carve.$section === carve.$rowSections?.[at]);
     const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx, sameRows);
+    ctx.dataTable = dataTable;
     const children = [];
     for (const [index, section] of sections.entries()) {
         if (section.$node !== undefined) {
@@ -1460,6 +1530,10 @@ function saveTable(pm, ctx, ptr) {
     while (columns.length < width) columns.push({ type: 'table_column' });
     node.columns = columns;
     if (carve.$explicitHeader === true) ctx.explicit?.add(node);
+    if (isTableFormat(carve.$data)) {
+        if (isDelimited(node)) ctx.formats?.set(node, carve.$data);
+        else trimCells(node);
+    }
     return node;
 }
 

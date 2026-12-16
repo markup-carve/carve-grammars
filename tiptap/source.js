@@ -1,5 +1,5 @@
 import { restoreHeaders } from './table-headers.js';
-import { proseMirrorToTreeWithOrigins, treeToProseMirror } from './tree.js';
+import { proseMirrorToTreeWithOrigins, tableFormats, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -51,8 +51,22 @@ export function carveToProseMirror(source, options = {}) {
     const engine = requireEngine(options.engine, ['parse']);
     const text = String(source ?? '');
     const lines = text.includes('header-rows') ? text.split('\n') : undefined;
-    const tree = engine.parse(text, { ...options.parse, positions: !!lines });
-    return treeToProseMirror(tree, { lines, urlPolicy: options.urlPolicy, mapping: options.mapping });
+    const parse = { ...options.parse, positions: !!lines };
+    const read = /`[ \t]*[ct]sv\b/.test(text) ? engine.parseWithLayout?.(text, parse) : undefined;
+    const tree = read?.tree ?? read?.document ?? engine.parse(text, parse);
+    const dataTables = dataTablesOf(tree, read?.layout);
+    return treeToProseMirror(tree, { lines, dataTables, urlPolicy: options.urlPolicy, mapping: options.mapping });
+}
+
+/** The format of each table written as CSV or TSV, where the spaces at the edge of a cell count. The tree does not say. */
+function dataTablesOf(tree, layout) {
+    const found = new Map();
+    for (const { path, sourceFormat } of layout?.nodes ?? []) {
+        if (sourceFormat !== 'csv' && sourceFormat !== 'tsv') continue;
+        const node = path.slice(1).split('/').reduce((at, key) => at?.[key], tree);
+        if (node?.type === 'table') found.set(node, sourceFormat);
+    }
+    return found;
 }
 
 /** Byte offsets of a parse are UTF-8; the string offsets of the same places. */
@@ -73,25 +87,42 @@ function stringOffsets(source) {
     return map;
 }
 
-/** The layout entries of the original blocks `from` to `from + count`, as paths into a document of those blocks. */
-function runLayout(layout, from, count) {
-    const nodes = [];
-    for (const entry of layout.nodes ?? []) {
-        const match = /^\/children\/(\d+)(\/.*)?$/.exec(entry.path ?? '');
-        if (match === null) continue;
-        const index = Number(match[1]) - from;
-        if (index >= 0 && index < count) nodes.push({ ...entry, path: `/children/${index}${match[2] ?? ''}` });
+/** Writer layout that names the format of the data tables among `children`, or null without one. */
+function dataTableLayout(formats, children, version = 2) {
+    const nodes = tableFormats(children, formats).map(([path, sourceFormat]) => ({ path: `/children${path}`, sourceFormat, startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 }));
+    return nodes.length > 0 ? { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes } : null;
+}
+
+/** `engine` with other methods. An engine can be a class instance, whose methods a spread leaves behind. */
+function overriding(engine, methods) {
+    const own = { ...engine, LAYOUT_VERSION: engine.LAYOUT_VERSION };
+    for (const name of ['parse', 'parseWithLayout', 'treesEqual', 'write']) {
+        if (typeof engine[name] === 'function') own[name] = (...args) => engine[name](...args);
     }
-    return { nodes };
+    return { ...own, ...methods };
+}
+
+/** `engine` with a `write` that keeps the CSV or TSV tables of `formats`, which the tree alone does not tell from pipe tables. */
+function keepingFormats(engine, formats) {
+    return overriding(engine, { write(document, settings) {
+        const layout = settings?.layout === undefined ? dataTableLayout(formats, document.children, engine.LAYOUT_VERSION) : null;
+        if (layout !== null) {
+            try {
+                return engine.write(document, { ...settings, layout });
+            } catch {
+                // An engine without this layout version, or a table only the plain writer can spell.
+            }
+        }
+        return engine.write(document, settings);
+    } });
 }
 
 /**
  * Source for `tree` that keeps the original text of the top-level blocks an edit left alone:
- * runs of unchanged blocks keep their source, the other runs are written by the engine. A changed
- * run that stands where as many original blocks of the same types stood is written with their
- * layout, so the writer keeps their spelling (fences, markers) where it can.
+ * runs of unchanged blocks keep their source, the other runs are written by the engine. An edited
+ * CSV or TSV table keeps its format.
  */
-function splice(tree, origins, original, layout, source, engine, writeOptions) {
+function splice(tree, origins, original, source, engine, writeOptions) {
     const before = original.children ?? [];
     const after = tree.children ?? [];
     if (before.length === 0 || before.some((node) => node.pos?.startOffset === undefined)) return null;
@@ -123,15 +154,7 @@ function splice(tree, origins, original, layout, source, engine, writeOptions) {
         const from = index > 0 ? matches[index - 1] + 1 : 0;
         const olds = before.slice(from, last < after.length ? matches[last] : before.length);
         const document = { ...tree, children: run };
-        let written = null;
-        if (layout !== null && olds.length === run.length && olds.every((node, at) => node.type === run[at].type)) {
-            try {
-                written = writeInScope(engine, tree, document, { ...writeOptions, layout: runLayout(layout, from, run.length) });
-            } catch {
-                written = null;
-            }
-        }
-        let out = (written ?? writeInScope(engine, tree, document, writeOptions)).replace(/\n+$/, '');
+        let out = writeInScope(engine, tree, document, writeOptions).replace(/\n+$/, '');
         // The writer spells every heading `=`; a single edited heading keeps the `#` its source used.
         if (run.length === 1 && olds.length === 1 && run[0].type === 'heading' && olds[0].type === 'heading') {
             const start = offsets.get(olds[0].pos?.startOffset);
@@ -378,21 +401,23 @@ function writeSpellable(engine, tree, options) {
  * Carve 0.2 source of ProseMirror JSON (`editor.getJSON()`), written by the engine the host
  * passes (carve-js `write`). With `source`, the source the document was loaded from, an
  * unedited document returns `source` unchanged and the blocks an edit left alone keep their
- * text where the result reads back as the same tree. With the engine's `parseWithLayout`, an
- * edited block is written with its original layout, so the writer keeps its spelling where it can.
+ * text where the result reads back as the same tree. A CSV or TSV
+ * table that `carveToProseMirror` loaded is written in its format where it can be.
  *
  * @param {object} doc
  * @param {{ engine: { parse: Function, write: Function, treesEqual?: Function, parseWithLayout?: Function }, source?: string, parse?: object, write?: object, mapping?: object }} options
  */
 export function serializeToCarve(doc, options = {}) {
-    const engine = requireEngine(options.engine, ['write']);
     const explicit = new Set();
-    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit });
+    const formats = new Map();
+    const given = requireEngine(options.engine, ['write']);
+    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
+    const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {
-        const writer = { ...engine, write(document, settings) {
+        const writer = overriding(engine, { write(document, settings) {
             const write = () => engine.write(document, settings);
             return restoreHeaders(write(), document, explicit, write);
-        } };
+        } });
         return serializeTree(tree, origins, writer, options);
     }
     return serializeTree(tree, origins, engine, options);
@@ -402,7 +427,7 @@ function serializeTree(tree, origins, engine, options) {
     if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write);
     requireEngine(engine, ['parse']);
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
-    const host = { ...engine, treesEqual: equal };
+    const host = overriding(engine, { treesEqual: equal });
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
     const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
@@ -412,14 +437,14 @@ function serializeTree(tree, origins, engine, options) {
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
-            const kept = splice(tree, origins, original, withLayout?.layout ?? null, options.source, host, options.write);
+            const kept = splice(tree, origins, original, options.source, host, options.write);
             if (kept !== null && equal(engine.parse(kept, options.parse), tree)) return kept;
         } catch {
             throw error;
         }
         throw error;
     }
-    const spliced = splice(tree, origins, original, withLayout?.layout ?? null, options.source, host, options.write);
+    const spliced = splice(tree, origins, original, options.source, host, options.write);
     if (spliced === null || spliced === full) return full;
     return equal(engine.parse(spliced, options.parse), engine.parse(full, options.parse)) ? spliced : full;
 }

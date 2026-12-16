@@ -58,7 +58,8 @@ for (const key of ['a>b', '😀']) {
 }
 const multi = 'Hello\n\n{header-rows=0}\n|= A | x |\n'
 assert.equal(serializeToCarve(load(multi), { engine: { write: engine.write } }), multi)
-assert.equal(save(load('{table}\n{header-rows=0}\n```csv\na\n```\n')), '{header-rows=0}\n| a |\n')
+assert.equal(save(load('{table}\n{header-rows=0}\n```csv\na\n```\n')), '{table header-rows=0}\n```csv\na\n```\n')
+assert.ok(engine.treesEqual(engine.parse('{table header-rows=0}\n```csv\na\n```\n'), engine.parse('{table}\n{header-rows=0}\n```csv\na\n```\n')))
 
 const sibling = 'Other\n\n{header-rows=0}\n|   a    |\n'
 const changed = load(sibling)
