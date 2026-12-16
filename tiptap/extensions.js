@@ -1,3 +1,6 @@
+import { CarveDecorations } from './editor-decorations.js';
+import { withLinkInsertion } from './link-command.js';
+import { withTableCommands } from './table-commands.js';
 import { Extension, Mark, Node } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
@@ -539,15 +542,16 @@ export const CarveKit = Extension.create({
             withCarveToggle(TaskList, 'toggleTaskList', options.editingRules),
             TaskItem.configure({ nested: true, ...options.taskItem }),
             withoutMarkdownRules(Underline),
-            CarveLink.configure({ openOnClick: false, autolink: false, ...options.link }),
+            (options.editingRules ? withLinkInsertion(CarveLink) : CarveLink).configure({ openOnClick: false, autolink: false, ...options.link }),
             withoutMarkdownRules(Highlight),
             withoutMarkdownRules(Subscript),
             withoutMarkdownRules(Superscript),
             CarveImage.configure({ inline: true, ...options.image }),
-            Table.configure(options.table),
+            (options.editingRules ? withTableCommands(Table) : Table).configure(options.table),
             TableRow,
             TableHeader,
             TableCell,
+            ...(options.editingRules ? [CarveDecorations] : []),
             CarveMarkRules,
             ...CARVE_NODES.map((node) => {
                 if (node === CarveFrontmatter) return node.configure({ ...options.carveFrontmatter, labels: options.labels });
