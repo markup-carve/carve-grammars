@@ -8,7 +8,7 @@
  * `$`-prefixed keys of `carve` are the kit's own bookkeeping; no tree field starts with `$`.
  */
 
-import { explicitHeader, placeTableRows } from './table-headers.js';
+import { explicitHeader, isDataTable, placeTableRows } from './table-headers.js';
 import { isUrlAllowed } from './url-policy.js';
 
 const DROPPED = new Set(['type', 'pos', 'segments', 'srcByteLength']);
@@ -590,12 +590,19 @@ function loadTable(node, state) {
     }
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
+    // Without the source, a cell with such a space tells: no other table can hold it.
+    if ((state.lines && isDataTable(node, state.lines)) || cells.some(hasEdgeSpace)) carve.$data = true;
     if (hasMarks) {
         carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
     }
     if (bare) carve.$bareSpans = true;
     return { type: 'table', attrs: { carve }, content: rows };
+}
+
+function hasEdgeSpace(cell) {
+    const inlines = (cell.children ?? []).flatMap((child) => child.type === 'cell_paragraph' ? child.children ?? [] : []);
+    return /^[ \t]/.test(textSource(inlines[0])) || /[ \t]$/.test(textSource(inlines[inlines.length - 1]));
 }
 
 /** The width of each row of `rows` ([colspan, rowspan] per cell), row spans from above included. */
@@ -751,7 +758,7 @@ export function proseMirrorToTree(doc, options = {}) {
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
+    const ctx = { explicit: options.explicit, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -1113,7 +1120,7 @@ function saveTextblock(pm, ctx, ptr) {
     node.children = saveInlines(pm.content ?? [], ctx, ptr, true);
     const saved = [pm, ...pm.content ?? []];
     if (carve.$loose === true) ctx.whole.add(node);
-    else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved), ctx.caption);
+    else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved) || (ctx.cellLine === pm && ctx.dataTable), ctx.caption);
     if (node.type !== 'paragraph') return node;
     const out = withRole(node, ctx.caption || loadedInline(saved));
     if (ctx.caption) ctx.captions.add(out);
@@ -1428,6 +1435,8 @@ function saveList(pm, ctx, ptr) {
 
 function saveTable(pm, ctx, ptr) {
     const carve = carveOf(pm);
+    const dataTable = ctx.dataTable;
+    ctx.dataTable = carve.$data === true;
     const sections = Array.isArray(carve.$sections) && carve.$sections.length > 0 ? [...carve.$sections] : [{ type: 'table_body' }];
     const pmRows = (pm.content ?? []).map((row, at) => {
         const kept = [...(row.content ?? []).entries()]
@@ -1444,6 +1453,7 @@ function saveTable(pm, ctx, ptr) {
     const sameRows = placed.length === carve.$rowCount && placed.every((row, at) =>
         row.carve.$rowIndex === at && row.carve.$section === carve.$rowSections?.[at]);
     const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx, sameRows);
+    ctx.dataTable = dataTable;
     const children = [];
     for (const [index, section] of sections.entries()) {
         if (section.$node !== undefined) {

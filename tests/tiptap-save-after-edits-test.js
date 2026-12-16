@@ -304,6 +304,12 @@ for (const [name, source, edit, expected] of [
     ['a space typed behind a line comment in a paragraph', 'One %% foo %} bar\n', (editor) => {
         editor.view.dispatch(editor.state.tr.insert(editor.state.doc.firstChild.nodeSize - 1, editor.schema.text(' ')))
     }, 'One %% foo %} bar\n'],
+    ['spaces typed in a CSV cell', '{table}\n```csv\nA,B\na,b\n```\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+        after(editor, 'A')
+        type(editor, ' ')
+    }, '{table}\n```csv\nA ,B\na ,b\n```\n'],
     ['a space typed in front of a line comment in a title', '::: note "Title %% hi"\nB\n:::\n', (editor) => {
         after(editor, 'Title')
         type(editor, ' ')
@@ -575,6 +581,11 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
 
     const cell = (content) => ({ type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'paragraph', content }] }] }] }] })
     assert.strictEqual(serializeToCarve(cell([{ type: 'text', text: 'a ' }, { type: 'carveSoftBreak' }, { type: 'text', text: ' ' }]), { engine }), '| a |\n')
+
+    // A table that came without its source is a data table when a cell holds such a space.
+    const data = treeToProseMirror(engine.parse('{table}\n```csv\nA,B\n a,b\n```\n'))
+    data.content[0].content[1].content[1].content[0].content[0].text = 'b '
+    assert.strictEqual(serializeToCarve(data, { engine }), '{table}\n```csv\nA,B\n a,b \n```\n')
 
     // A title and a cell cannot keep it, so the comment stays as it is.
     const line = doc.content[0].content
