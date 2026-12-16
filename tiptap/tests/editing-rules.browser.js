@@ -694,3 +694,36 @@ check('![a](a.png)\n^ Cap\n\n{#t}\n== Target\n', ({ positions, commands, copy, p
     commands.setTextSelection({ from: at(positions, 'image'), to: target + 1 });
     paste(html, text);
 }, '== Tar\n\n{#t}\n== arget\n');
+// Findings on wrappers, anchors and numbers that a review turned up.
+check('{#hr}\n***\n\nNext\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection(positions('text', 'Next')[0] + 4);
+    paste('<p>one</p>');
+}, '{#hr}\n***\n\nNextone\n');
+check('{#q}\n> :: A\n> :  Description\n', ({ commands }) => {
+    commands.setNodeSelection(1);
+    commands.lift('blockquote');
+}, '{#q}\n:: A\n: Description\n');
+check('{#q}\n> ::: note "News"\n> Body\n> :::\n', ({ commands }) => {
+    commands.setNodeSelection(1);
+    commands.lift('blockquote');
+}, '{#q}\n::: note "News"\nBody\n:::\n');
+check('> ![a](a.png)\n> ^ Author\n', ({ commands }) => {
+    commands.selectAll();
+    commands.toggleHeading({ level: 2 });
+}, '> ![a](a.png)\n> ^ Author\n');
+check('{#h}\n## Foo\n', ({ commands, paste }) => {
+    commands.selectAll();
+    paste('<p>BA</p><p>NonFoo</p>');
+}, 'BA\n\nNonFoo\n');
+check('![a](a.png)\n^ Fig #: one\n\nText\n\n![b](b.png)\n^ Fig #: two\n', ({ positions, commands }) => {
+    commands.setNodeSelection(positions('carveCaptioned')[0]);
+    commands.deleteSelection();
+    commands.setTextSelection({ from: positions('text', 'Text')[0] + 4, to: positions('text', 'Fig ')[0] + 4 });
+    commands.deleteSelection();
+}, 'Text1: two\n');
+check('::: note "News"\nBody\n:::\n\n![a](a.png)\n^ Caption\n', ({ positions, commands, copy, paste }) => {
+    const [html, text] = copy(positions('text', 'News')[0], positions('text', 'News')[0] + 2);
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Caption')[0] + 1 });
+    paste(html, text);
+    commands.insertContent('x');
+}, '::: note "News"\nBody\n:::\n\nNex\n\naption\n');

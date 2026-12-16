@@ -1,4 +1,5 @@
 import { Extension, extensions, getNodeType } from '@tiptap/core';
+import { EditorState } from '@tiptap/pm/state';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
 
@@ -83,10 +84,14 @@ export const CarveBlockCommands = Extension.create({
                 if (blocks.length === 0) {
                     if (coversData(state)) return false;
                     if (!type.isTextblock || withinBlock(state.selection)) return stock.setNode(typeOrName, attributes)(props);
+                    // Tried on a copy first: lifting blocks that still cannot convert would be an edit of its own.
+                    const copy = EditorState.create({ doc: tr.doc, selection: state.selection }).tr;
+                    stock.clearNodes()({ state, tr: copy, dispatch: () => {} });
+                    if (!convertible(copy, type).length) return false;
+                    if (!dispatch) return true;
                     return props.chain().clearNodes().command(({ tr: cleared }) => {
-                        const lifted = convertible(cleared, type);
-                        if (dispatch) convert(cleared, [...lifted], type, attributes);
-                        return lifted.length > 0;
+                        convert(cleared, convertible(cleared, type), type, attributes);
+                        return true;
                     }).run();
                 }
                 const changes = blocks.filter(({ node }) => !matches(node, type, attributes));

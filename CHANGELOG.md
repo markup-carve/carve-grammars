@@ -12,7 +12,7 @@ All notable changes to `carve-grammars` are documented here.
 - Pasting over a selection that starts in a figure's image or caption keeps every pasted line and the unselected rest of the text. Some of these pastes did nothing.
 - A pasted part of a copied figure saves, as does text pasted out of a table cell, an image copied from the middle of a line and a caption number pasted or lifted out of its caption.
 - A pasted copy of a block whose id the document already has leaves the id with the original.
-- A list made of a heading or paragraph inside a quote keeps the ids and attributes of both.
+- A list made of a heading or paragraph inside a quote keeps the ids and attributes of both. A callout, table or definition list lifted out of a quote keeps its own id, and the quote's moves to a block that can hold it.
 - Clearing the formatting of a block, or turning it into another block several times in a row, keeps its id and attributes.
 - Enter over a selection across blocks keeps the text behind the selection and is one undo step.
 - Lifting a quote out of nested figures keeps the quote's id and saves.

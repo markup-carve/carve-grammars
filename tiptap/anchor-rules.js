@@ -74,12 +74,12 @@ function editedMarkup(transactions) {
 
 const unanchored = new Set(['tableCell', 'tableHeader', 'carveCaption', 'carveTitle', 'carveDefinitionTerm',
     'carveComment', 'carveLine', 'carveRawBlock', 'carveFrontmatter']);
-function anchorable($pos) {
+export function anchorable($pos) {
     for (let depth = $pos.depth; depth > 0; depth--) if (unanchored.has($pos.node(depth).type.name)) return false;
     return true;
 }
 
-function droppedIds(before, doc, mapping, transactions) {
+function droppedIds(before, doc, mapping, transactions, selection) {
     const edited = editedMarkup(transactions);
     const now = authoredIds(doc);
     const moves = [];
@@ -90,7 +90,8 @@ function droppedIds(before, doc, mapping, transactions) {
         const attrs = node.attrs.carve?.attrs;
         if (!attrs?.id || now.has(attrs.id) || node.content.size === 0) return false;
         if (edited.has(pos)) return false;
-        const end = survivor(node, pos, mapping) ?? reinserted(node, pos, transactions);
+        const end = survivor(node, pos, mapping)
+            ?? (selection.empty || selection.from > pos + 1 || selection.to < pos + 1 + node.content.size ? reinserted(node, pos, transactions) : null);
         if (end === null) return false;
         const $at = doc.resolve(end);
         if (!$at.parent.isTextblock) return false;
@@ -123,6 +124,11 @@ function pastedDuplicates(transactions, before, doc, mapping) {
     before.descendants((node, pos) => {
         const id = idOf(node);
         if (!id) return;
+        if (node.isLeaf) {
+            const at = mapping.mapResult(pos, 1);
+            if (!at.deletedAfter) originals.set(id, [...(originals.get(id) ?? []), at.pos]);
+            return;
+        }
         const end = node.isTextblock ? survivor(node, pos, mapping) : null;
         const inside = mapping.mapResult(pos + 1, 1);
         if (end === null && inside.deletedAcross) return;
@@ -150,13 +156,13 @@ function withoutId(node) {
 
 export function anchorPlugin() {
     return new Plugin({
-        filterTransaction: (tr, state) => !tr.docChanged || exempt(tr) || !droppedIds(state.doc, tr.doc, tr.mapping, [tr]).refused,
+        filterTransaction: (tr, state) => !tr.docChanged || exempt(tr) || !droppedIds(state.doc, tr.doc, tr.mapping, [tr], state.selection).refused,
         appendTransaction(transactions, old, state) {
             if (!transactions.some((tr) => tr.docChanged) || transactions.some(exempt)) return null;
             const mapping = new Mapping();
             transactions.forEach((tr) => mapping.appendMapping(tr.mapping));
             const strip = pastedDuplicates(transactions, old.doc, state.doc, mapping);
-            const { moves } = droppedIds(old.doc, state.doc, mapping, transactions);
+            const { moves } = droppedIds(old.doc, state.doc, mapping, transactions, old.selection);
             // The empty half a split left behind gives the id up.
             state.doc.descendants((node, pos) => {
                 if (vacant(node) && moves.some(({ attrs }) => attrs.id === idOf(node))) strip.set(pos, node);

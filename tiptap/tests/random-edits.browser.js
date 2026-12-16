@@ -11,6 +11,7 @@ const sources = {
     lists: '{#l}\n- One\n- {#i}\n  Two\n\n  - Nested\n- Three\n\n. A\n. B\n\n- [x] done\n- [ ] open\n\nMid\n',
     hidden: '---\ntitle: T\n---\n\n%% note\n\nVisible\n\n```=html\n<b>x</b>\n```\n\nText ![in](b.png) and $`x` more\n\n{#c}\n``` js\ncode\n```\n\nLast\n',
     tables: '|= A |= B |\n| a | ![i](i.png) |\n^ Table cap\n\n::: note "News"\nBody\n\n- item\n:::\n\n:: Term\n:  Def\n\nTail\n',
+    wrapped: '{#q}\n> {#n}\n> ::: note "News"\n> Body\n> :::\n\n{#r}\n***\n\n{#s}\n> :: Term\n> :  Def\n\n{#t}\n> {#u}\n> | a | b |\n\n{#x}\n- > ![a](a.png)\n  > ^ Fig #: one\n\nText\n\n![b](b.png)\n^ Fig #: two\n',
     quote: '{#q}\n> Quoted *text*\n>\n> Second\n^ Author\n\nAfter\n\n$$`a+b`\n^ Formula\n',
 };
 
@@ -138,14 +139,13 @@ function outline(node) {
     return `${node.type.name.replace('carve', '')}${id ? `#${id}` : ''}${children.length ? `(${children.join(', ')})` : ''}`;
 }
 
-// A selection from before a wrapper into its last block deletes the wrapper: what is left joins the text before it.
-function deletedWrappers(doc, { from, to, $to, empty }) {
+// A selection from before a wrapper into it deletes the wrapper's start: what is left may join the block before it.
+function deletedWrappers(doc, { from, to, empty }) {
     const ids = [];
-    if (empty || !$to.parent.isTextblock) return ids;
+    if (empty) return ids;
     doc.nodesBetween(from, to, (node, pos) => {
         const id = node.attrs.carve?.attrs?.id;
-        if (!id || node.isTextblock || pos < from || to >= pos + node.nodeSize) return;
-        if (!doc.textBetween($to.end(), pos + node.nodeSize, '', '.').trim()) ids.push(id);
+        if (id && !node.isTextblock && pos >= from && to < pos + node.nodeSize) ids.push(id);
     });
     return ids;
 }
@@ -167,7 +167,10 @@ function fault(before, selection, edit, editor, source) {
     const kept = contents(before, ranges);
     const all = contents(doc);
     // Backspace or Delete beside a rule removes the rule.
-    if (selection.empty && ['backspace', 'delete'].includes(edit)) kept.counts.delete('horizontalRule ');
+    if (selection.empty && ['backspace', 'delete'].includes(edit)) {
+        kept.counts.delete('horizontalRule ');
+        before.descendants(node => { if (node.type.name === 'horizontalRule') kept.ids.delete(node.attrs.carve?.attrs?.id); });
+    }
     const lost = missing(kept.counts, all.counts);
     if (lost) return `lost: ${lost}`;
     if (!formatting.has(edit)) for (const gone of deletedWrappers(before, selection)) kept.ids.delete(gone);

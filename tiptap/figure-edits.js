@@ -73,7 +73,9 @@ function pastedBlocks(slice, schema) {
             node.forEach((block) => blocks.push(block.isTextblock ? block.type.create(block.attrs, plainInline(block.content, schema), block.marks) : block));
         } else if (node.type.name === 'carveCaptioned' && !node.type.validContent(node.content)) {
             node.forEach(take);
-
+        } else if (node.isTextblock && !(node.type.spec.group ?? '').split(' ').includes('block')) {
+            // A title or a term is only a block inside its owner.
+            blocks.push(schema.nodes.paragraph.create(null, node.content));
         } else if (node.isTextblock && node.attrs.carve?.role) {
             // Only the role from the copied context goes; authored classes and ids stay.
             const { role, ...carve } = node.attrs.carve;
@@ -368,11 +370,17 @@ export function repairNumbers(transactions, old, state) {
     if (!transactions.some(tr => tr.docChanged)) return null;
     const tr = state.tr;
     const numbered = new Set();
+    // The number the editor showed before the edit, when the node was there.
+    let shown = null;
+    const shownNumber = (node) => {
+        shown ??= displayedCaptionNumbers(old.doc);
+        return shown.get(node);
+    };
     state.doc.descendants((node, pos, parent, index) => {
         if (node.attrs.carve?.type !== 'caption_number') return;
         const at = tr.mapping.map(pos);
         if (state.doc.resolve(pos).node(-1).type.name !== 'carveCaption' || numbered.has(parent)) {
-            tr.replaceWith(at, at + node.nodeSize, state.schema.text(String(node.attrs.carve.n ?? 1), node.marks));
+            tr.replaceWith(at, at + node.nodeSize, state.schema.text(String(shownNumber(node) ?? node.attrs.carve.n ?? 1), node.marks));
             return;
         }
         numbered.add(parent);
