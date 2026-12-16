@@ -96,6 +96,54 @@ function losesAtomsToCode(tr, state, start, end) {
     return atoms(tr.doc) < atoms(tr.before) - deleted;
 }
 
+// A comment, raw output or frontmatter is not shown: no surviving character of
+// visible text may end up inside one (a join from the next paragraph, a pasted
+// comment absorbing the rest of a line). Typing or pasting inside one, and
+// replacing one whole, move no visible text and stay allowed (#1140).
+const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
+function hidesText(tr) {
+    // Every hidden block of the result, found in one pass over the blocks (their inline
+    // content is skipped): one that kept its place maps back onto itself and costs nothing.
+    const ranges = [];
+    tr.doc.descendants((node, pos) => {
+        if (hidden.has(node.type.name)) ranges.push([pos + 1, pos + node.nodeSize - 1]);
+        return !node.isTextblock;
+    });
+    if (!ranges.length) return false;
+    // Only text that maps back into one of them can have moved in. The ranges it maps
+    // back to are merged, so a paste of many comments over one selection reads it once.
+    const back = tr.mapping.invert();
+    const sources = ranges.map(([from, to]) => [back.map(from, -1), Math.min(tr.before.content.size, back.map(to, 1))])
+        .sort((left, right) => left[0] - right[0])
+        .reduce((merged, range) => {
+            const last = merged[merged.length - 1];
+            if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
+            else merged.push([...range]);
+            return merged;
+        }, []);
+    // One pass over the original document that only descends into nodes overlapping a
+    // source range; mapped positions grow with the original ones, so pointers walk both lists.
+    let moved = false;
+    let source = 0;
+    let index = 0;
+    tr.before.descendants((node, pos) => {
+        if (moved) return false;
+        const end = pos + node.nodeSize;
+        while (source < sources.length && sources[source][1] <= pos) source++;
+        if (source === sources.length || end <= sources[source][0] || hidden.has(node.type.name)) return false;
+        if (!node.isText) return true;
+        for (let offset = 0; offset < node.nodeSize && !moved; offset++) {
+            const char = tr.mapping.mapResult(pos + offset, 1);
+            // deleted, not deletedAfter: older prosemirror-transform marks the character after an insertion.
+            if (char.deleted) continue;
+            while (index < ranges.length && ranges[index][1] <= char.pos) index++;
+            if (index < ranges.length && char.pos >= ranges[index][0]) moved = true;
+        }
+        return false;
+    });
+    return moved;
+}
+
 function allowed(tr, state) {
     if (!tr.docChanged || isHistoryTransaction(tr)) return true;
     const start = tr.before.content.findDiffStart(tr.doc.content);
@@ -106,6 +154,7 @@ function allowed(tr, state) {
     if (tr.getMeta('preventUpdate') !== undefined && tr.steps[0]?.from === 0 && tr.steps[0].to === tr.before.content.size) return true;
     if (!staysInContext(tr, state)) return false;
     if (losesAtomsToCode(tr, state, start, end.b)) return false;
+    if (hidesText(tr)) return false;
     const back = tr.mapping.invert();
     let valid = true;
     tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
