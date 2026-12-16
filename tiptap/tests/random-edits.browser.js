@@ -22,7 +22,10 @@ const random = n => {
     return ((v ^ (v >>> 14)) >>> 0) % n;
 };
 const pick = list => list[random(list.length)];
-const key = name => editor => editor.commands.keyboardShortcut(name);
+// A real key event: the keyboardShortcut command replays the steps of an edit at shifted positions.
+const key = (name, shiftKey = false) => ({ view }) => {
+    view.someProp('handleKeyDown', handler => handler(view, new KeyboardEvent('keydown', { key: name, shiftKey })));
+};
 const command = (name, ...args) => editor => editor.commands[name](...args);
 const paste = (html, text = '') => editor => {
     const clipboardData = new DataTransfer();
@@ -41,8 +44,8 @@ const edits = {
     bullets: command('toggleBulletList'), numbers: command('toggleOrderedList'), tasks: command('toggleTaskList'),
     quote: command('toggleBlockquote'), code: command('toggleCodeBlock'), rule: command('setHorizontalRule'),
     br: command('setHardBreak'), image: command('setImage', { src: 'n.png', alt: 'n' }), clear: command('clearNodes'),
-    enter: key('Enter'), softEnter: key('Shift-Enter'), backspace: key('Backspace'), delete: key('Delete'),
-    tab: key('Tab'), shiftTab: key('Shift-Tab'), deleteSelection: command('deleteSelection'), type: type('z'),
+    enter: key('Enter'), softEnter: key('Enter', true), backspace: key('Backspace'), delete: key('Delete'),
+    tab: key('Tab'), shiftTab: key('Tab', true), deleteSelection: command('deleteSelection'), type: type('z'),
     pasteText: paste('', 'uu'), pasteLines: paste('<p>uu</p><p>vv</p>'), pasteImage: paste('<img src="p.png" alt="p">'),
     pasteList: paste('<ul><li>uu</li><li>vv</li></ul>'), pasteHeading: paste('<h2>uu</h2>'),
 };
@@ -62,6 +65,7 @@ function select(editor) {
     doc.descendants((node, pos) => {
         if (node.isTextblock) spots.push([pos + 1, pos + 1 + node.content.size]);
     });
+    if (!spots.length) return new AllSelection(doc);
     const spot = () => {
         const [from, to] = pick(spots);
         return pick([from, to, from + random(to - from + 1)]);
@@ -134,6 +138,18 @@ function outline(node) {
     return `${node.type.name.replace('carve', '')}${id ? `#${id}` : ''}${children.length ? `(${children.join(', ')})` : ''}`;
 }
 
+// A selection from before a wrapper into its last block deletes the wrapper: what is left joins the text before it.
+function deletedWrappers(doc, { from, to, $to, empty }) {
+    const ids = [];
+    if (empty || !$to.parent.isTextblock) return ids;
+    doc.nodesBetween(from, to, (node, pos) => {
+        const id = node.attrs.carve?.attrs?.id;
+        if (!id || node.isTextblock || pos < from || to >= pos + node.nodeSize) return;
+        if (!doc.textBetween($to.end(), pos + node.nodeSize, '', '.').trim()) ids.push(id);
+    });
+    return ids;
+}
+
 function missing(before, after) {
     for (const [name, count] of before) if ((after.get(name) ?? 0) < count) return `${name} ${count} -> ${after.get(name) ?? 0}`;
     return null;
@@ -150,8 +166,11 @@ function fault(before, selection, edit, editor, source) {
         ? [[selection.from, selection.to]] : selected(before, selection);
     const kept = contents(before, ranges);
     const all = contents(doc);
+    // Backspace or Delete beside a rule removes the rule.
+    if (selection.empty && ['backspace', 'delete'].includes(edit)) kept.counts.delete('horizontalRule ');
     const lost = missing(kept.counts, all.counts);
     if (lost) return `lost: ${lost}`;
+    if (!formatting.has(edit)) for (const gone of deletedWrappers(before, selection)) kept.ids.delete(gone);
     const id = missing(kept.ids, all.ids);
     if (id) return `id: ${id}`;
     const had = contents(before).ids;

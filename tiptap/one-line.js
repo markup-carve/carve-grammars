@@ -4,7 +4,7 @@ import { CellSelection, TableMap } from '@tiptap/pm/tables';
 import { figureBody } from './figure-edits.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
-const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
+export const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
 const isBreak = node => ['hardBreak', 'carveSoftBreak'].includes(node.type.name);
 
 export function lineDepth($pos) {
@@ -112,6 +112,20 @@ function closeFigures(content, start, end) {
     return { content: Fragment.from(nodes), start: first.start, end: last.end };
 }
 
+// `$inline` says the loaded source held the image as text. Pasted alone on a line it is a block again.
+function asPasted(content) {
+    const nodes = [];
+    content.forEach(node => {
+        if (!node.isLeaf) nodes.push(node.copy(asPasted(node.content)));
+        else if (!node.attrs.carve?.$inline) nodes.push(node);
+        else {
+            const { $inline, ...carve } = node.attrs.carve;
+            nodes.push(node.type.create({ ...node.attrs, carve: Object.keys(carve).length ? carve : null }, null, node.marks));
+        }
+    });
+    return Fragment.from(nodes);
+}
+
 export function transformPasted(slice, view) {
     const { schema, selection } = view.state;
     if (selection instanceof CellSelection && !slice.content.firstChild?.type.spec.tableRole) {
@@ -119,20 +133,27 @@ export function transformPasted(slice, view) {
         return new Slice(Fragment.from(paragraph), 1, 1);
     }
     const closed = closeFigures(slice.content, slice.openStart, slice.openEnd);
-    return new Slice(normalizeCells(closed.content, schema), closed.start, closed.end);
+    return new Slice(normalizeCells(asPasted(closed.content), schema), closed.start, closed.end);
 }
 
 export function pasteLine(view, slice) {
     const { selection, schema, tr } = view.state;
     const { $from, $to } = selection;
     const depth = lineDepth($from);
-    if (selection instanceof CellSelection || !depth || !$from.sameParent($to)) return false;
+    if (selection instanceof CellSelection || !depth) return false;
     // Leave rectangular table pastes to prosemirror-tables.
     if (cells.has($from.node(depth).type.name) && slice.content.firstChild?.type.spec.tableRole) return false;
     const content = inlineContent(slice.content, schema);
     if (!content.size) return true;
-    tr.replaceWith(selection.from, selection.to, content);
-    tr.setSelection(TextSelection.create(tr.doc, selection.from + content.size));
+    let at = selection.from;
+    if ($from.sameParent($to)) tr.delete(at, selection.to);
+    else {
+        // What is left of the last block joins the line, as it does when the selection is deleted.
+        at = tr.deleteSelection().selection.from;
+        if (!lineDepth(tr.selection.$from)) return false;
+    }
+    tr.replaceWith(at, at, content);
+    tr.setSelection(TextSelection.create(tr.doc, at + content.size));
     view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
     return true;
 }

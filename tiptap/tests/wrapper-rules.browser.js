@@ -52,7 +52,7 @@ for (const [source, command, expected] of [
 edit('{#q lang=en}\n> == Hello\n\n{#l lang=de}\n-{#n} Next\n', editor => {
     caret(editor, 'Hello')
     editor.commands.toggleBulletList()
-}, '{#l lang=de}\n-{#q lang=en} Hello\n-{#n} Next\n')
+}, '{#l lang=de}\n- {#q lang=en}\n  Hello\n-{#n} Next\n')
 
 edit('- First\n\n  {#q}\n  > Hello\n- Next\n', editor => {
     caret(editor, 'Hello')

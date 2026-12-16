@@ -36,7 +36,12 @@ function transfer(change, pos, attrs) {
 // The second list's anchor belongs at the first item it contributed to the join.
 // A taken item id leaves no writable slot. Refuse the whole edit in that case.
 function relocate(change, pos, wrapper, attrs) {
-    const at = change.doc.resolve(pos);
+    let at = change.doc.resolve(pos);
+    // A caption has no attributes; its figure's body carries them.
+    if (at.parent.type.name === 'carveCaption') {
+        pos = at.before(-1);
+        at = change.doc.resolve(pos);
+    }
     for (let depth = at.depth; depth > 0; depth--) {
         const host = at.node(depth);
         if (family(host) !== family(wrapper)) continue;
@@ -101,7 +106,19 @@ function holdsContent(node) {
     return found;
 }
 
-function repairs(tr, edited) {
+// Deleting from before a wrapper into its last block joins what is left of that block to the
+// text before it: the wrapper itself was deleted.
+function removedWithSelection(tr, selection, wrapper, start) {
+    const { from, to, $to, empty } = selection;
+    const [step] = tr.steps;
+    if (empty || from > start || to <= start || to >= start + wrapper.nodeSize || !$to.parent.isTextblock) return false;
+    if (!(step instanceof ReplaceStep || step instanceof ReplaceAroundStep) || step.from > from || (step.gapFrom ?? step.to) < to) return false;
+    let more = false;
+    wrapper.descendants((node, offset) => { more ||= (node.isLeaf || node.isInline) && start + 1 + offset >= $to.end(); });
+    return !more;
+}
+
+function repairs(tr, edited, selection) {
     const surviving = new Set();
     const hollow = new Map();
     const { before, doc } = tr;
@@ -128,16 +145,21 @@ function repairs(tr, edited) {
         }
         if (wrappers.length) positions.set(node, pos);
         const original = originals.get(attrs?.id);
-        if (original && seen.has(attrs)) {
-            // A copied block may precede the original. Only splits lose both node identities.
-            removeCopiedId(change, node === original ? seen.get(attrs) : pos);
+        if (original) {
+            const kept = seen.get(attrs);
+            // A copied block may precede the original. Only splits lose both node identities;
+            // then the first half with content keeps the id.
+            const better = kept && kept.node !== original
+                && (node === original || (!holdsContent(kept.node) && holdsContent(node)));
+            if (kept) removeCopiedId(change, better ? kept.pos : pos);
+            if (!kept || better) seen.set(attrs, { node, pos });
         }
-        if (original && (!seen.has(attrs) || node === original)) seen.set(attrs, pos);
         return !node.isTextblock;
     });
     for (const { wrapper, start } of wrappers) {
         const attrs = updatedFields(authored(wrapper), edited);
         if (!attrs || surviving.has(attrs)) continue;
+        if (removedWithSelection(tr, selection, wrapper, start)) continue;
         const pos = retainedBlock(tr, positions, wrapper, start);
         if (pos === undefined) continue;
         // What is left of the wrapper is empty and not saved.
@@ -166,7 +188,7 @@ function structural(step, doc, edited) {
 function wrapperPlugin() {
     const pending = new WeakMap();
     return new Plugin({
-        filterTransaction(tr) {
+        filterTransaction(tr, state) {
             if (!tr.docChanged || tr.getMeta('carveWrapperRepair')) return true;
             // Inline typing and mark changes cannot split or remove a wrapper.
             const edited = new Map();
@@ -175,7 +197,7 @@ function wrapperPlugin() {
                 if (structural(step, tr.docs[index], edited)) changed = true;
             });
             if (!changed) return true;
-            const change = repairs(tr, edited);
+            const change = repairs(tr, edited, state.selection);
             if (!change) return false;
             if (change.steps.length) pending.set(tr, change.steps);
             return true;

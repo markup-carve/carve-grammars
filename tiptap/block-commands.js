@@ -1,5 +1,6 @@
 import { Extension, extensions, getNodeType } from '@tiptap/core';
 import { markupStep } from './anchor-rules.js';
+import { lines } from './one-line.js';
 
 /** Blocks whose text is data or hidden, which a command over several blocks must not turn into visible content. */
 const DATA = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock']);
@@ -23,9 +24,13 @@ export function coversData(state) {
     return blocks.length > 1 && blocks.some(({ node }) => DATA.has(node.type.name));
 }
 
+/** A figure's image or formula, a caption, a cell: lines that stay what they are when the blocks around them change. */
+const fixedLine = ({ node, parent, index }) => lines.has(parent.type.name) ||
+    (parent.type.name === 'carveCaptioned' && index === 0 && node.type.name === 'paragraph');
+
 /** The blocks of the selection that can become `type`. An empty paragraph among them is a placeholder, such as the one Tiptap keeps at the end. */
 function convertible(state, type) {
-    return selectedBlocks(state).filter(({ node, parent, index }) => node.isTextblock && !DATA.has(node.type.name) &&
+    return selectedBlocks(state).filter(({ node, parent, index }) => !fixedLine({ node, parent, index }) && node.isTextblock && !DATA.has(node.type.name) &&
         !(node.type.name === 'paragraph' && node.content.size === 0) && parent.canReplaceWith(index, index + 1, type));
 }
 

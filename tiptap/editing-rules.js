@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
-import { Plugin } from '@tiptap/pm/state';
+import { Plugin, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
@@ -147,7 +147,8 @@ function hidesText(tr) {
 }
 
 function allowed(tr, state) {
-    if (!tr.docChanged || isHistoryTransaction(tr)) return true;
+    // The kit's own repairs follow an edit that was allowed.
+    if (!tr.docChanged || isHistoryTransaction(tr) || tr.getMeta('carveWrapperRepair') || tr.getMeta('carveFigureRepair')) return true;
     const start = tr.before.content.findDiffStart(tr.doc.content);
     if (start === null) return true;
     const end = tr.before.content.findDiffEnd(tr.doc.content);
@@ -168,10 +169,14 @@ function allowed(tr, state) {
 }
 
 // After the wrapper rules (priority 110), whose repairs these check and complete.
-export const CarveAnchorRules = Extension.create({
-    name: 'carveAnchorRules',
+export const CarveEditRepairs = Extension.create({
+    name: 'carveEditRepairs',
     priority: 105,
-    addProseMirrorPlugins: () => [anchorPlugin()],
+    addProseMirrorPlugins: () => [
+        new Plugin({ appendTransaction: repairFigures }),
+        new Plugin({ appendTransaction: repairNumbers }),
+        anchorPlugin(),
+    ],
 });
 
 export const CarveEditingRules = Extension.create({
@@ -186,6 +191,23 @@ export const CarveEditingRules = Extension.create({
             'Shift-Enter': guarded,
             'Mod-Enter': guarded,
             Enter: () => {
+                const { selection } = this.editor.state;
+                // Tiptap splits across blocks at stale positions and drops text behind the selection.
+                // In a chain each split reads the document after the deletion.
+                if (selection instanceof TextSelection && !selection.$from.sameParent(selection.$to)) {
+                    return this.editor.chain().deleteSelection().command(({ state, commands }) => {
+                        const { $from } = state.selection;
+                        if (lineDepth($from) || figureDepth($from)) return true;
+                        return commands.first([
+                            () => commands.newlineInCode(),
+                            () => commands.splitListItem('listItem'),
+                            () => commands.splitListItem('taskItem'),
+                            () => commands.createParagraphNear(),
+                            () => commands.liftEmptyBlock(),
+                            () => commands.splitBlock(),
+                        ]);
+                    }).scrollIntoView().run();
+                }
                 const depth = lineDepth(this.editor.state.selection.$from);
                 return depth ? enterLine(this.editor, depth) : besideFigure(this.editor.view, '');
             },
@@ -194,7 +216,6 @@ export const CarveEditingRules = Extension.create({
     addProseMirrorPlugins() {
         return [new Plugin({
             filterTransaction: allowed,
-            appendTransaction: repairFigures,
             props: {
                 transformPasted,
                 // A copied caption number carries the number it shows now, for a paste that writes it as text.
@@ -219,6 +240,6 @@ export const CarveEditingRules = Extension.create({
                     return true;
                 },
             },
-        }), new Plugin({ appendTransaction: repairNumbers })];
+        })];
     },
 });

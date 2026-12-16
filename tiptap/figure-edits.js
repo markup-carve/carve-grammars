@@ -1,7 +1,7 @@
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import { displayedCaptionNumbers } from './reference-labels.js';
-import { Mapping, ReplaceAroundStep } from '@tiptap/pm/transform';
+import { Mapping, RemoveNodeMarkStep, ReplaceAroundStep } from '@tiptap/pm/transform';
 
 // The kit's blocks the tree holds no caption on (C2-A-050); a host's own block may map to one that does.
 const uncaptionable = new Set([
@@ -106,26 +106,38 @@ function pastedBlocks(slice, schema) {
 // With the media selected the paste replaces the figure; without it the media
 // stays as a figure of its own. The unselected rest of the line the selection
 // ends in stays as a paragraph after the pasted blocks.
+// A selection that ends where a block in another wrapper starts does not reach into that block:
+// it ends with the block before it.
+function selectionEnd($to, depth, $from) {
+    if ($to.parentOffset > 0 || $to.depth < 1) return $to;
+    let boundary = $to.depth;
+    while (boundary > 1 && $to.index(boundary - 1) === 0) boundary--;
+    const beside = boundary === depth && $to.node(depth - 1) === $from.node(depth - 1);
+    const inside = $to.depth > depth && $to.node(depth) === $from.node(depth);
+    if (beside || inside) return $to;
+    const previous = Selection.findFrom($to.doc.resolve($to.before(boundary)), -1, true);
+    return previous && previous.to > $from.pos ? previous.$to : $to;
+}
+
 export function pasteAcrossFigure(view, slice) {
     const { selection, schema } = view.state;
-    const { $from, $to } = selection;
+    const { $from } = selection;
     const depth = figureDepth($from);
-    if (!depth || $from.sameParent($to) || !slice.size || !$to.parent.isTextblock) return false;
+    if (!depth || $from.sameParent(selection.$to) || !slice.size || !selection.$to.parent.isTextblock) return false;
+    const $to = selectionEnd(selection.$to, depth, $from);
     const figure = $from.node(depth);
     const start = $from.before(depth);
     const insideFigure = $to.depth > depth && $to.node(depth) === figure;
     // Only into its own caption, or into a plain block beside the figure: anything else
     // (a cell, a nested list) is ProseMirror's paste, which the figure repair follows.
     const parent = $from.node(depth - 1);
-    const nextMedia = figureDepth($to);
-    const sibling = !insideFigure && ((nextMedia && $to.parentOffset === 0 && $to.node(nextMedia - 1) === parent)
-        || ($to.depth === depth && $to.node(depth - 1) === parent && !$to.parent.attrs.carve?.$type));
+    // A selection ending where a block beside the figure starts, at any depth in it, leaves that block whole.
+    let boundary = $to.parentOffset === 0 ? $to.depth : 0;
+    while (boundary > depth && $to.index(boundary - 1) === 0) boundary--;
+    const atBoundary = !insideFigure && boundary === depth && $to.node(depth - 1) === parent;
+    const sibling = atBoundary || (!insideFigure && ($to.depth === depth && $to.node(depth - 1) === parent && !$to.parent.attrs.carve?.$type));
     if (!insideFigure && !sibling) return false;
-    // A selection ending where another figure's media starts leaves that figure whole.
-    const nextFigure = !insideFigure && figureDepth($to);
-    if (nextFigure && $to.parentOffset > 0) return false;
-    const atBoundary = !insideFigure && $to.parentOffset === 0;
-    const end = insideFigure ? $from.after(depth) : atBoundary ? $to.before(nextFigure || $to.depth) : $to.after();
+    const end = insideFigure ? $from.after(depth) : atBoundary ? $to.before(depth) : $to.after();
     const blocks = pastedBlocks(slice, schema);
     const pasted = blocks.length;
     // A caption's rest takes the number it shows now, not the one it was loaded with.
@@ -196,20 +208,31 @@ export function figureBody(body) {
         children.slice(1).every((child, i) => i % 2 ? comment(child) : child.type.name === 'carveSoftBreak');
 }
 
+const plainLine = line => {
+    const children = [];
+    line.forEach(child => children.push(child.mark([])));
+    return line.copy(Fragment.from(children));
+};
+
+function clearMarks(tr, from, to) {
+    tr.doc.nodesBetween(from, to, (node, pos) => {
+        if (node.isInline && node.marks.length) {
+            if (node.isText) tr.removeMark(pos, pos + node.nodeSize);
+            else node.marks.forEach(mark => tr.step(new RemoveNodeMarkStep(pos, mark)));
+        }
+    });
+}
+
 export function invalidMedia(node, previous) {
     if (node.type.name !== 'carveCaptioned' || node.firstChild.type.name !== 'paragraph') return false;
     if (previous?.type === node.type && previous.firstChild.type.name === 'blockquote') return false;
-    let marked = false;
     let present = false;
-    node.firstChild.forEach(child => {
-        if (!media(child)) return;
-        present = true;
-        if (child.marks.length) marked = true;
-    });
+    node.firstChild.forEach(child => { present ||= media(child); });
     // A direct break or inline insertion must not silently strip the caption
     // while the media is still there. A lifted quote is repaired separately.
-    return marked || (present && previous?.type === node.type && previous.firstChild.type.name === 'paragraph'
-        && !figureBody(node.firstChild));
+    // Marks are taken off the line again, so formatting a selection around a figure works.
+    return present && previous?.type === node.type && previous.firstChild.type.name === 'paragraph'
+        && !figureBody(plainLine(node.firstChild));
 }
 
 // A caption number becomes ordinary text when its owner is lifted. Count
@@ -248,47 +271,91 @@ function liftCaption(schema, caption, numbers) {
     return blocks;
 }
 
+// An edit across blocks can leave content in a caption that was never part of it.
+function foreign(caption, previous) {
+    let found = false;
+    caption.descendants(child => {
+        if (!child.isInline) return;
+        let own = false;
+        previous.descendants(old => { own ||= child.isText ? Boolean(old.text?.includes(child.text)) : child.eq(old); });
+        found ||= !own;
+    });
+    return found;
+}
+
 function replacement(node, previous, schema, numbers) {
     const body = node.firstChild;
     const oldType = previous?.type.name === 'carveCaptioned' ? previous.firstChild.type.name : null;
     const result = [];
     if (!body.isTextblock || body.content.size) result.push(body);
     if (oldType === 'table' && !result.length) return [];
-    if (oldType === 'paragraph' && body.type.name === 'paragraph') {
+    if (oldType === 'paragraph' && body.type.name === 'paragraph' && !foreign(node.lastChild, previous.lastChild)) {
         // Deleting the media can leave its trailing comment lines behind.
         if (body.firstChild?.type.name === 'carveSoftBreak' && body.childCount > 1 && comment(body.child(1))) return [];
         return result;
     }
-    return result.concat(liftCaption(schema, node.lastChild, numbers));
+    const lifted = liftCaption(schema, node.lastChild, numbers);
+    // The caption's text stands for a body that is gone.
+    const { attrs } = body.attrs.carve ?? {};
+    if (!result.length && attrs && lifted.length) {
+        const [first] = lifted;
+        lifted[0] = first.type.create({ ...first.attrs, carve: { ...first.attrs.carve, attrs } }, first.content);
+    }
+    return result.concat(lifted);
+}
+
+// The outermost figure whose body can no longer carry a caption.
+function brokenFigure(doc) {
+    let broken = null;
+    doc.descendants((node, pos) => {
+        if (broken !== null) return false;
+        if (node.type.name !== 'carveCaptioned') return true;
+        const body = node.firstChild;
+        if (uncaptionable.has(body.type.name) || (body.type.name === 'paragraph' && !figureBody(body))) broken = pos;
+        return broken === null;
+    });
+    return broken;
+}
+
+// Formatting a selection around a figure also marks its media line, which Carve writes plain.
+function markedLines(doc) {
+    const lines = [];
+    doc.descendants((node, pos) => {
+        if (node.isTextblock) return false;
+        const body = node.type.name === 'carveCaptioned' ? node.firstChild : null;
+        if (body?.type.name !== 'paragraph') return true;
+        let marked = false;
+        body.forEach(child => { marked ||= child.marks.length > 0; });
+        if (marked && figureBody(plainLine(body))) lines.push([pos + 2, pos + 2 + body.content.size]);
+        return true;
+    });
+    return lines;
 }
 
 export function repairFigures(transactions, old, state) {
     if (!transactions.some(tr => tr.docChanged)) return null;
-    const broken = [];
-    state.doc.descendants((node, pos) => {
-        if (node.type.name !== 'carveCaptioned') return true;
-        const body = node.firstChild;
-        if (uncaptionable.has(body.type.name) || (body.type.name === 'paragraph' && !figureBody(body))) {
-            broken.push(pos);
-        }
-        return true;
-    });
-    if (!broken.length) return null;
+    const lines = markedLines(state.doc);
+    let pos = lines.length ? null : brokenFigure(state.doc);
+    if (pos === null && !lines.length) return null;
     const mapping = new Mapping();
     for (const transaction of transactions) mapping.appendMapping(transaction.mapping);
     const inverse = mapping.invert();
     const numbers = captionNumbers(state.doc);
-    const tr = state.tr;
-    for (const pos of broken.reverse()) {
+    const tr = state.tr.setMeta('carveFigureRepair', true);
+    for (const [from, to] of lines) clearMarks(tr, from, to);
+    if (lines.length) pos = brokenFigure(tr.doc);
+    // Opening an outer figure first keeps every step valid; each round leaves one figure less.
+    for (; pos !== null; pos = brokenFigure(tr.doc)) {
         const node = tr.doc.nodeAt(pos);
-        const previous = old.doc.nodeAt(inverse.map(pos));
+        const previous = old.doc.nodeAt(inverse.map(tr.mapping.invert().map(pos)));
         const blocks = replacement(node, previous, state.schema, numbers);
+        const { from } = tr.selection;
         // A body that stays keeps its position, so repairs computed on the edit still map onto it.
         if (blocks[0] === node.firstChild) {
             const end = pos + 1 + node.firstChild.nodeSize;
             tr.step(new ReplaceAroundStep(pos, pos + node.nodeSize, pos + 1, end, new Slice(Fragment.from(blocks.slice(1)), 0, 0), 0));
         } else tr.replaceWith(pos, pos + node.nodeSize, blocks);
-        if (blocks.length && state.selection.from > pos && state.selection.from < pos + node.nodeSize && blocks[0].isTextblock) {
+        if (blocks.length && from > pos && from < pos + node.nodeSize && blocks[0].isTextblock) {
             tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1 + blocks[0].content.size)));
         }
     }

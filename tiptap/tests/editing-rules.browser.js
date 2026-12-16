@@ -96,13 +96,23 @@ check(figure + '\n|= A |\n| 1 |\n', ({ select, key, commands }) => {
     commands.insertContent('2');
 }, figure + '\nAfter\n\n|= A |\n| 1 |\n| 2 |\n');
 
-for (const source of [figure, math, nested, '![a](a.png)\n%% keep\n^ Author\n']) {
-    check(source, ({ commands }) => {
-        commands.selectAll();
-        commands.toggleBold();
-        commands.setLink({ href: 'https://example.com' });
-    });
-}
+// Formatting a whole document skips the media lines, which Carve writes plain.
+check('a\n\n![a](a.png)\n%% keep\n^ Author\n\n$$`x`\n^ Formula\n', ({ commands }) => {
+    commands.selectAll();
+    commands.toggleBold();
+}, '*a*\n\n![a](a.png)\n%% keep\n^ *Author*\n\n$$`x`\n^ *Formula*\n');
+check(figure, ({ commands }) => {
+    commands.selectAll();
+    commands.setLink({ href: 'https://example.com' });
+}, '![a](a.png)\n^ [Author](https://example.com)\n');
+check('a\n\n![a](a.png)\n^ Author\n\n| b |\n\nEnd\n', ({ commands }) => {
+    commands.selectAll();
+    commands.toggleHeading({ level: 2 });
+}, '== a\n\n![a](a.png)\n^ Author\n\n| b |\n\n== End\n');
+check('![a](a.png)\n^ Author\n\nNext words\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('text', 'Author')[0] + 2, to: positions('text', 'Next words')[0] + 4 });
+    paste('<p>uu</p><p>vv</p>');
+}, '![a](a.png)\n^ Auuu vv words\n');
 check('> Hello ![a](a.png)\n^ Author\n', ({ select, commands }) => {
     select('Hello ');
     commands.toggleBlockquote();
