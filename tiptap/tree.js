@@ -1163,7 +1163,7 @@ function partNames(children) {
         } else if (node.type !== 'symbol') {
             const next = children[at + 1];
             const dash = next?.type === 'smart_punctuation' && next.source?.startsWith('-');
-            if (dash ? goesOn(children[at + 2], /^[\p{L}\p{N}_-]/u) : goesOn(next, /^[\p{L}\p{N}]/u)) {
+            if (dash ? goesOn(children[at + 2], /^[._-]*[\p{L}\p{N}\p{M}_-]/u) : goesOn(next, /^[\p{L}\p{N}\p{M}]/u)) {
                 children.splice(++at, 0, { type: 'comment', form: 'braced', value: '' });
             }
         }
@@ -1181,8 +1181,10 @@ function joinCode(children) {
         if (node.type !== 'code') continue;
         if (before.type === 'code') {
             const plain = [before, node].some((code) => Object.keys(code).length === 2);
-            if (plain) children.splice(--at, 2, { ...before, ...node, value: before.value + node.value });
-            else children.splice(at++, 0, { type: 'comment', form: 'braced', value: '' });
+            if (plain) {
+                Object.assign(before, node, { value: before.value + node.value });
+                children.splice(at--, 1);
+            } else children.splice(at++, 0, { type: 'comment', form: 'braced', value: '' });
         } else if (before.type === 'math' || before.type === 'literal_inline') {
             const [space] = /^ *(?=[^ ])/.exec(node.value) ?? [''];
             node.value = node.value.slice(space.length);
@@ -1407,10 +1409,12 @@ const ROWSPAN_MARK = { type: 'table_cell', header: false, span: 'rowspan', child
 /**
  * Saves the rows into `rowsOf`; returns the width of the widest row. A span becomes the cell's counts and the mark
  * cells it covers (C2-B-172 to C2-B-174): a row span stops at the end of its group, and a cell that spans both ways
- * keeps its columns, since a `^` below a cell of more than one column joins nothing.
+ * keeps its columns, since a `^` below a cell of more than one column joins nothing. Empty cells stand where the
+ * rest of a cut span was, so the cells beside it keep their columns.
  */
 function spanRows(placed, bare, rowsOf, ctx, sameRows) {
     let below = [];
+    let cut = [];
     let width = 0;
     let precedingUnchanged = sameRows;
     for (const [index, row] of placed.entries()) {
@@ -1423,9 +1427,11 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
         const left = groupLeft < 0 ? placed.length - index : groupLeft;
         const cells = [];
         let column = 0;
+        const header = row.cells.length > 0 && row.cells.every((cell) => cell.type === 'tableHeader');
         const covered = () => {
-            while ((below[column] ?? 0) > 0) {
-                if (!rowBare) cells.push({ ...ROWSPAN_MARK });
+            while ((below[column] ?? 0) > 0 || (cut[column] ?? 0) > 0) {
+                if (!((below[column] ?? 0) > 0)) cells.push({ type: 'table_cell', header, children: [{ type: 'cell_paragraph', children: [] }] });
+                else if (!rowBare) cells.push({ ...ROWSPAN_MARK });
                 column++;
             }
         };
@@ -1433,8 +1439,10 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
             covered();
             const cell = saveCell(pmCell, ctx, row.cellPtrs[at]);
             const colspan = spanCount(pmCell.attrs?.colspan);
-            let rowspan = Math.min(spanCount(pmCell.attrs?.rowspan), left);
+            const full = spanCount(pmCell.attrs?.rowspan);
+            let rowspan = Math.min(full, left);
             if (colspan > 1 && rowspan > 1 && !rowBare) rowspan = 1;
+            if (!rowBare && full > rowspan) for (let offset = 0; offset < colspan; offset++) cut[column + offset] = full;
             if (colspan > 1) cell.colspan = colspan;
             if (rowspan > 1) cell.rowspan = rowspan;
             cells.push(cell);
@@ -1445,6 +1453,7 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
         covered();
         width = Math.max(width, column);
         below = below.map((count) => Math.max(0, (count ?? 0) - 1));
+        cut = cut.map((count) => Math.max(0, (count ?? 0) - 1));
         if (Array.isArray(row.carve.$before)) rowsOf[row.section].push(...row.carve.$before);
         const pattern = row.carve.$spanPattern;
         const saved = preserve && Array.isArray(pattern)
@@ -1480,12 +1489,12 @@ function saveCell(pm, ctx, ptr) {
     const children = [];
     for (const [at, child] of content.entries()) {
         if (isPlaceholder(child)) continue;
-        const outer = ctx.cell;
+        const outer = { cell: ctx.cell, cellLine: ctx.cellLine };
         ctx.cell = true;
-        if (single && child.type === 'paragraph') ctx.cellLine = child;
+        ctx.cellLine = single && child.type === 'paragraph' ? child : null;
         // The paragraph of a cleared cell keeps its id and metadata.
         const saved = saveBlockRun(child, ctx, `${ptr}/content/${at}`, single && child.type === 'paragraph');
-        ctx.cell = outer;
+        Object.assign(ctx, outer);
         const [node] = saved;
         if (node === undefined) continue;
         if ((child.type === 'paragraph' || child.type === 'image') && carveOf(child).$type === undefined && single) {

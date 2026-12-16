@@ -11,7 +11,7 @@ for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'E
 const { Editor, Node: TiptapNode } = await import('@tiptap/core')
 const { NodeSelection, TextSelection } = await import('@tiptap/pm/state')
 const engine = await import('@markup-carve/carve')
-const { CarveKit, carveToProseMirror, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve, treeToProseMirror } = await import('../tiptap/index.js')
+const { CarveKit, carveToProseMirror, proseMirrorPointer, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve, treeToProseMirror } = await import('../tiptap/index.js')
 
 function open(source) {
     const element = document.createElement('div')
@@ -313,6 +313,9 @@ for (const [name, source, edit, expected] of [
     ['the space deleted between a tag and a dash', '#tag --b\n', (editor) => {
         editor.view.dispatch(editor.state.tr.delete(2, 3))
     }, '#tag{%%}--b\n'],
+    ['the space deleted between a tag and a dash before a dot', '#tag --.com\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(2, 3))
+    }, '#tag{%%}--.com\n'],
     ['code behind a formula with attributes', 'a $`x`{.c}  b\n', all('toggleCode'), '`a `$`x`{.c}`  b`\n'],
 
     // An abbreviation is a whole word.
@@ -456,12 +459,34 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     assert.deepStrictEqual(proseMirrorToTree(doc).children[0].children.filter((node) => node.type === 'code').map((node) => node.id), ids.filter(Boolean))
 }
 
+{
+    const editor = open('a -- b\n')
+    editor.chain().selectAll().toggleCode().run()
+    const { tree, pointers } = proseMirrorToTreeWithOrigins(editor.getJSON())
+    assert.strictEqual(tree.children[0].children.length, 1)
+    assert.strictEqual(proseMirrorPointer(pointers, '/children/0/children/0'), '/content/0/content/0')
+    editor.destroy()
+}
+
+// A cut row span leaves empty cells, so the cells beside it keep their columns.
+{
+    const cell = (value, attrs = {}, type = 'tableCell') => ({ type, attrs, content: [{ type: 'paragraph', content: [{ type: 'text', text: value }] }] })
+    const save = (...rows) => serializeToCarve({ type: 'doc', content: [{ type: 'table', content: rows.map((content) => ({ type: 'tableRow', content })) }] }, { engine })
+    assert.strictEqual(save([cell('A', { rowspan: 2 }, 'tableHeader'), cell('B', {}, 'tableHeader')], [cell('c')]), '|= A |= B |\n| | c |\n')
+    assert.strictEqual(save([cell('a', { colspan: 2, rowspan: 2 }), cell('b')], [cell('c')]), '| a | < | b |\n| | | c |\n')
+    assert.strictEqual(save([cell('a', { colspan: 2, rowspan: 2 })], []), '| a | < |\n| | |\n')
+}
+
 // Only the one line of a cell drops its spaces; block paragraphs in a cell keep theirs.
 {
     const tree = structuredClone(engine.parse('| a | b |\n'))
     const text = (value) => ({ type: 'paragraph', children: [{ type: 'text', value }] })
     tree.children[0].children[0].children[0].children[0].children = [text('a '), { type: 'block_quote', children: [text('b ')] }]
     assert.ok(engine.treesEqual(proseMirrorToTree(treeToProseMirror(tree)), tree))
+
+    const line = { type: 'paragraph', content: [{ type: 'text', text: 'a ' }] }
+    const doc = { type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [line] }] }] }, line] }
+    assert.strictEqual(proseMirrorToTree(doc).children[1].children[0].value, 'a ')
 }
 
 // A cleared table cell keeps the id of its paragraph.

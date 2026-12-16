@@ -142,7 +142,7 @@ Use `carveFrontmatter.fields` for field labels and placeholders.
 
 The way back also reads what a Tiptap setup without the kit's own content makes:
 
-- A cell's `colspan` and `rowspan` attributes are the Carve spans: the cell's counts and the `<` and `^` marks of the cells it covers. On load the counts go to those attributes, so the editor shows the merged cell. A row span stops at the end of its table group, and a cell that spans rows and columns keeps only its columns, since a `^` below a cell of more than one column joins nothing.
+- A cell's `colspan` and `rowspan` attributes are the Carve spans: the cell's counts and the `<` and `^` marks of the cells it covers. On load the counts go to those attributes, so the editor shows the merged cell. A row span stops at the end of its table group, and a cell that spans rows and columns keeps only its columns, since a `^` below a cell of more than one column joins nothing. Empty cells fill the rest of a span that was cut.
 - In a table without a head, the leading rows whose cells are all `tableHeader` are the head, as they are when the written source is parsed.
 - A block-level `image` (Tiptap's Image default) is an image paragraph, the tree of `![alt](src)`.
 
