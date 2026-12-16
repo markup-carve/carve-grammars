@@ -596,7 +596,9 @@ function loadTable(node, state) {
     }
     const explicit = state.lines && explicitHeader(node, state.lines);
     if (rows.length === 0 || rows.some((row) => row.content.length === 0)) {
-        return blockAtom(explicit ? { ...node, $explicitHeader: true } : node, state);
+        const atom = blockAtom(node, state);
+        if (explicit) atom.attrs.carve.$explicitHeader = true;
+        return atom;
     }
     // ProseMirror tables are rectangular: short rows get marked padding cells, which the way back drops while empty.
     const widths = gridWidths(rows.map((row) => row.content.map((cell) => [cell.attrs.colspan ?? 1, cell.attrs.rowspan ?? 1])));
@@ -618,7 +620,7 @@ function loadTable(node, state) {
     return { type: 'table', attrs: { carve }, content: rows };
 }
 
-/** Whether the writer can spell a table as CSV or TSV: plain text cells, header cells only in leading rows, no spans (C2-W-066). */
+/** Whether the writer can spell a table as CSV or TSV: plain text cells, header cells only in leading rows, no spans, no comments (C2-W-066). */
 function isDelimited(table) {
     const rowsOf = (group) => (group.children ?? []).filter((row) => row.type === 'table_row');
     const plain = ({ attrs, align, valign, span, colspan = 1, rowspan = 1, children = [] }) => {
@@ -633,7 +635,7 @@ function isDelimited(table) {
     if (keys.has('header-rows') && heads !== 1) return false;
     if (['body-rows', 'body-header-rows', 'body-header-cols'].some((key) => keys.has(key)) && table.children.some((group) => group.type === 'table_body' && rowsOf(group)[0]?.children?.every((cell) => cell.header === true))) return false;
     return table.children.every((group) => {
-        if (group.attrs !== undefined) return false;
+        if (group.attrs !== undefined || group.type === 'comment' || rowsOf(group).length !== (group.children ?? []).length) return false;
         let leading = group.type !== 'table_foot';
         return rowsOf(group).every((row) => {
             const cells = row.children ?? [];

@@ -642,9 +642,17 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     }
 }
 
-// An empty TSV table keeps its format when the text next to it changes.
+// A comment between rows makes one table a pipe table and leaves the other in its format.
 {
-    const source = '> Text\n>\n> {table}\n> ```tsv\n> ```\n'
+    const tsv = '{table}\n```tsv\nA\tB\na\tb\n```\n\n'
+    const doc = carveToProseMirror(`${tsv}{table}\n\`\`\`csv\nC,D\nc,d\ne,f\n\`\`\`\n`, { engine })
+    doc.content[1].content[2].attrs.carve.$before = [{ type: 'comment', form: 'line', value: 'note' }]
+    assert.strictEqual(serializeToCarve(doc, { engine }), `${tsv}|= C |= D |\n| c | d |\n%% note\n| e | f |\n`)
+}
+
+// An empty TSV table keeps its format when the text next to it changes.
+for (const table of ['{table}', '{table header-rows=0}']) {
+    const source = `> Text\n>\n> ${table}\n> \`\`\`tsv\n> \`\`\`\n`
     const editor = open(source)
     after(editor, 'Text')
     type(editor, '!')
