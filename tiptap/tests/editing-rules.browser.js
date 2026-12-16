@@ -1,6 +1,7 @@
 import { Editor } from '@tiptap/core';
 import * as engine from '@markup-carve/carve';
 import { Slice } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { ReplaceAroundStep } from '@tiptap/pm/transform';
 import { CarveKit, carveToProseMirror, serializeToCarve } from '../index.js';
@@ -997,3 +998,14 @@ check('![a](a.png)\n^ First\n\n![b](b.png)\n^ Second\n', ({ positions, commands,
     key('Enter');
     view.dispatch(view.state.tr.insertText('X'));
 }, 'Xecond\n');
+const figures = Array.from({ length: 10 }, (_, index) => `![a](${index}.png)\n^ Fig #: Text\n`).join('\n');
+check(figures, ({ positions, commands, view }) => {
+    const { tr } = view.state;
+    const number = positions('carveInline')[9] + 1;
+    tr.delete(positions('image')[8], positions('carveCaption')[9] + 2);
+    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(number))));
+    view.dispatch(view.state.tr.insertText('X'));
+    if (!view.state.doc.textContent.endsWith('Fig 10X: Text')) throw Error(String(view.state.doc.lastChild));
+    commands.undo();
+    commands.undo();
+});
