@@ -465,10 +465,9 @@ function loadContainer(node, state) {
     const content = loadBlocks(node.children ?? [], state);
     if (titled) {
         const title = loadInlines(node.title, state);
-        const separate = clean(node.title);
-        closeLineComments(separate);
-        separateInlines(separate);
-        const loose = /[ \t]$|^$/.test(node.title[node.title.length - 1].value ?? 'x') || JSON.stringify(separate) !== JSON.stringify(clean(node.title)) ? { attrs: { carve: { $loose: true } } } : {};
+        const tidy = clean(node.title);
+        tidyTitle(tidy);
+        const loose = JSON.stringify(tidy) !== JSON.stringify(clean(node.title)) ? { attrs: { carve: { $loose: true } } } : {};
         content.unshift(title.length > 0 ? { type: 'carveTitle', ...loose, content: title } : { type: 'carveTitle' });
     }
     return { type: name, attrs, content };
@@ -1111,7 +1110,7 @@ function saveTextblock(pm, ctx, ptr) {
     const type = carve.$type ?? tree;
     const node = { type, ...treeFields(carve, type) };
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
-    node.children = saveInlines(pm.content ?? [], ctx, ptr, true);
+    node.children = saveInlines(pm.content ?? [], ctx, ptr, carve.$loose !== true);
     const saved = [pm, ...pm.content ?? []];
     if (carve.$loose === true) ctx.whole.add(node);
     else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved), ctx.caption);
@@ -1273,7 +1272,15 @@ function isLoose(children, type, caption) {
     if (type === 'line' && hasInnerBreak({ children })) return true;
     const suspect = (nodes) => nodes.some((node, at) => ['comment', 'abbreviation', 'code', 'raw_inline', 'tag', 'mention', 'symbol', 'smart_punctuation'].includes(node.type) || (['soft_break', 'hard_break'].includes(node.type) && nodes[at + 1]?.type === 'soft_break') || (node.type === 'text' && /^[ \t]|[ \t]$|^$/.test(node.value)) ||
         (Array.isArray(node.children) && suspect(node.children)));
-    return suspect(children) && JSON.stringify(tidyInlines(clean(children), type, false, caption)) !== JSON.stringify(clean(children));
+    const edge = children[0]?.type === 'soft_break' || children[children.length - 1]?.type === 'soft_break';
+    return (edge || suspect(children)) && JSON.stringify(tidyInlines(clean(children), type, false, caption)) !== JSON.stringify(clean(children));
+}
+
+function tidyTitle(title) {
+    // The space typed before the next word of a title has no spelling at its end.
+    dropTrailingSpaces(title);
+    closeLineComments(title);
+    separateInlines(title);
 }
 
 /** The spaces and empty lines at the end of a title or a cell. */
@@ -1327,13 +1334,13 @@ function closeLineComments(children, inMark = false) {
             brace(node);
             continue;
         }
-        // Spaces in front of a line comment are no content either.
-        while (children[at - 1]?.type === 'text') {
-            const before = children[at - 1];
-            before.value = before.value.replace(/[ \t]+$/, '');
-            if (before.value !== '') break;
-            children.splice(--at, 1);
-        }
+        // Spaces in front of a line comment are no content either, but one with the host's id keeps its place.
+        while (isBlankText(children[at - 1] ?? node)) children.splice(--at, 1);
+        const before = children[at - 1];
+        if (before?.type !== 'text') continue;
+        const value = before.value.replace(/[ \t]+$/, '');
+        if (value === '') brace(node);
+        else before.value = value;
     }
 }
 
@@ -1378,12 +1385,7 @@ function saveContainer(pm, ctx, ptr) {
     if (content[0]?.type === 'carveTitle') {
         const saved = saveInlines(content[0].content ?? [], ctx, `${ptr}/content/0`);
         const title = ctx.fed ? spaced(saved, ctx) : saved;
-        if (carveOf(content[0]).$loose !== true) {
-            // The space typed before the next word of a title has no spelling at its end.
-            dropTrailingSpaces(title);
-            closeLineComments(title);
-            separateInlines(title);
-        }
+        if (carveOf(content[0]).$loose !== true) tidyTitle(title);
         if (title.length > 0) node.title = title;
         content = content.slice(1);
         offset = 1;
