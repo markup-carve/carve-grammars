@@ -7,6 +7,7 @@ All notable changes to `carve-grammars` are documented here.
 ### Fixes
 
 - A list made of a heading or paragraph inside a quote keeps the ids and attributes of both: the quote's go to the list or its item, the block's stay on the text (#1150).
+- Pasting an image over the selected image of a figure keeps the caption. 0.2.6 replaced the whole figure.
 
 ## [0.2.6] - 2026-12-16
 

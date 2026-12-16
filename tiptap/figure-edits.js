@@ -1,4 +1,4 @@
-import { TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 
 // The kit's blocks the tree holds no caption on (C2-A-050); a host's own block may map to one that does.
@@ -27,6 +27,14 @@ export function besideFigure(view, text) {
     return true;
 }
 
+function pastedMedia(slice) {
+    let { content } = slice;
+    if (content.childCount === 1 && content.firstChild.type.name === 'paragraph') content = content.firstChild.content;
+    const node = content.childCount === 1 ? content.firstChild : null;
+    // A linked image holds no caption, so the pasted link gives way to it.
+    return node && media(node) ? node.mark([]) : null;
+}
+
 export function pasteFigure(view, slice) {
     const { selection, tr } = view.state;
     const { $from, $to } = selection;
@@ -34,6 +42,13 @@ export function pasteFigure(view, slice) {
     if (!depth || !$from.sameParent($to) || !slice.size) return false;
     // A selected trailing comment is not a selection of the media.
     if (!selection.empty && $from.parentOffset > 0) return true;
+    const replacement = selection.empty ? null : pastedMedia(slice);
+    if (replacement) {
+        tr.replaceWith($from.pos, $to.pos, replacement);
+        tr.setSelection(NodeSelection.create(tr.doc, $from.pos));
+        view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
+        return true;
+    }
     const start = selection.empty && $from.parentOffset ? $from.after(depth) : $from.before(depth);
     const end = selection.empty ? start : $from.after(depth);
     tr.replaceRange(start, end, slice);

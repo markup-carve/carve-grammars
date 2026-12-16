@@ -143,6 +143,24 @@ for (const selected of [true, false]) {
     }, (selected ? '' : figure + '\n') + 'One\n\nTwo\n');
 }
 
+// Pasting an image over the selected one swaps the media and keeps the figure.
+for (const [source, type, expected] of [
+    [figure, 'image', '![b](b.png)\n^ Author\n'],
+    ['{#fig .wide}\n![a](a.png)\n^ /Rich/ caption\n', 'image', '{#fig .wide}\n![b](b.png)\n^ /Rich/ caption\n'],
+    ['![a](a.png)\n%% keep\n^ Author\n', 'image', '![b](b.png)\n%% keep\n^ Author\n'],
+    [nested, 'image', '> ![b](b.png)\n> ^ Inner\n^ Outer\n'],
+    ['- ![a](a.png)\n  ^ Author\n', 'image', '- ![b](b.png)\n  ^ Author\n'],
+    [math, 'carveMath', '![b](b.png)\n^ Formula\n'],
+]) {
+    for (const html of ['<img src="b.png" alt="b">', '<p><img src="b.png" alt="b"></p>',
+        '<a href="https://example.com"><img src="b.png" alt="b"></a>']) {
+        check(source, ({ positions, commands, paste }) => {
+            commands.setNodeSelection(positions(type)[0]);
+            paste(html);
+        }, expected);
+    }
+}
+
 const unguarded = new Editor({
     extensions: [CarveKit.configure({ editingRules: false })],
     content: carveToProseMirror(figure, { engine }),
