@@ -621,6 +621,18 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     }
 }
 
+// An edited data table keeps its delimiter.
+for (const [source, saved] of [
+    ['{table}\n```tsv\nA\tB\na\tb\n```\n', '{table}\n```tsv\nA\tB\na \tb\n```\n'],
+    ['Top\n\n{table}\n```csv\nA,B\na,b\n```\n', 'Top\n\n{table}\n```csv\nA,B\na ,b\n```\n'],
+]) {
+    const editor = open(source)
+    after(editor, 'a')
+    type(editor, ' ')
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine, source }), saved)
+    editor.destroy()
+}
+
 // A cleared table cell keeps the id of its paragraph.
 {
     const table = engine.parse('| a |\n')

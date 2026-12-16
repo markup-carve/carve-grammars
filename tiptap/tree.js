@@ -614,7 +614,7 @@ function isDelimited(table) {
     const keys = new Set(table.attrs?.keyValues?.map(([key]) => key));
     const heads = table.children.filter((group) => group.type === 'table_head').flatMap(rowsOf).length;
     if (keys.has('header-rows') && heads !== 1) return false;
-    if (keys.has('body-header-rows') && table.children.some((group) => group.type === 'table_body' && rowsOf(group)[0]?.children?.every((cell) => cell.header === true))) return false;
+    if (['body-rows', 'body-header-rows', 'body-header-cols'].some((key) => keys.has(key)) && table.children.some((group) => group.type === 'table_body' && rowsOf(group)[0]?.children?.every((cell) => cell.header === true))) return false;
     return table.children.every((group) => {
         if (group.attrs !== undefined) return false;
         let leading = group.type !== 'table_foot';

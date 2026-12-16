@@ -52,16 +52,18 @@ export function carveToProseMirror(source, options = {}) {
     const text = String(source ?? '');
     const lines = text.includes('header-rows') ? text.split('\n') : undefined;
     const parse = { ...options.parse, positions: !!lines };
-    const { tree, layout } = /`[ \t]*[ct]sv\b/.test(text) && engine.parseWithLayout ? engine.parseWithLayout(text, parse) : { tree: engine.parse(text, parse) };
-    const dataTables = dataTablesOf(tree, layout);
+    const read = /`[ \t]*[ct]sv\b/.test(text) ? engine.parseWithLayout?.(text, parse) : undefined;
+    const tree = read?.tree ?? read?.document ?? engine.parse(text, parse);
+    const dataTables = dataTablesOf(tree, read?.layout);
     return treeToProseMirror(tree, { lines, dataTables, urlPolicy: options.urlPolicy, mapping: options.mapping });
 }
+
+const dataTableEntries = (layout) => (layout?.nodes ?? []).filter(({ sourceFormat }) => sourceFormat === 'csv' || sourceFormat === 'tsv');
 
 /** The tables written as CSV or TSV, where the spaces at the edge of a cell count. The tree does not say. */
 function dataTablesOf(tree, layout) {
     const found = new Set();
-    for (const { path, sourceFormat } of layout?.nodes ?? []) {
-        if (sourceFormat !== 'csv' && sourceFormat !== 'tsv') continue;
+    for (const { path } of dataTableEntries(layout)) {
         const node = path.slice(1).split('/').reduce((at, key) => at?.[key], tree);
         if (node?.type === 'table') found.add(node);
     }
@@ -86,23 +88,23 @@ function stringOffsets(source) {
     return map;
 }
 
-/** The layout entries of the original blocks `from` to `from + count`, as paths into a document of those blocks. */
+/** The formats of the data tables in the original blocks `from` to `from + count`, as layout of a document of those blocks. */
 function runLayout(layout, from, count) {
     const nodes = [];
-    for (const entry of layout.nodes ?? []) {
+    for (const entry of dataTableEntries(layout)) {
         const match = /^\/children\/(\d+)(\/.*)?$/.exec(entry.path ?? '');
         if (match === null) continue;
         const index = Number(match[1]) - from;
         if (index >= 0 && index < count) nodes.push({ ...entry, path: `/children/${index}${match[2] ?? ''}` });
     }
-    return { nodes };
+    return { ...layout, nodes };
 }
 
 /**
  * Source for `tree` that keeps the original text of the top-level blocks an edit left alone:
  * runs of unchanged blocks keep their source, the other runs are written by the engine. A changed
  * run that stands where as many original blocks of the same types stood is written with their
- * layout, so the writer keeps their spelling (fences, markers) where it can.
+ * data table formats, so an edited CSV or TSV table stays one.
  */
 function splice(tree, origins, original, layout, source, engine, writeOptions) {
     const before = original.children ?? [];
@@ -392,7 +394,7 @@ function writeSpellable(engine, tree, options) {
  * passes (carve-js `write`). With `source`, the source the document was loaded from, an
  * unedited document returns `source` unchanged and the blocks an edit left alone keep their
  * text where the result reads back as the same tree. With the engine's `parseWithLayout`, an
- * edited block is written with its original layout, so the writer keeps its spelling where it can.
+ * edited data table is written in its original format where it can be.
  *
  * @param {object} doc
  * @param {{ engine: { parse: Function, write: Function, treesEqual?: Function, parseWithLayout?: Function }, source?: string, parse?: object, write?: object, mapping?: object }} options
