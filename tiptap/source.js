@@ -71,7 +71,7 @@ function dataTablesOf(tree, layout) {
 
 /**
  * Adds to `formats` what the layout of the source says about the block each node came from: the format of a
- * table and the fence of a quote. Nodes pair up by their place in a block the edit left in the same shape.
+ * table and the fence of a quote. A format the editor document carries stays.
  */
 function pairFormats(formats, tree, origins, original, layout) {
     const facts = new Map();
@@ -83,11 +83,45 @@ function pairFormats(formats, tree, origins, original, layout) {
     const pair = (node, old) => {
         if (node === null || old === null || typeof node !== 'object' || typeof old !== 'object' || node.type !== old.type) return;
         const format = facts.get(old);
-        if (format !== undefined && (node.type !== 'table' || isDelimited(node))) formats.set(node, format.sourceFormat ?? 'fenced');
-        const children = node.children ?? [];
-        if (children.length === old.children?.length) children.forEach((child, at) => pair(child, old.children[at]));
+        if (format !== undefined && !formats.has(node) && (node.type !== 'table' || isDelimited(node))) formats.set(node, format.sourceFormat ?? 'fenced');
+        for (const [child, was] of pairUp(node.children ?? [], old.children ?? [])) pair(child, was);
     };
     for (const [at, node] of tree.children.entries()) if (Number.isInteger(origins[at])) pair(node, original.children[origins[at]] ?? null);
+}
+
+/** `node` as text that ignores positions and the order of its fields. */
+function nodeKey(node) {
+    return JSON.stringify(node, (key, value) => {
+        if (key === 'pos') return undefined;
+        return value !== null && typeof value === 'object' && !Array.isArray(value)
+            ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
+    });
+}
+
+/**
+ * The nodes of an edited list next to the ones they came from. Equal nodes pair up wherever they moved. The
+ * others pair up in order when as many of their type are left on both sides; a guess would swap formats.
+ */
+function pairUp(nodes, olds) {
+    const pairs = [];
+    const left = new Map();
+    for (const old of olds) {
+        const key = nodeKey(old);
+        left.set(key, [...(left.get(key) ?? []), old]);
+    }
+    const open = nodes.filter((node) => {
+        const same = left.get(nodeKey(node))?.shift();
+        if (same !== undefined) pairs.push([node, same]);
+        return same === undefined;
+    });
+    const rest = new Set([...left.values()].flat());
+    const byType = (list) => list.reduce((map, node) => map.set(node.type, [...(map.get(node.type) ?? []), node]), new Map());
+    const before = byType(olds.filter((old) => rest.has(old)));
+    for (const [type, list] of byType(open)) {
+        const same = before.get(type) ?? [];
+        if (same.length === list.length) list.forEach((node, at) => pairs.push([node, same[at]]));
+    }
+    return pairs;
 }
 
 /** Byte offsets of a parse are UTF-8; the string offsets of the same places. */
@@ -191,11 +225,7 @@ function splice(tree, origins, original, source, engine, writeOptions) {
             const end = offsets.get(olds[0].pos?.endOffset);
             if (start !== undefined && end !== undefined) out = numberedMarkers(out, source.slice(start, end));
         }
-        if (run.length === 1 && olds.length === 1 && run[0].type === olds[0].type) {
-            const start = offsets.get(olds[0].pos?.startOffset);
-            const end = offsets.get(olds[0].pos?.endOffset);
-            if (start !== undefined && end !== undefined) out = fenceLength(out, source.slice(start, end));
-        }
+        out = fenceLengths(out, run, olds, (old) => source.slice(offsets.get(old.pos?.startOffset), offsets.get(old.pos?.endOffset)), engine);
         // A run that replaces its old blocks one for one, each keeping its type, stands where they stood.
         const aligned = olds.length === run.length && olds.length > 0 && olds.every((node, at) => node.type === run[at].type);
         parts.push({ text: out, first: aligned ? from : -1, last: aligned ? from + olds.length - 1 : -1 });
@@ -324,14 +354,36 @@ function numberedMarkers(text, old) {
     return out.join('\n');
 }
 
-/** `text` with the fence around it as long as in `old`. The writer makes a fence as short as its content allows. */
-function fenceLength(text, old) {
-    const FENCE = /^(?:\{.*\}\n)*(`{3,}|~{3,}|:{3,})/;
-    const was = FENCE.exec(old)?.[1];
-    const now = FENCE.exec(text);
-    if (was === undefined || now === null || was[0] !== now[1][0] || was.length <= now[1].length || !text.endsWith(`\n${now[1]}`)) return text;
-    const at = now[0].length - now[1].length;
-    return `${text.slice(0, at)}${was}${text.slice(now[0].length, -now[1].length)}${was}`;
+/** `text`, the source of `run`, with the fences of its blocks as long as in the blocks they came from. The writer makes them as short as it can. */
+function fenceLengths(text, run, olds, sourceOf, engine) {
+    const FENCED = new Set(['code_block', 'raw_block', 'div', 'admonition', 'table']);
+    const wanted = new Map(pairUp(run, olds).filter(([node]) => FENCED.has(node.type)).map(([node, old]) => [node, openingFence(sourceOf(old))]));
+    if (![...wanted.values()].some((fence) => fence?.[1].length > 3)) return text;
+    const written = engine.parse(text).children ?? [];
+    if (written.length !== run.length) return text;
+    const offsets = stringOffsets(text);
+    let out = text;
+    for (let at = run.length - 1; at >= 0; at--) {
+        const start = offsets.get(written[at].pos?.startOffset);
+        const end = offsets.get(written[at].pos?.endOffset);
+        if (wanted.get(run[at]) && start !== undefined && end !== undefined) {
+            out = out.slice(0, start) + fenceLength(out.slice(start, end), wanted.get(run[at])[1]) + out.slice(end);
+        }
+    }
+    return out;
+}
+
+/** The opening fence of a block, behind its attribute lines. */
+const openingFence = (text) => /^(?:\{.*\}[ \t]*\r?\n)*(`{3,}|:{3,})/.exec(text);
+
+function fenceLength(block, fence) {
+    const now = openingFence(block);
+    if (now === null || fence[0] !== now[1][0] || fence.length <= now[1].length) return block;
+    // A caption can follow the closing fence.
+    const close = `${block}\n`.lastIndexOf(`\n${now[1]}\n`);
+    const open = now[0].length - now[1].length;
+    if (close < open) return block;
+    return `${block.slice(0, open)}${fence}${block.slice(now[0].length, close + 1)}${fence}${block.slice(close + 1 + now[1].length)}`;
 }
 
 /** For each line, whether it is the content of a fenced block (`` ``` `` or `~~~`), whose lines are no markers. */

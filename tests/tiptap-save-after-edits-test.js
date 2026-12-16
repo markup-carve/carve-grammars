@@ -645,7 +645,10 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
 // An edited block keeps the fence of its source, however the document was loaded.
 for (const source of [
     '````\nx\n````\n',
-    '{.a}\n~~~~ js\nx\n~~~~\n',
+    '{.a}\n````js\nx\n````\n',
+    '````\nx\n````\n^ Cap\n',
+    '{table}\n````csv\nA,B\nx,b\n````\n',
+    ':::: note\nx\n::::\n',
     '::: >\nx\n\ny\n:::\n',
     '> ::: >\n> x\n> :::\n',
     '> {table}\n> ```tsv\n> A\tB\n> x\tb\n> ```\n',
@@ -654,6 +657,36 @@ for (const source of [
         const edited = JSON.parse(JSON.stringify(doc).replace('"text":"x"', '"text":"xy"'))
         assert.notDeepStrictEqual(edited, JSON.parse(JSON.stringify(doc)))
         assert.strictEqual(serializeToCarve(edited, { engine, source }), source.replace('x', 'xy'))
+    }
+}
+
+// Several edited blocks keep their own fences, also behind a CRLF attribute line.
+for (const [source, from, to] of [
+    ['````\nx\n````\n\nText\n', ['x', 'Text'], '````\nx!\n````\n\nText!\n'],
+    ['{.a}\r\n````\r\nx\r\n````\r\n', ['x'], '{.a}\n````\nx!\n````\n'],
+]) {
+    const doc = carveToProseMirror(source, { engine })
+    const edited = from.reduce((json, text) => json.replace(`"text":"${text}`, `"text":"${text}!`), JSON.stringify(doc))
+    assert.strictEqual(serializeToCarve(JSON.parse(edited), { engine, source }).replaceAll('\r', ''), to)
+}
+
+// Blocks that move or get a new neighbor inside a quote take their format along.
+{
+    const tsv = '> {table}\n> ```tsv\n> A\tB\n> a\tb\n> ```\n'
+    const pipe = '> |= C |\n> | c |\n'
+    const source = `${tsv}>\n${pipe}`
+    for (const load of [(text) => carveToProseMirror(text, { engine }), (text) => treeToProseMirror(engine.parse(text))]) {
+        const swapped = load(source)
+        swapped.content[0].content.reverse()
+        assert.strictEqual(serializeToCarve(swapped, { engine, source }), `${pipe}>\n${tsv}`)
+        const fenced = '> ::: >\n> x\n> :::\n'
+        const grown = load(fenced)
+        grown.content[0].content.push({ type: 'paragraph', content: [{ type: 'text', text: 'New' }] })
+        assert.strictEqual(serializeToCarve(grown, { engine, source: fenced }), `${fenced}>\n> New\n`)
+        const shrunk = load(source)
+        shrunk.content[0].content.shift()
+        shrunk.content[0].content[0].content[1].content[0].content[0].content[0].text = 'd'
+        assert.strictEqual(serializeToCarve(shrunk, { engine, source }), '> |= C |\n> | d |\n')
     }
 }
 
