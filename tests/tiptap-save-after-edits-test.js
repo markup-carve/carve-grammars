@@ -321,6 +321,18 @@ for (const [name, source, edit, expected] of [
             if (node.text === ' foo') editor.view.dispatch(editor.state.tr.delete(pos, pos + 1))
         })
     }, '#tag--..com #other{%%}foo\n'],
+    ['the space deleted between a tag and four hyphens', '#tag ----com\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(2, 3))
+    }, '#tag{%%}----com\n'],
+    ['the space deleted between a tag and a dash before an accented letter', '#tag --..é\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(2, 3))
+    }, '#tag{%%}--..é\n'],
+    ['a letter behind a tag, after a quote behind a no-break space', 'a\\ "b" #tag foo\n', (editor) => {
+        editor.state.doc.descendants((node, pos) => {
+            if (node.text === ' foo') editor.view.dispatch(editor.state.tr.delete(pos, pos + 1))
+        })
+    }, 'a\\ "b" #tag{%%}foo\n'],
+    ['underline over text that ends in a tag', 'a #tag\n', all('toggleUnderline'), '{_a #tag{%%}_}\n'],
     ['code behind a formula with attributes', 'a $`x`{.c}  b\n', all('toggleCode'), '`a `$`x`{.c}`  b`\n'],
 
     // A quote turns with the text beside it.

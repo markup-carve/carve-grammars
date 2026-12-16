@@ -1157,7 +1157,7 @@ function turnQuotes(children) {
         const before = nodes[at - 1];
         const left = before?.type === 'smart_punctuation' ? '' : textSource(before);
         const right = textSource(nodes[at + 1]);
-        const opens = before === undefined || opened || ['soft_break', 'hard_break'].includes(before.type) || /[\s([{=:“‘]$/u.test(left);
+        const opens = before === undefined || opened || ['soft_break', 'hard_break', 'non_breaking_space'].includes(before.type) || /[ \t\n\u00a0([{=:“‘]$/.test(left);
         const apostrophe = node.source === "'" && (/^[0-9]/.test(right) || (!opens && /[\p{L}\p{N}]$/u.test(left) && /^[\p{L}\p{N}]/u.test(right)));
         opened = opens && !apostrophe;
         [node.kind, node.glyph] = apostrophe ? ['apostrophe', '’'] : opens ? quote.open : quote.close;
@@ -1170,16 +1170,26 @@ const NAME_SOURCE = {
     symbol: (node) => `:${node.name}:`,
 };
 
-function goesOn(node, word) {
-    return word.test(textSource(node));
+/** Whether the source behind a tag or mention would be read into its name (C2-I-092). The writer escapes text that starts with punctuation. */
+function runsOn(name, children, at, closer) {
+    let tail = textSource(children[at + 1]);
+    const typed = children[at + 1] !== undefined && children[at + 1].type !== 'smart_punctuation';
+    if (typed && (closer === '' || !/^[.-]+$/.test(tail))) return /^[\p{L}\p{N}\p{M}]/u.test(tail);
+    let end = at + 2;
+    while (end < children.length && /^[\w.-]*$/.test(tail) && textSource(children[end]) !== '') tail += textSource(children[end++]);
+    if (end >= children.length) tail += closer;
+    const source = name + tail;
+    const [run] = /^[\w.-]*/.exec(source);
+    if (/^[\p{L}\p{N}\p{M}]/u.test(source.slice(run.length))) return true;
+    return /^[\w-]+(?:\.[\w-]+)*/.exec(run)?.[0].replace(/[.-]+$/, '') !== name;
 }
 
 /** A tag, mention or symbol right behind a word is plain text in Carve. An empty comment keeps the text behind a tag or mention out of its name. */
-function partNames(children) {
+function partNames(children, closer = '') {
     let before;
     for (let at = 0; at < children.length; at++) {
         const node = children[at];
-        if (Array.isArray(node.children)) partNames(node.children);
+        if (Array.isArray(node.children)) partNames(node.children, node.type === 'underline' ? '_' : '');
         if (node.type === 'comment' && node.form === 'braced') continue;
         const last = before;
         before = node;
@@ -1189,12 +1199,8 @@ function partNames(children) {
         if (glued && source !== undefined && node.attrs === undefined) {
             Object.assign(node, { type: 'text', value: source });
             for (const key of ['name', 'target', 'kind']) delete node[key];
-        } else if (node.type !== 'symbol') {
-            const next = children[at + 1];
-            const dash = next?.type === 'smart_punctuation' && /^-+$/.test(next.source ?? '');
-            if (dash ? goesOn(children[at + 2], /^(?:\.?[_-])*\.?[\p{L}\p{N}\p{M}_]/u) : goesOn(next, /^[\p{L}\p{N}\p{M}]/u)) {
-                children.splice(++at, 0, { type: 'comment', form: 'braced', value: '' });
-            }
+        } else if (node.type !== 'symbol' && runsOn(node.name ?? node.target, children, at, closer)) {
+            children.splice(++at, 0, { type: 'comment', form: 'braced', value: '' });
         }
     }
 }
