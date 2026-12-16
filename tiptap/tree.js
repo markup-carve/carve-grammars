@@ -621,7 +621,7 @@ function loadTable(node, state) {
 }
 
 /** Whether the writer can spell a table as CSV or TSV: plain text cells, header cells only in leading rows, no spans, no comments (C2-W-066). */
-function isDelimited(table) {
+export function isDelimited(table) {
     const rowsOf = (group) => (group.children ?? []).filter((row) => row.type === 'table_row');
     const plain = ({ attrs, align, valign, span, colspan = 1, rowspan = 1, children = [] }) => {
         const [text, ...more] = children[0]?.children ?? [];

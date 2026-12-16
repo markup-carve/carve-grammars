@@ -1,5 +1,5 @@
 import { restoreHeaders } from './table-headers.js';
-import { proseMirrorToTreeWithOrigins, tableFormats, treeToProseMirror } from './tree.js';
+import { isDelimited, proseMirrorToTreeWithOrigins, tableFormats, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -69,6 +69,27 @@ function dataTablesOf(tree, layout) {
     return found;
 }
 
+/**
+ * Adds to `formats` what the layout of the source says about the block each node came from: the format of a
+ * table and the fence of a quote. Nodes pair up by their place in a block the edit left in the same shape.
+ */
+function pairFormats(formats, tree, origins, original, layout) {
+    const facts = new Map();
+    for (const { path, sourceFormat, fenced } of layout?.nodes ?? []) {
+        const format = sourceFormat === 'csv' || sourceFormat === 'tsv' ? { sourceFormat } : fenced === true ? { fenced } : null;
+        if (format !== null) facts.set(path.slice(1).split('/').reduce((at, key) => at?.[key], original), format);
+    }
+    if (facts.size === 0) return;
+    const pair = (node, old) => {
+        if (node === null || old === null || typeof node !== 'object' || typeof old !== 'object' || node.type !== old.type) return;
+        const format = facts.get(old);
+        if (format !== undefined && (node.type !== 'table' || isDelimited(node))) formats.set(node, format.sourceFormat ?? 'fenced');
+        const children = node.children ?? [];
+        if (children.length === old.children?.length) children.forEach((child, at) => pair(child, old.children[at]));
+    };
+    for (const [at, node] of tree.children.entries()) if (Number.isInteger(origins[at])) pair(node, original.children[origins[at]] ?? null);
+}
+
 /** Byte offsets of a parse are UTF-8; the string offsets of the same places. */
 function stringOffsets(source) {
     const map = new Map();
@@ -87,9 +108,9 @@ function stringOffsets(source) {
     return map;
 }
 
-/** Writer layout that names the format of the data tables among `children`, or null without one. */
-function dataTableLayout(formats, children, version = 2) {
-    const nodes = tableFormats(children, formats).map(([path, sourceFormat]) => ({ path: `/children${path}`, sourceFormat, startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 }));
+/** Writer layout that names the data tables and fenced quotes among `children`, or null without one. */
+function formatLayout(formats, children, version = 2) {
+    const nodes = tableFormats(children, formats).map(([path, format]) => ({ path: `/children${path}`, ...(format === 'fenced' ? { fenced: true } : { sourceFormat: format }), startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 }));
     return nodes.length > 0 ? { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes } : null;
 }
 
@@ -102,15 +123,17 @@ function overriding(engine, methods) {
     return { ...own, ...methods };
 }
 
-/** `engine` with a `write` that keeps the CSV or TSV tables of `formats`, which the tree alone does not tell from pipe tables. */
+/** `engine` with a `write` that keeps the CSV or TSV tables and fenced quotes of `formats`, which the tree alone does not tell from others. */
 function keepingFormats(engine, formats) {
     return overriding(engine, { write(document, settings) {
-        const layout = settings?.layout === undefined ? dataTableLayout(formats, document.children, engine.LAYOUT_VERSION) : null;
-        if (layout !== null) {
+        const layout = settings?.layout === undefined ? formatLayout(formats, document.children, engine.LAYOUT_VERSION) : null;
+        const tables = layout?.nodes.filter((entry) => entry.fenced === undefined) ?? [];
+        const layouts = layout === null ? [] : tables.length === 0 || tables.length === layout.nodes.length ? [layout] : [layout, { ...layout, nodes: tables }];
+        for (const layout of layouts) {
             try {
                 return engine.write(document, { ...settings, layout });
             } catch {
-                // An engine without this layout version, or a table only the plain writer can spell.
+                // An engine without this layout version, or a block only the plain writer can spell.
             }
         }
         return engine.write(document, settings);
@@ -167,6 +190,11 @@ function splice(tree, origins, original, source, engine, writeOptions) {
             const start = offsets.get(olds[0].pos?.startOffset);
             const end = offsets.get(olds[0].pos?.endOffset);
             if (start !== undefined && end !== undefined) out = numberedMarkers(out, source.slice(start, end));
+        }
+        if (run.length === 1 && olds.length === 1 && run[0].type === olds[0].type) {
+            const start = offsets.get(olds[0].pos?.startOffset);
+            const end = offsets.get(olds[0].pos?.endOffset);
+            if (start !== undefined && end !== undefined) out = fenceLength(out, source.slice(start, end));
         }
         // A run that replaces its old blocks one for one, each keeping its type, stands where they stood.
         const aligned = olds.length === run.length && olds.length > 0 && olds.every((node, at) => node.type === run[at].type);
@@ -296,6 +324,16 @@ function numberedMarkers(text, old) {
     return out.join('\n');
 }
 
+/** `text` with the fence around it as long as in `old`. The writer makes a fence as short as its content allows. */
+function fenceLength(text, old) {
+    const FENCE = /^(?:\{.*\}\n)*(`{3,}|~{3,}|:{3,})/;
+    const was = FENCE.exec(old)?.[1];
+    const now = FENCE.exec(text);
+    if (was === undefined || now === null || was[0] !== now[1][0] || was.length <= now[1].length || !text.endsWith(`\n${now[1]}`)) return text;
+    const at = now[0].length - now[1].length;
+    return `${text.slice(0, at)}${was}${text.slice(now[0].length, -now[1].length)}${was}`;
+}
+
 /** For each line, whether it is the content of a fenced block (`` ``` `` or `~~~`), whose lines are no markers. */
 function fencedLines(lines) {
     const inside = [];
@@ -412,18 +450,18 @@ export function serializeToCarve(doc, options = {}) {
     const formats = new Map();
     const given = requireEngine(options.engine, ['write']);
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
-    const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
+    const engine = formats.size > 0 || typeof options.source === 'string' ? keepingFormats(given, formats) : given;
     if (explicit.size) {
         const writer = overriding(engine, { write(document, settings) {
             const write = () => engine.write(document, settings);
             return restoreHeaders(write(), document, explicit, write);
         } });
-        return serializeTree(tree, origins, writer, options);
+        return serializeTree(tree, origins, writer, options, formats);
     }
-    return serializeTree(tree, origins, engine, options);
+    return serializeTree(tree, origins, engine, options, formats);
 }
 
-function serializeTree(tree, origins, engine, options) {
+function serializeTree(tree, origins, engine, options, formats) {
     if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write);
     requireEngine(engine, ['parse']);
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
@@ -431,6 +469,7 @@ function serializeTree(tree, origins, engine, options) {
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
     const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
+    pairFormats(formats, tree, origins, original, withLayout?.layout);
     let full;
     try {
         full = writeSpellable(engine, tree, options.write);

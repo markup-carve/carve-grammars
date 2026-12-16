@@ -642,6 +642,66 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     }
 }
 
+// No key moves visible text into a comment, a raw block or frontmatter.
+for (const [hidden, inside] of [['%% note', 'note'], ['```=html\n<b>x</b>\n```', '</b>'], ['---\ntitle: T\n---', 'T']]) {
+    const source = `${hidden}\n\nVisible *text*\n`
+    const joined = open(source)
+    after(joined, 'Visible', -7)
+    joined.commands.joinBackward()
+    assert.strictEqual(serializeToCarve(joined.getJSON(), { engine, source }), source)
+    joined.destroy()
+
+    const forward = open(source)
+    after(forward, inside)
+    forward.commands.joinForward()
+    assert.strictEqual(serializeToCarve(forward.getJSON(), { engine, source }), source)
+    forward.destroy()
+
+    // A selection that starts in the hidden block goes, and the rest of the visible block stays visible.
+    for (const [edit, typed] of [[(editor) => editor.commands.deleteSelection(), ''], [(editor) => type(editor, 'Z'), 'Z']]) {
+        const range = open(source)
+        after(range, inside, -1)
+        const from = range.state.selection.from
+        after(range, 'Visible', -4)
+        range.commands.setTextSelection({ from, to: range.state.selection.from })
+        edit(range)
+        const left = hidden.replace(inside, inside.slice(0, -1) + typed)
+        assert.strictEqual(serializeToCarve(range.getJSON(), { engine, source }), `${left}\n\nible *text*\n`)
+        range.commands.undo()
+        assert.strictEqual(serializeToCarve(range.getJSON(), { engine, source }), source)
+        range.destroy()
+    }
+}
+{
+    // An empty paragraph still goes, and code is visible, so text joins it.
+    const empty = open('%% note\n\nx\n')
+    after(empty, 'x')
+    empty.commands.deleteRange({ from: empty.state.selection.from - 1, to: empty.state.selection.from })
+    empty.commands.joinBackward()
+    assert.strictEqual(empty.state.selection.$from.parent.type.name, 'carveComment')
+    empty.destroy()
+    const code = open('```\na\n```\n\nVisible\n')
+    after(code, 'Visible', -7)
+    code.commands.joinBackward()
+    assert.strictEqual(code.state.doc.firstChild.textContent, 'a\nVisible'.replace('\n', ''))
+    code.destroy()
+}
+
+// An edited block keeps the fence of its source, however the document was loaded.
+for (const source of [
+    '````\nx\n````\n',
+    '{.a}\n~~~~ js\nx\n~~~~\n',
+    '::: >\nx\n\ny\n:::\n',
+    '> ::: >\n> x\n> :::\n',
+    '> {table}\n> ```tsv\n> A\tB\n> x\tb\n> ```\n',
+]) {
+    for (const doc of [carveToProseMirror(source, { engine }), treeToProseMirror(engine.parse(source))]) {
+        const edited = JSON.parse(JSON.stringify(doc).replace('"text":"x"', '"text":"xy"'))
+        assert.notDeepStrictEqual(edited, JSON.parse(JSON.stringify(doc)))
+        assert.strictEqual(serializeToCarve(edited, { engine, source }), source.replace('x', 'xy'))
+    }
+}
+
 // A comment between rows makes one table a pipe table and leaves the other in its format.
 {
     const tsv = '{table}\n```tsv\nA\tB\na\tb\n```\n\n'
