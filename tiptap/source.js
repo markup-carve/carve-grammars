@@ -109,8 +109,11 @@ function pairUp(nodes, olds) {
     const left = new Map();
     const keys = nodes.map(nodeKey);
     const oldKeys = olds.map(nodeKey);
-    // Of several equal nodes the one at the same place is meant.
-    const stays = (at) => keys[at] !== undefined && keys[at] === oldKeys[at];
+    const counts = new Map();
+    for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
+    for (const key of oldKeys) counts.set(key, (counts.get(key) ?? 0) - 1);
+    // Equal nodes keep their order while all of them are there. Once one changed, the one at the same place is meant.
+    const stays = (at) => keys[at] !== undefined && keys[at] === oldKeys[at] && counts.get(keys[at]) !== 0;
     for (const [at, old] of olds.entries()) {
         const key = oldKeys[at];
         if (stays(at)) continue;

@@ -699,6 +699,9 @@ for (const [source, from, to] of [
     const first = carveToProseMirror(twins, { engine })
     first.content[0].content[0].content[0].content[0].text = 'xy'
     assert.strictEqual(serializeToCarve(first, { engine, source: twins }), twins.replace('x', 'xy'))
+    const pushed = carveToProseMirror(twins, { engine })
+    pushed.content[0].content.unshift({ type: 'paragraph', content: [{ type: 'text', text: 'New' }] })
+    assert.strictEqual(serializeToCarve(pushed, { engine, source: twins }), `> New\n>\n${twins}`)
     const fenced = '> ::: >\n> x\n> :::\n'
     for (const grown of [carveToProseMirror(fenced, { engine }), treeToProseMirror(engine.parse(fenced))]) {
         grown.content[0].content.push({ type: 'paragraph', content: [{ type: 'text', text: 'New' }] })
