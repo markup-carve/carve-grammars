@@ -317,6 +317,19 @@ for (const [name, source, edit, expected] of [
         editor.state.doc.descendants((node, pos) => { if (node.text === 'B') at = pos })
         editor.chain().setTextSelection({ from: at, to: at + 1 }).toggleBold().run()
     }, '|= A |= *B* |\n| a | b |\n'],
+    ['a space typed in a captioned CSV table', '{table}\n```csv\nA,B\na,b\n```\n^ Prices\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+    }, '{table}\n```csv\nA,B\na ,b\n```\n^ Prices\n'],
+    ['bold text in a CSV table that was saved with a space', '{table}\n```csv\nA,B\n a,b\n```\n', (editor) => {
+        let at
+        editor.state.doc.descendants((node, pos) => { if (node.text === 'B') at = pos })
+        editor.chain().setTextSelection({ from: at, to: at + 1 }).toggleBold().run()
+    }, '|= A |= *B* |\n| a | b |\n'],
+    ['a space typed in a CSV table with a spare count key', '{table body-header-rows=1}\n```csv\nA,B\na,b\n```\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+    }, '{table body-header-rows=1}\n```csv\nA,B\na ,b\n```\n'],
     ['a pipe table whose title names a CSV fence', '{title="Use ```csv here"}\n|= A |\n| a |\n', (editor) => {
         after(editor, 'a')
         type(editor, ' ')

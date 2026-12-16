@@ -413,6 +413,7 @@ function loadBlocks(children, state) {
 function loadBlock(node, state) {
     if (node.caption !== undefined && node.type !== 'caption') {
         const { caption, ...rest } = node;
+        if (state.dataTables?.has(node)) state.dataTables.add(rest);
         state.caption = true;
         const captionNode = loadContainer(caption, state);
         state.caption = false;
@@ -591,7 +592,7 @@ function loadTable(node, state) {
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
     // Without the source, a cell with such a space tells: no other table can hold it.
-    if (state.dataTables?.has(node) || cells.some(hasEdgeSpace)) carve.$data = true;
+    if ((state.dataTables?.has(node) || cells.some(hasEdgeSpace)) && isDelimited(node)) carve.$data = true;
     if (hasMarks) {
         carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
@@ -609,8 +610,11 @@ function isDelimited(table) {
             && (children[0]?.type ?? 'cell_paragraph') === 'cell_paragraph' && more.length === 0
             && (text === undefined || (text.type === 'text' && text.attrs === undefined));
     };
-    // A count key the parse left in the attributes is one the data form would have to write itself.
-    if (table.attrs?.keyValues?.some(([key]) => /^(?:body-)?header-rows$/.test(key))) return false;
+    // A count key the parse left in the attributes cannot stand beside a count the data form has to write.
+    const keys = new Set(table.attrs?.keyValues?.map(([key]) => key));
+    const heads = table.children.filter((group) => group.type === 'table_head').flatMap(rowsOf).length;
+    if (keys.has('header-rows') && heads !== 1) return false;
+    if (keys.has('body-header-rows') && table.children.some((group) => group.type === 'table_body' && rowsOf(group)[0]?.children?.every((cell) => cell.header === true))) return false;
     return table.children.every((group) => {
         if (group.attrs !== undefined) return false;
         let leading = group.type !== 'table_foot';
@@ -623,11 +627,12 @@ function isDelimited(table) {
     });
 }
 
-function trimCells(table, ctx) {
+/** An edit made the table one that only pipes can spell, so loaded spaces go too. */
+function trimCells(table) {
     for (const row of table.children.flatMap((group) => group.children ?? [])) {
         for (const { children = [] } of row.children ?? []) {
             const [line] = children;
-            if (children.length === 1 && line.type === 'cell_paragraph' && !ctx.whole.has(line)) line.children = tidyInlines(line.children, line.type);
+            if (children.length === 1 && line.type === 'cell_paragraph') line.children = tidyInlines(line.children, line.type);
         }
     }
 }
@@ -1502,7 +1507,7 @@ function saveTable(pm, ctx, ptr) {
     while (columns.length < width) columns.push({ type: 'table_column' });
     node.columns = columns;
     if (carve.$explicitHeader === true) ctx.explicit?.add(node);
-    if (carve.$data === true && !isDelimited(node)) trimCells(node, ctx);
+    if (carve.$data === true && !isDelimited(node)) trimCells(node);
     return node;
 }
 

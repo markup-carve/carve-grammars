@@ -51,8 +51,9 @@ export function carveToProseMirror(source, options = {}) {
     const engine = requireEngine(options.engine, ['parse']);
     const text = String(source ?? '');
     const lines = text.includes('header-rows') ? text.split('\n') : undefined;
-    const tree = engine.parse(text, { ...options.parse, positions: !!lines });
-    const dataTables = /`[ \t]*[ct]sv\b/.test(text) ? dataTablesOf(tree, engine.parseWithLayout?.(text, options.parse)?.layout) : undefined;
+    const parse = { ...options.parse, positions: !!lines };
+    const { tree, layout } = /`[ \t]*[ct]sv\b/.test(text) && engine.parseWithLayout ? engine.parseWithLayout(text, parse) : { tree: engine.parse(text, parse) };
+    const dataTables = dataTablesOf(tree, layout);
     return treeToProseMirror(tree, { lines, dataTables, urlPolicy: options.urlPolicy, mapping: options.mapping });
 }
 
