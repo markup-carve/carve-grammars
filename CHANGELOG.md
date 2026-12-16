@@ -19,6 +19,9 @@ The Tiptap kit preserves more of your source when you edit links, tables, lists,
 - A list made of the paragraph before a `%%` comment saves the comment as a `%%%` block, which the list does not take in.
 - A link keeps its destination, and an abbreviation its text, when an edit removes the definition.
 - A hard break inside a line of a line block starts a new line.
+- Code applied over text that already holds code, quotes, dashes, a formula or raw text saves.
+- A space typed at the edge of a table cell is dropped. It used to turn the whole pipe table into a CSV data table.
+- A letter typed right behind an abbreviation, a tag or a mention saves. So does a tag, mention or symbol that ends up right behind a word.
 - Edited paragraphs save even when a reference link points to a definition in another block (#1127).
 - Tables keep their explicit `header-rows` count when saved (#1130).
 - Pasting multiline text into a single-line field keeps the text on one line. Nested figure captions stay with their figures (#1135).

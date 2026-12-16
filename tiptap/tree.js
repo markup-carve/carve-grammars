@@ -31,6 +31,8 @@ const MARK_TYPES = [
     ['inline_extension', 'carveInlineExtension'],
 ];
 const MARK_OF_TREE = new Map(MARK_TYPES.map(([tree, mark, owned]) => [tree, { mark, owned: owned ?? [] }]));
+/** Marks whose content reads on into the text beside them. */
+const MARK_TREES = new Set(MARK_TYPES.map(([tree]) => tree).filter((tree) => tree !== 'inline_footnote'));
 const TREE_OF_MARK = new Map(MARK_TYPES.map(([tree, mark, owned]) => [mark, { tree, owned: owned ?? [] }]));
 
 /** Block containers whose children are blocks: tree type, node name, the fields the node owns. */
@@ -463,7 +465,9 @@ function loadContainer(node, state) {
     const content = loadBlocks(node.children ?? [], state);
     if (titled) {
         const title = loadInlines(node.title, state);
-        const loose = /[ \t]$|^$/.test(node.title[node.title.length - 1].value ?? 'x') ? { attrs: { carve: { $loose: true } } } : {};
+        const separate = clean(node.title);
+        separateInlines(separate);
+        const loose = /[ \t]$|^$/.test(node.title[node.title.length - 1].value ?? 'x') || JSON.stringify(separate) !== JSON.stringify(clean(node.title)) ? { attrs: { carve: { $loose: true } } } : {};
         content.unshift(title.length > 0 ? { type: 'carveTitle', ...loose, content: title } : { type: 'carveTitle' });
     }
     return { type: name, attrs, content };
@@ -1107,46 +1111,140 @@ function saveTextblock(pm, ctx, ptr) {
     node.children = saveInlines(pm.content ?? [], ctx, ptr, true);
     const saved = [pm, ...pm.content ?? []];
     if (carve.$loose === true) ctx.whole.add(node);
-    else node.children = tidyInlines(node.children, type, ctx.cell || loadedInline(saved), ctx.caption);
+    else node.children = tidyInlines(node.children, ctx.cell && type === 'paragraph' ? 'cell_paragraph' : type, loadedInline(saved), ctx.caption);
     if (node.type !== 'paragraph') return node;
     const out = withRole(node, ctx.caption || loadedInline(saved));
     if (ctx.caption) ctx.captions.add(out);
     return out;
 }
 
-/** Inline content as Carve can spell it. A line of verse and a data table cell keep their spaces. */
+/** Inline content as Carve can spell it. A line of verse keeps its spaces. */
 function tidyInlines(children, type, spaces = false, caption = false) {
     closeLineComments(children);
-    const tidy = spaces || type === 'line' || type === 'cell_paragraph' ? children : withoutEdgeSpaces(children);
+    separateInlines(children);
+    const tidy = spaces || type === 'line' ? children : withoutEdgeSpaces(children);
+    // Only a data fence can hold a cell that ends in a space, so a typed one would rewrite the whole table.
+    if (type === 'cell_paragraph' && !spaces) dropTrailingSpaces(tidy);
     if (type === 'paragraph' && !caption && tidy[0]?.type === 'comment' && tidy[0].form === 'line') brace(tidy[0]);
     return tidy;
+}
+
+function separateInlines(children) {
+    joinCode(children);
+    partNames(children);
+    breakAbbreviations(children);
+}
+
+const NAME_SOURCE = {
+    tag: (node) => `#${node.name}`,
+    mention: (node) => node.kind === 'user' ? `@${node.target}` : undefined,
+    symbol: (node) => `:${node.name}:`,
+};
+
+/** A tag, mention or symbol right behind a word is plain text in Carve. An empty comment keeps the text behind a tag or mention out of its name. */
+function partNames(children) {
+    let before;
+    for (let at = 0; at < children.length; at++) {
+        const node = children[at];
+        if (Array.isArray(node.children)) partNames(node.children);
+        if (node.type === 'comment' && node.form === 'braced') continue;
+        const last = before;
+        before = node;
+        if (!Object.hasOwn(NAME_SOURCE, node.type)) continue;
+        const source = NAME_SOURCE[node.type](node);
+        const glued = last !== undefined && /[\p{L}\p{N}]$/u.test({ text: last.value, abbreviation: last.key, tag: last.name, mention: last.target }[last.type] ?? '');
+        if (glued && source !== undefined && node.attrs === undefined) {
+            Object.assign(node, { type: 'text', value: source });
+            for (const key of ['name', 'target', 'kind']) delete node[key];
+        } else if (node.type !== 'symbol') {
+            const next = children[at + 1];
+            if (/^[\p{L}\p{N}]/u.test({ text: next?.value, abbreviation: next?.key }[next?.type] ?? '') || (next?.type === 'smart_punctuation' && next.source?.startsWith('-'))) {
+                children.splice(++at, 0, { type: 'comment', form: 'braced', value: '' });
+            }
+        }
+    }
+}
+
+/** Code beside code is one span, since two would share their backticks. A space or an empty comment parts it from math and literal text before it, and raw text from each of them. */
+function joinCode(children) {
+    for (let at = 0; at < children.length; at++) {
+        const node = children[at];
+        const before = children[at - 1];
+        if (Array.isArray(node.children)) joinCode(node.children);
+        if (node.type === 'raw_inline' && ['code', 'math', 'literal_inline'].includes(before?.type)) children.splice(at++, 0, { type: 'comment', form: 'braced', value: '' });
+        if (node.type !== 'code' || before === undefined) continue;
+        if (before.type === 'code' && Object.keys(before).length === 2) {
+            Object.assign(before, node, { value: before.value + node.value });
+            children.splice(at--, 1);
+        } else if (before.type === 'math' || before.type === 'literal_inline') {
+            const [space] = /^ *(?=[^ ])/.exec(node.value) ?? [''];
+            node.value = node.value.slice(space.length);
+            children.splice(at++, 0, space === '' ? { type: 'comment', form: 'braced', value: '' } : { type: 'text', value: space });
+        }
+    }
+}
+
+/** An abbreviation with a letter or digit beside it, also across marks and comments, is part of a longer word. */
+function breakAbbreviations(children) {
+    const runs = [[]];
+    const visit = (nodes) => {
+        for (const node of nodes) {
+            if (node.type === 'text' || node.type === 'abbreviation') runs[runs.length - 1].push(node);
+            else if (MARK_TREES.has(node.type) && Array.isArray(node.children)) visit(node.children);
+            else if (node.type !== 'comment') {
+                runs.push([]);
+                if (Array.isArray(node.children)) {
+                    visit(node.children);
+                    runs.push([]);
+                }
+            }
+        }
+    };
+    visit(children);
+    for (const run of runs) {
+        const texts = run.map((node) => node.type === 'text' ? node.value : node.key).map((text) => [/^[\p{L}\p{N}]/u.test(text), /[\p{L}\p{N}]$/u.test(text)]);
+        for (const [at, node] of run.entries()) {
+            if (node.type !== 'abbreviation' || !(texts[at - 1]?.[1] || texts[at + 1]?.[0])) continue;
+            Object.assign(node, { type: 'text', value: node.key });
+            for (const key of ['key', 'namespace', 'expansion']) delete node[key];
+        }
+    }
 }
 
 /** Whether loaded content is spelled some other way (a caption that starts with a comment, a host's own tree), so a save keeps it. */
 function isLoose(children, type, caption) {
     if (type === 'line' && hasInnerBreak({ children })) return true;
-    const suspect = (nodes) => nodes.some((node, at) => node.type === 'comment' || (node.type === 'soft_break' && nodes[at + 1]?.type === 'soft_break') || (node.type === 'text' && /^[ \t]|[ \t]$|^$/.test(node.value)) ||
+    const suspect = (nodes) => nodes.some((node, at) => ['comment', 'abbreviation', 'code', 'raw_inline', 'tag', 'mention', 'symbol'].includes(node.type) || (['soft_break', 'hard_break'].includes(node.type) && nodes[at + 1]?.type === 'soft_break') || (node.type === 'text' && /^[ \t]|[ \t]$|^$/.test(node.value)) ||
         (Array.isArray(node.children) && suspect(node.children)));
     return suspect(children) && JSON.stringify(tidyInlines(clean(children), type, false, caption)) !== JSON.stringify(clean(children));
 }
 
+function dropTrailingSpaces(children) {
+    const last = children[children.length - 1];
+    if (last?.type !== 'text') return;
+    last.value = last.value.replace(/[ \t]+$/, '');
+    if (last.value === '') children.pop();
+}
+
 /** Spaces typed at the start of a source line or before a line comment are no content there, and neither is a line of nothing else. */
-function withoutEdgeSpaces(children) {
+function withoutEdgeSpaces(children, nested = false) {
     const out = [];
     for (const [at, node] of children.entries()) {
         const before = out[out.length - 1];
-        const starts = before === undefined || before.type === 'hard_break' || before.type === 'soft_break';
-        if (node.type === 'soft_break' && (before === undefined || before.type === 'soft_break')) continue;
+        const breaks = before?.type === 'hard_break' || before?.type === 'soft_break';
+        const starts = breaks || (before === undefined && !nested);
+        if (node.type === 'soft_break' && starts) continue;
+        // A mark holds the spaces at its own edges.
+        if (MARK_TREES.has(node.type) && Array.isArray(node.children)) node.children = withoutEdgeSpaces(node.children, true);
         if (node.type === 'text' && starts) {
             const value = node.value.replace(/^[ \t]+/, '');
-            const next = children[at + 1]?.type;
-            if (value === '' && (before?.type !== 'soft_break' || next === undefined || next === 'soft_break')) continue;
-            if (value !== '') node.value = value;
+            if (value === '') continue;
+            node.value = value;
         }
         if (node.type === 'comment' && node.form === 'line' && before?.type === 'text') before.value = before.value.replace(/(?<=[^ \t])[ \t]+$/, '');
         out.push(node);
     }
-    while (out[out.length - 1]?.type === 'soft_break') out.pop();
+    while (!nested && out[out.length - 1]?.type === 'soft_break') out.pop();
     return out;
 }
 
@@ -1207,6 +1305,7 @@ function saveContainer(pm, ctx, ptr) {
     if (content[0]?.type === 'carveTitle') {
         const saved = saveInlines(content[0].content ?? [], ctx, `${ptr}/content/0`);
         const title = ctx.fed ? spaced(saved, ctx) : saved;
+        if (carveOf(content[0]).$loose !== true) separateInlines(title);
         // The space typed before the next word of a title has no spelling at its end.
         const last = title[title.length - 1];
         if (last?.type === 'text' && carveOf(content[0]).$loose !== true) {
@@ -1581,6 +1680,8 @@ function saveLeafOf(pm, ctx, ptr) {
         case 'carveFootnoteRef': return { type: 'footnote_ref', ...treeFields(carve), key: String(pm.attrs?.key ?? ''), namespace: 'footnote' };
         case 'carveInline': {
             const { $defined, ...node } = clean(carve);
+            // Quotes and dashes in code are the characters that were typed.
+            if (node.type === 'smart_punctuation' && typeof node.source === 'string' && (pm.marks ?? []).some((mark) => mark.type === 'code')) return { type: 'code', value: node.source };
             return restoreHeld(node, $defined, ctx);
         }
         default: throw new TypeError(`proseMirrorToTree: no Carve node for the ProseMirror inline "${pm.type}"`);
