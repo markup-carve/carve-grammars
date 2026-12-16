@@ -20,6 +20,8 @@ All notable changes to `carve-grammars` are documented here.
 - A list whose item ends with a comment line saves after an edit. (#1152)
 - The `#` of a panel caption stays `#` when it is pasted as text. (#1152)
 - Backspace behind a raw block in a quote no longer moves visible text into the raw block. (#1152)
+- Enter over a selection that ends at the start of a list item keeps that item's task mark and attributes. (#1152)
+- A copied comment stays hidden when it is pasted with other blocks into a caption. (#1152)
 
 ## [0.2.6] - 2026-12-16
 

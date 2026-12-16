@@ -857,3 +857,37 @@ check('%% Hello\n\nHello\n', ({ positions, commands, copy, paste }) => {
     commands.setTextSelection({ from, to: from + 5 });
     paste(html, text);
 }, '%% Hello\n\n%% Hello\n');
+check('![a](a.png)\n^ Caption\n\n%% secret\n\nAfter\n', ({ positions, commands, copy, paste, view }) => {
+    const from = positions('text', 'Caption')[0] + 3;
+    const to = positions('text', 'After')[0] + 2;
+    const [html, text] = copy(from, to);
+    commands.setTextSelection({ from, to });
+    paste(html, text);
+    if (view.state.doc.child(0).textContent.includes('secret')) throw Error('the comment is visible');
+    positions('carveComment');
+    commands.undo();
+});
+check('![a](a.png)\n^ X\n\n%% secret\n\nAfter\n', ({ positions, select, copy, paste }) => {
+    const [html, text] = copy(positions('carveComment')[0] - 1, positions('text', 'After')[0] + 5);
+    select('X', true);
+    paste(html, text);
+}, '![a](a.png)\n^ After\n\n%% secret\n\nAfter\n');
+check('Start\n\n{#g .wide}\n::: figure\n{#x}\n![a](a.png)\n:::\n', ({ view, positions }) => {
+    const { tr } = view.state;
+    const node = tr.doc.nodeAt(positions('carveFigureGroup')[0]);
+    view.dispatch(tr.replaceWith(0, tr.doc.content.size, node.type.create(null, [tr.doc.child(0), node])).setMeta('uiEvent', 'drop'));
+}, ':::: figure\nStart\n\n{#g}\n::: wide\n{#x}\n![a](a.png)\n:::\n::::\n');
+check('- One\n\n::: figure\n![a](a.png)\n^ A\n\n![b](b.png)\n^ B\n:::\n^ Both\n', ({ commands }) => {
+    commands.selectAll();
+    commands.toggleHeading({ level: 2 });
+}, '== One\n\n::: figure\n![a](a.png)\n^ A\n\n![b](b.png)\n^ B\n:::\n^ Both\n');
+for (const [offset, one] of [[0, 'One'], [2, 'O']]) check('- [ ] One\n-{#t} [x] Two\n', ({ positions, commands, key }) => {
+    commands.setTextSelection({ from: positions('text', 'One')[0] + 3 - offset, to: positions('text', 'Two')[0] });
+    key('Enter');
+}, `- [ ] ${one}\n-{#t} [x] Two\n`);
+check('![a](a.png)\n^ Fig #: A\n\n![b](b.png)\n^ Fig #: B\n', ({ positions, commands, copy, paste }) => {
+    const [first, second] = positions('carveInline');
+    const [html, text] = copy(first, first + 1);
+    commands.setTextSelection(second - 4);
+    paste(html, text);
+}, '![a](a.png)\n^ Fig #: A\n\n![b](b.png)\n^ 1Fig #: B\n');

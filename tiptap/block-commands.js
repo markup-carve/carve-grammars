@@ -30,6 +30,15 @@ export function coversData(state) {
 const fixedLine = ({ node, parent, index }) => lines.has(node.type.name) || lines.has(parent.type.name) ||
     (parent.type.name === 'carveCaptioned' && index === 0 && node.type.name === 'paragraph');
 
+function holdsFixedLine(block) {
+    let found = false;
+    block.descendants((node, pos, parent, index) => {
+        found ||= !node.isInline && fixedLine({ node, parent, index });
+        return !found && !node.isTextblock;
+    });
+    return found;
+}
+
 /** The blocks of the selection that can become `type`. An empty paragraph among them is a placeholder, such as the one Tiptap keeps at the end. */
 function convertible(state, type) {
     return selectedBlocks(state).filter(({ node, parent, index }) => !fixedLine({ node, parent, index }) && node.isTextblock && !DATA.has(node.type.name) &&
@@ -67,6 +76,7 @@ function clearBlocks(tr, keep = false) {
             const start = tr.steps.length;
             before.nodesBetween(outer.map($from.pos), outer.map($to.pos), (node, pos, parent, index) => {
                 if (node.isInline || (keep && node.isTextblock && fixedLine({ node, parent, index }))) return false;
+                if (keep && holdsFixedLine(node)) return true;
                 const moved = tr.mapping.slice(start);
                 const $start = tr.doc.resolve(moved.map(pos));
                 const range = $start.blockRange(tr.doc.resolve(moved.map(pos + node.nodeSize)));

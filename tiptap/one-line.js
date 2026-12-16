@@ -31,13 +31,27 @@ export function validLine(node, previous) {
     return !count || (previous?.type === node.type && count <= breaks(previous));
 }
 
+function mixesHidden(fragment) {
+    let blocks = 0;
+    let found = false;
+    fragment.descendants(node => {
+        if (node.isTextblock) blocks++;
+        found ||= hidden.has(node.type.name);
+        return !node.isTextblock;
+    });
+    return found && blocks > 1;
+}
+
 // Delay separators until the next inline, so empty blocks and trailing breaks
 // cannot introduce a space at the edge of a cell.
+// A comment or raw block among other blocks stays hidden: only its own text, copied alone, is text.
 function inlineContent(fragment, schema) {
     const content = [];
+    const skip = mixesHidden(fragment);
     let separate = false;
     fragment.descendants(node => {
         if (!node.isInline) {
+            if (skip && hidden.has(node.type.name)) return false;
             if (node.isTextblock) separate = true;
             return true;
         }
@@ -153,6 +167,8 @@ export function pasteLine(view, slice) {
     if (selection instanceof CellSelection || !depth) return false;
     // Leave rectangular table pastes to prosemirror-tables.
     if (cells.has($from.node(depth).type.name) && slice.content.firstChild?.type.spec.tableRole) return false;
+    // Over several blocks there is room for a copied comment behind the line.
+    if (!$from.sameParent($to) && mixesHidden(slice.content)) return false;
     const content = inlineContent(slice.content, schema);
     if (!content.size) return true;
     let at = selection.from;

@@ -184,6 +184,22 @@ function allowed(tr, state) {
     return valid;
 }
 
+// Enter over a selection that ends where the next block starts: that block is already the new
+// line, so it stays as it is, with its task mark and attributes.
+function splitBefore(editor, { $from, $to }) {
+    if ($to.parentOffset > 0 || !$to.parent.content.size) return false;
+    let between = false;
+    $from.doc.nodesBetween($from.end(), $to.pos, node => {
+        between ||= (node.isLeaf && !node.isInline) || (node.isTextblock && node !== $from.parent && node !== $to.parent);
+    });
+    if (between || lineDepth($to) || figureDepth($to) || lineDepth($from) || figureDepth($from)) return false;
+    const { tr } = editor.state;
+    tr.delete($from.pos, $from.end());
+    tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map($to.pos)));
+    editor.view.dispatch(tr.scrollIntoView());
+    return true;
+}
+
 // After the wrapper rules (priority 110), whose repairs these check and complete.
 export const CarveEditRepairs = Extension.create({
     name: 'carveEditRepairs',
@@ -211,6 +227,7 @@ export const CarveEditingRules = Extension.create({
                 // Tiptap splits across blocks at stale positions and drops text behind the selection.
                 // In a chain each split reads the document after the deletion.
                 if (selection instanceof TextSelection && !selection.$from.sameParent(selection.$to)) {
+                    if (splitBefore(this.editor, selection)) return true;
                     if (exposesHidden(selection.$to)) return true;
                     this.editor.chain().deleteSelection().command(({ state, commands }) => {
                         const { $from } = state.selection;

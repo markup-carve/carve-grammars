@@ -346,6 +346,11 @@ function openNestedGroups(tr) {
             // A pasted copy leaves its id with the original.
             const { id, ...rest } = attrs;
             const free = id && holders < 2 ? bodies.find(({ node }) => !node.attrs.carve?.attrs?.id) : null;
+            if (id && holders < 2 && !free) {
+                // Every block has an id of its own: a plain container keeps the group's.
+                tr.setNodeMarkup(found, group.type.schema.nodes.carveDiv, { carve: { attrs } });
+                continue;
+            }
             const { node, pos } = free ?? bodies[0];
             const { carve } = node.attrs;
             const merged = merge(carve?.attrs, free ? attrs : rest);
@@ -423,21 +428,25 @@ export function repairFigures(transactions, old, state) {
 export function repairNumbers(transactions, old, state) {
     if (!transactions.some(tr => tr.docChanged)) return null;
     const tr = state.tr;
-    const numbered = new Set();
+    const own = new Map();
     // The number the editor showed before the edit, when the node was there.
     let shown = null;
     const shownNumber = (node) => {
         shown ??= displayedCaptionNumbers(old.doc);
         return shown.get(node);
     };
+    // The number a caption already had stays, not a copy pasted before it.
+    state.doc.descendants((node, pos, parent) => {
+        if (node.attrs.carve?.type !== 'caption_number' || state.doc.resolve(pos).node(-1).type.name !== 'carveCaption') return;
+        if (!own.has(parent) || (shownNumber(own.get(parent).node) === undefined && shownNumber(node) !== undefined)) own.set(parent, { node, pos });
+    });
     state.doc.descendants((node, pos, parent) => {
         if (node.attrs.carve?.type !== 'caption_number') return;
         const at = tr.mapping.map(pos);
-        if (state.doc.resolve(pos).node(-1).type.name !== 'carveCaption' || numbered.has(parent)) {
+        if (own.get(parent)?.pos !== pos) {
             tr.replaceWith(at, at + node.nodeSize, state.schema.text(String(shownNumber(node) ?? node.attrs.carve.n ?? '#'), node.marks));
             return;
         }
-        numbered.add(parent);
         if (node.marks.length) tr.replaceWith(at, at + node.nodeSize, node.mark([]));
     });
     // Letters or digits right behind the number sign would read as a tag.
