@@ -23,6 +23,7 @@ import BulletList from '@tiptap/extension-bullet-list';
 import OrderedList from '@tiptap/extension-ordered-list';
 import ListItem from '@tiptap/extension-list-item';
 import { CarveMarkRules, withoutMarkdownRules } from './mark-rules.js';
+import { CarveBlockCommands } from './block-commands.js';
 import { CarveEditingRules } from './editing-rules.js';
 import { withCarveToggle } from './list-toggle.js';
 import { resolveLabels } from './labels.js';
@@ -560,6 +561,7 @@ export const CarveKit = Extension.create({
             }),
             ...(options.editingRules ? [CarveWrapperRules] : []),
             ...CARVE_MARKS,
+            CarveBlockCommands,
             CarveAttributes,
         ];
     },

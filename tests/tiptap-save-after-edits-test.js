@@ -1,0 +1,507 @@
+import assert from 'node:assert'
+import { Window } from 'happy-dom'
+
+const window = new Window()
+for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'KeyboardEvent']) {
+    if (globalThis[name] === undefined) {
+        Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name], configurable: true, writable: true })
+    }
+}
+
+const { Editor, Node: TiptapNode } = await import('@tiptap/core')
+const { NodeSelection, TextSelection } = await import('@tiptap/pm/state')
+const engine = await import('@markup-carve/carve')
+const { CarveKit, carveToProseMirror, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve, treeToProseMirror } = await import('../tiptap/index.js')
+
+function open(source) {
+    const element = document.createElement('div')
+    document.body.append(element)
+    return new Editor({ element, extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
+}
+
+/** The caret after `text`, `offset` characters on. */
+function after(editor, text, offset = 0) {
+    let at
+    editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text.includes(text)) at ??= pos + node.text.indexOf(text) + text.length + offset
+    })
+    assert.ok(at !== undefined, `no text ${text}`)
+    editor.commands.setTextSelection(at)
+}
+
+const type = (editor, text) => editor.view.dispatch(editor.state.tr.insertText(text))
+const all = (command, ...args) => (editor) => {
+    editor.commands.selectAll()
+    editor.commands[command](...args)
+}
+
+for (const [name, source, edit, expected] of [
+    // Tiptap copies the attributes of what the selection stands in: the document, a list, a code block.
+    ['heading over everything', 'Hello *b*.\n\nTwo\n', all('toggleHeading', { level: 1 }), '= Hello *b*.\n\n= Two\n'],
+    ['paragraph over everything', '= One\n\nTwo\n', all('setParagraph'), 'One\n\nTwo\n'],
+    ['code block over everything', 'One\n\nTwo\n', all('toggleCodeBlock'), '```\nOne\n```\n\n```\nTwo\n```\n'],
+    ['a tab of a code group turned into text', '::: code-group\n```js [A]\na\n```\n:::\n', (editor) => {
+        after(editor, 'a')
+        editor.commands.toggleCodeBlock()
+    }, '::: code-group\na\n:::\n'],
+    ['a raw block turned into a heading', '```=html\nx\n```\n', (editor) => {
+        after(editor, 'x')
+        editor.commands.setHeading({ level: 2 })
+    }, null],
+    ['a heading over a selected list item', '{#l}\n- One\n- Two\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 1)))
+        editor.commands.setHeading({ level: 2 })
+    }, null],
+
+    // A command over several blocks leaves metadata, hidden comments and raw source alone.
+    ['a heading over frontmatter', '---\ntitle: T\n---\n\nBody\n', all('toggleHeading', { level: 2 }), '---\ntitle: T\n---\n\n== Body\n'],
+    ['a list over frontmatter', '---\ntitle: T\n---\n\nBody\n', all('toggleBulletList'), '---\ntitle: T\n---\n\n- Body\n'],
+    ['a list over a footnote', '[^1]: foo\n\nA[^1]\n', all('toggleOrderedList'), '[^1]: foo\n\n. A[^1]\n'],
+    ['a paragraph over a comment', '%% hidden\n\n= Body\n', all('setParagraph'), '%% hidden\n\nBody\n'],
+    ['a list over a comment', '%% hidden\n\nBody\n', all('toggleTaskList'), '%% hidden\n\n- [ ] Body\n'],
+    ['a heading over raw source', 'A\n\n```=html\n<b>\n```\n', all('setHeading', { level: 1 }), '= A\n\n```=html\n<b>\n```\n'],
+
+    ['a heading over frontmatter and a comment alone', '---\ntitle: T\n---\n\n%% hidden\n\nBody\n', (editor) => {
+        const end = editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize - 1
+        editor.commands.setTextSelection({ from: 1, to: end })
+        editor.commands.setHeading({ level: 2 })
+        editor.commands.toggleBulletList()
+    }, '---\ntitle: T\n---\n\n%% hidden\n\nBody\n'],
+
+    ['a code block over text before a comment', 'Hello\n\n%% hidden\n', all('toggleCodeBlock'), '```\nHello\n```\n\n%% hidden\n'],
+    ['a heading toggled twice around a comment', 'One\n\n%% hidden\n\nTwo\n', (editor) => {
+        for (let i = 0; i < 2; i++) editor.chain().selectAll().toggleHeading({ level: 2 }).run()
+    }, 'One\n\n%% hidden\n\nTwo\n'],
+    ['a code block toggled twice around a comment', 'One\n\n%% hidden\n\nTwo\n', (editor) => {
+        for (let i = 0; i < 2; i++) editor.chain().selectAll().toggleCodeBlock().run()
+    }, 'One\n\n%% hidden\n\nTwo\n'],
+    ['a heading over blocks with ids', '{#a .p}\nOne\n\n{#b}\nTwo\n', all('toggleHeading', { level: 2 }), '{#a .p}\n== One\n\n{#b}\n== Two\n'],
+    ['a paragraph over blocks with ids', '---\ntitle: T\n---\n\n{#a .p}\nOne\n\n{#b}\n= Two\n', all('setParagraph'), '---\ntitle: T\n---\n\n{#a .p}\nOne\n\n{#b}\nTwo\n'],
+    ['a heading toggled twice beside a list', '%% hidden\n\nBody\n\n- Item\n', (editor) => {
+        for (let i = 0; i < 2; i++) editor.chain().selectAll().toggleHeading({ level: 2 }).run()
+    }, '%% hidden\n\nBody\n\n- Item\n'],
+    ['a heading over a comment and a rule', '%% hidden\n\n***\n', all('setHeading', { level: 1 }), '%% hidden\n\n***\n'],
+    ['a list over frontmatter and a link definition', '---\ntitle: T\n---\n\n[r]: https://x\n', all('toggleBulletList'), '---\ntitle: T\n---\n\n[r]: https://x\n'],
+
+    // Frontmatter and definitions stand only in the document.
+    ['a captioned quote left with only a definition', '[r]: https://x\n\n> Text\n^ Caption\n\n[a][r]\n', (editor) => {
+        const definition = editor.state.doc.child(0)
+        let at = 0
+        editor.state.doc.descendants((node, pos) => { if (node.textContent === 'Text' && node.type.name === 'paragraph') at = pos })
+        editor.view.dispatch(editor.state.tr.replaceWith(at, at + 6, definition).delete(0, definition.nodeSize))
+    }, '>\n^ Caption\n\n[r]: https://x\n\n[a][r]\n'],
+    ['a quote around frontmatter alone', '---\ntitle: T\n---\n\nBody\n', (editor) => {
+        editor.commands.setTextSelection(2)
+        editor.commands.toggleBlockquote()
+    }, '---\ntitle: T\n---\n\nBody\n'],
+    ['a quote around spelled-out frontmatter', '---yaml\ntitle: T\n---\n\nBody\n', all('toggleBlockquote'), '---yaml\ntitle: T\n---\n\n> Body\n'],
+    ['a quote around frontmatter', '---\ntitle: T\n---\n\nBody\n', all('toggleBlockquote'), '---\ntitle: T\n---\n\n> Body\n'],
+    ['a quote around a later metadata block', 'Body\n\n---yaml\na: b\n---\n', (editor) => {
+        editor.commands.setNodeSelection(editor.state.doc.firstChild.nodeSize)
+        editor.commands.wrapIn('blockquote')
+    }, 'Body\n\n---yaml\na: b\n---\n'],
+    ['a quote around a footnote', 'Note[^1].\n\n[^1]: Foot.\n', all('toggleBlockquote'), '> Note[^1].\n\n[^1]: Foot.\n'],
+    ['a list over a link definition', 'See [a][r].\n\n[r]: https://r.x\n', all('toggleBulletList'), '- See [a][r].\n\n[r]: https://r.x\n'],
+
+    ['a quote around the first of two definitions with one label', '[r]: https://first\n\n[r]: https://second\n\n[Hi][r]\n', (editor) => {
+        editor.commands.setNodeSelection(0)
+        editor.commands.wrapIn('blockquote')
+    }, '[r]: https://first\n\n[r]: https://second\n\n[Hi][r]\n'],
+
+    ['an emptied list item between two definitions', 'Para\n\n[r]: https://first\n\nMid\n\n[r]: https://second\n\n[Hi][r]\n', (editor) => {
+        editor.chain().selectAll().toggleBulletList().run()
+        after(editor, 'Mid')
+        const { $from } = editor.state.selection
+        editor.commands.deleteRange({ from: $from.start(), to: $from.end() })
+    }, '- Para\n- [Hi][r]\n\n[r]: https://first\n\n[r]: https://second\n'],
+
+    // Blocks an edit leaves without content are not written.
+    ['an empty heading', 'One\n', (editor) => {
+        after(editor, 'One')
+        editor.commands.splitBlock()
+        editor.commands.toggleHeading({ level: 2 })
+    }, 'One\n'],
+    ['a paragraph with only a space', 'One\n', (editor) => {
+        after(editor, 'One')
+        editor.commands.splitBlock()
+        type(editor, ' ')
+    }, 'One\n'],
+    ['an emptied footnote', 'Note[^1].\n\n[^1]: Foot.\n', (editor) => {
+        after(editor, 'Foot.')
+        const { $from } = editor.state.selection
+        editor.commands.deleteRange({ from: $from.start(), to: $from.end() })
+    }, 'Note[^1].\n'],
+    ['a definition without its term', 'A\n\n:: Term\n: One\n\n:: Other\n: Two\n', (editor) => {
+        editor.commands.setTextSelection({ from: 2, to: 9 })
+        editor.commands.deleteSelection()
+    }, null],
+
+    ['a term emptied before a comment', ':: A\n\n%% between\n\n:: B\n: shared\n', (editor) => {
+        after(editor, 'A')
+        const { $from } = editor.state.selection
+        editor.commands.deleteRange({ from: $from.start(), to: $from.end() })
+    }, '%% between\n\n:: B\n: shared\n'],
+    ['a term emptied before its commented description', ':: A\n: One\n\n:: B\n\n%% note\n: Two\n', (editor) => {
+        after(editor, 'B')
+        const { $from } = editor.state.selection
+        editor.commands.deleteRange({ from: $from.start(), to: $from.end() })
+    }, ':: A\n: One\n\n%%%\nnote\n%%%\n\nTwo\n'],
+    ['another block edited beside a list that ends in a comment', ':: A\n\n%% tail\n\n= End\n', (editor) => {
+        after(editor, 'End')
+        type(editor, '!')
+    }, ':: A\n\n%% tail\n\n= End!\n'],
+    ['a footnote whose only term was deleted', 'A[^n]\n\n[^n]: :: term\n', (editor) => {
+        after(editor, 'term')
+        const { $from } = editor.state.selection
+        editor.commands.deleteRange({ from: $from.start(), to: $from.end() })
+    }, 'A[^n]\n'],
+    ['a term emptied behind a comment', ':: A\n\n%% note\n\n:: B\n: shared\n', (editor) => {
+        after(editor, 'B')
+        const { $from } = editor.state.selection
+        editor.commands.deleteRange({ from: $from.start(), to: $from.end() })
+    }, ':: A\n\n%% note\n: shared\n'],
+    ['a description emptied between two terms', ':: A\n: foo\n\n:: B\n: bar\n', (editor) => {
+        after(editor, 'foo')
+        const { $from } = editor.state.selection
+        editor.commands.deleteRange({ from: $from.start(), to: $from.end() })
+    }, ':: A\n\n\n\n:: B\n: bar\n'],
+    ['a term emptied in the middle of a definition list', ':: A\n: One\n\n:: B\n: Two\n\n:: C\n: Three\n', (editor) => {
+        after(editor, 'B')
+        const { $from } = editor.state.selection
+        editor.commands.deleteRange({ from: $from.start(), to: $from.end() })
+    }, ':: A\n: One\n\nTwo\n\n:: C\n: Three\n'],
+
+    // Spaces where Carve has none.
+    ['a space typed at the start of a paragraph', 'One\n', (editor) => {
+        editor.commands.setTextSelection(1)
+        type(editor, ' ')
+    }, 'One\n'],
+    ['a space typed at the start of a new table cell', '|= A |\n| a |\n', (editor) => {
+        after(editor, 'a')
+        editor.commands.addRowAfter()
+        editor.commands.goToNextCell()
+        type(editor, ' text')
+        assert.strictEqual(engine.parse(serializeToCarve(editor.getJSON(), { engine })).children[0].children[1].children[1].children[0].children[0].children[0].value, ' text')
+    }, null],
+    ['a space typed at the end of a title', '::: note "News"\nx\n:::\n', (editor) => {
+        after(editor, 'News')
+        type(editor, ' ')
+    }, '::: note "News"\nx\n:::\n'],
+    ['a space typed at the end of a comment', '%% note\n', (editor) => {
+        after(editor, 'note')
+        type(editor, ' ')
+    }, '%% note\n'],
+
+    // A line comment must not swallow what an edit puts behind it.
+    ['a mark around a line comment', 'Text %% tail\n', all('toggleHighlight'), '{=Text{% tail %}=}\n'],
+    ['a mark around a line comment that holds a closing brace', 'Text %% tail %} x\n', all('toggleHighlight'), '{=Text{% tail % } x %}=}\n'],
+    ['text joined behind a line comment', 'Text %% tail\n\nMore\n', (editor) => {
+        editor.commands.setTextSelection(editor.state.doc.firstChild.nodeSize + 1)
+        editor.commands.joinBackward()
+    }, 'Text{% tail %}More\n'],
+    ['the text before a line comment deleted', 'Text %% tail\n', (editor) => {
+        editor.commands.deleteRange({ from: 1, to: 5 })
+    }, '{% tail %}\n'],
+    ['a list made of the paragraph before a comment', 'One\n\n%% note\n\nTwo\n', (editor) => {
+        after(editor, 'One')
+        editor.commands.toggleBulletList()
+    }, '- One\n\n%%%\nnote\n%%%\n\nTwo\n'],
+    ['a second line typed into a comment', '%% note\n', (editor) => {
+        after(editor, 'note')
+        type(editor, '\nmore')
+    }, '%%%\nnote\nmore\n%%%\n'],
+
+    // A reference outlives its definition.
+    ['a link whose definition was deleted', 'See [a][r].\n\n[r]: https://r.x\n\nEnd\n', (editor) => {
+        const at = editor.state.doc.firstChild.nodeSize
+        editor.commands.deleteRange({ from: at, to: at + editor.state.doc.child(1).nodeSize })
+    }, 'See [a](https://r.x).\n\nEnd\n'],
+    ['a fragment link whose definition was deleted', '[r]: #target\n\nSee [a][r] and [r].\n', (editor) => {
+        editor.commands.deleteRange({ from: 0, to: editor.state.doc.firstChild.nodeSize })
+    }, 'See [a](#target) and [r](#target).\n'],
+    ['a heading label whose definition was deleted', '[Head]: #other\n\n= Head\n\n[Head]\n', (editor) => {
+        editor.commands.deleteRange({ from: 0, to: editor.state.doc.firstChild.nodeSize })
+    }, '= Head\n\n[Head](#other)\n'],
+    ['a reference to a heading with a footnote', '= Hello[^1]\n\n[Hello][]\n\n[^1]: Note.\n\nEnd\n', (editor) => {
+        after(editor, 'End')
+        type(editor, '!')
+    }, '= Hello[^1]\n\n[Hello][]\n\n[^1]: Note.\n\nEnd!\n'],
+    ['a heading reference beside another edit', '= My *Head*\n\nSee [My Head].\n', (editor) => {
+        after(editor, 'See')
+        type(editor, ' also')
+    }, '= My *Head*\n\nSee also [My Head].\n'],
+    ['a space in place of the text before a comment', 'Text %% tail\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText(' ', 1, 5))
+    }, '{% tail %}\n'],
+    ['text typed behind the comment of a caption', '> Q\n^ %% tail\n', (editor) => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 3)
+        type(editor, 'more')
+    }, '> Q\n^ {% tail %}more\n'],
+    ['a space in place of the first line', 'One\nTwo\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText(' ', 1, 4))
+    }, 'Two\n'],
+    ['a space in place of the last line', 'One\nTwo\n', (editor) => {
+        const { size } = editor.state.doc.firstChild.content
+        editor.view.dispatch(editor.state.tr.insertText(' ', size - 2, size + 1))
+    }, 'One\n'],
+    ['a space in place of a line between two', 'One\nTwo\nThree\n', (editor) => {
+        after(editor, 'Two')
+        const { from } = editor.state.selection
+        editor.view.dispatch(editor.state.tr.insertText(' ', from - 3, from))
+    }, 'One\nThree\n'],
+    ['an image in a caption whose definition was deleted', '> q\n^ ![img][r]\n\n[r]: /url\n', (editor) => {
+        const at = editor.state.doc.child(0).nodeSize
+        editor.commands.deleteRange({ from: at, to: at + editor.state.doc.child(1).nodeSize })
+    }, '> q\n^ ![img](/url)\n'],
+    ['an image whose definition was deleted', '![a][two\nwords]\n\n[two words]: /url\n\nEnd\n', (editor) => {
+        const at = editor.state.doc.firstChild.nodeSize
+        editor.commands.deleteRange({ from: at, to: at + editor.state.doc.child(1).nodeSize })
+    }, '![a](/url)\n\nEnd\n'],
+    ['a caption whose text before a comment was deleted', '> Q\n^ X %% tail %} x\n', (editor) => {
+        after(editor, 'X')
+        const at = editor.state.selection.from
+        editor.commands.deleteRange({ from: at - 1, to: at })
+    }, '> Q\n^ %% tail %} x\n'],
+    ['an abbreviation whose definition was deleted', 'HTML it is.\n\n*[HTML]: Hyper\n\nEnd\n', (editor) => {
+        const at = editor.state.doc.firstChild.nodeSize
+        editor.commands.deleteRange({ from: at, to: at + editor.state.doc.child(1).nodeSize })
+    }, 'HTML it is.\n\nEnd\n'],
+
+    ['a definition used inside a block kept whole', '*[HTML]: Hyper\n\n::box[HTML]\n\nEnd\n', (editor) => {
+        editor.commands.deleteRange({ from: 0, to: editor.state.doc.firstChild.nodeSize })
+    }, '::box[HTML]\n\nEnd\n'],
+    ['a hard break inside a line of verse', '::: |\nline one\nline two\n:::\n', (editor) => {
+        after(editor, 'line')
+        editor.commands.setHardBreak()
+    }, '::: |\nline\n one\nline two\n:::\n'],
+    ['an image in place of a caption', '> Quote\n^ Cap\n', (editor) => {
+        after(editor, 'Cap')
+        const { $from } = editor.state.selection
+        editor.chain().setTextSelection({ from: $from.start(), to: $from.end() }).setImage({ src: 'p.png', alt: 'p' }).run()
+    }, '> Quote\n^ ![p](p.png)\n'],
+    ['a hard break behind spaces in a line of verse', '::: |\nline   one\n:::\n', (editor) => {
+        after(editor, 'line   ')
+        editor.commands.setHardBreak()
+    }, '::: |\nline   \\\none\n:::\n'],
+    ['a rule in place of a captioned image', '![a](a.png)\n^ The cap\n', (editor) => {
+        editor.commands.setTextSelection(2)
+        editor.commands.setHorizontalRule()
+    }, null],
+]) {
+    const editor = open(source)
+    edit(editor)
+    const tree = proseMirrorToTree(editor.getJSON())
+    engine.validateTree(tree)
+    const out = serializeToCarve(editor.getJSON(), { engine, source })
+    if (expected !== null) assert.strictEqual(out, expected, name)
+    editor.destroy()
+}
+
+// A block a host maps itself keeps its caption when an edit happens elsewhere.
+{
+    const panel = TiptapNode.create({ name: 'panel', group: 'block', atom: true, addAttributes: () => ({ value: { default: '' } }), renderHTML: () => ['div'] })
+    const mapping = { nodes: { panel: {
+        fromTree: (node) => node.type === 'code_block' ? { type: 'panel', attrs: { value: node.value } } : null,
+        toTree: (node) => ({ type: 'code_block', value: node.attrs.value }),
+    } } }
+    const source = '```\nx\n```\n^ Cap\n\nAfter\n'
+    const editor = new Editor({ element: document.createElement('div'), extensions: [CarveKit, panel], content: carveToProseMirror(source, { engine, mapping }) })
+    after(editor, 'After')
+    type(editor, '!')
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine, mapping, source }), '```\nx\n```\n^ Cap\n\nAfter!\n')
+    editor.destroy()
+}
+
+// A host may hand over frozen nodes and reactive trees.
+{
+    const fixed = Object.freeze({ type: 'paragraph', children: Object.freeze([{ type: 'text', value: 'x' }]) })
+    const mapping = { nodes: { fixed: { toTree: () => fixed } } }
+    assert.strictEqual(proseMirrorToTree({ type: 'doc', content: [{ type: 'fixed' }] }, { mapping }).children[0].children[0].value, 'x')
+    const inline = { nodes: { fixed: { toTree: () => Object.freeze({ type: 'text', value: ' x' }) } } }
+    assert.strictEqual(proseMirrorToTree({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'fixed' }] }] }, { mapping: inline }).children[0].children[0].value, 'x')
+    const frozen = { nodes: { fixed: { toTree: () => Object.freeze({ type: 'text', value: 'Title ' }) }, note: { toTree: () => Object.freeze({ type: 'comment', form: 'line', value: 'c' }) } } }
+    const list = treeToProseMirror(engine.parse('- a\n')).content[0]
+    const held = proseMirrorToTree({ type: 'doc', content: [
+        { type: 'carveAdmonition', attrs: { kind: 'note' }, content: [{ type: 'carveTitle', content: [{ type: 'fixed' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] },
+        list, { type: 'note' },
+    ] }, { mapping: frozen }).children
+    assert.strictEqual(held[0].title[0].value, 'Title')
+    assert.strictEqual(held[2].form, 'block')
+    const reactive = (value) => value !== null && typeof value === 'object' ? new Proxy(value, { get: (target, key) => reactive(target[key]) }) : value
+    const tree = engine.parse('Text *x* here %% c\n')
+    assert.ok(engine.treesEqual(proseMirrorToTree(treeToProseMirror(reactive(tree))), tree))
+}
+
+// Saving never writes to what a host mapping returns, and a nested frozen node can still be normalized.
+{
+    const value = { type: 'text', value: ' x' }
+    const bold = Object.freeze({ type: 'strong', children: Object.freeze([Object.freeze({ type: 'comment', form: 'line', value: 'c' })]) })
+    const mapping = { nodes: { held: { toTree: (pm) => pm.attrs.node, ignoredAttributes: ['node'] } } }
+    const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'held', attrs: { node: value } }, { type: 'held', attrs: { node: bold } }] }] }
+    const [text, strong] = proseMirrorToTree(doc, { mapping }).children[0].children
+    assert.deepStrictEqual([text.value, strong.children[0].form], ['x', 'braced'])
+    assert.strictEqual(value.value, ' x')
+}
+
+// Both halves of a split definition list point at the list in the editor.
+{
+    const doc = treeToProseMirror(engine.parse(':: A\n: foo\n\n:: B\n: bar\n'))
+    doc.content[0].content[1].content[0].content = []
+    const { tree, pointers } = proseMirrorToTreeWithOrigins(doc)
+    assert.strictEqual(tree.children.length, 2)
+    assert.deepStrictEqual([0, 1].map((at) => pointers[`/children/${at}`]), ['/content/0', '/content/0'])
+}
+
+// A definition in an included file does not stand in for one the document lost; the document's serves the file (C2-N-054).
+{
+    const file = engine.parse('[a][r]\n\n[r]: https://in\n').children
+    const outer = engine.parse('[r]: https://out\n\n[b][r]\n').children
+    const held = { nodes: { file: { toTree: (pm, { blocks }) => ({ type: 'include', target: 'x.crv', attrs: undefined, children: blocks(pm.content) }) } } }
+    const load = (children) => treeToProseMirror({ type: 'document', astVersion: '3.0', children }).content
+    const links = (definitions) => {
+        const [definition, paragraph] = load(outer)
+        const content = [...(definitions ? [definition] : []), paragraph, { type: 'file', content: load(file) }]
+        const { children } = proseMirrorToTree({ type: 'doc', content }, { mapping: held })
+        return [children.at(-2).children[0].refForm !== undefined, children.at(-1).children[0].children[0].refForm !== undefined]
+    }
+    assert.deepStrictEqual([links(true), links(false)], [[true, true], [false, true]])
+}
+
+// A cleared table cell keeps the id of its paragraph.
+{
+    const table = engine.parse('| a |\n')
+    table.children[0].children[0].children[0].children[0].children[0].id = 'p1'
+    const doc = treeToProseMirror(table)
+    doc.content[0].content[0].content[0].content[0].content = []
+    assert.strictEqual(proseMirrorToTree(doc).children[0].children[0].children[0].children[0].children[0].id, 'p1')
+}
+
+// A definition list in a table cell keeps its terms.
+{
+    const [list] = engine.parse(':: A\n: One\n').children
+    const table = engine.parse('| a |\n')
+    table.children[0].children[0].children[0].children[0].children = [list]
+    assert.ok(engine.treesEqual(proseMirrorToTree(treeToProseMirror(table)), table))
+}
+
+// An expanded include a host maps holds the definitions of its file (C2-A-052).
+{
+    const mapping = { nodes: { part: {
+        fromTree: (node, { blocks }) => node.type === 'include' ? { type: 'part', attrs: { node: { ...node, children: null } }, content: blocks(node.children) } : null,
+        toTree: (node, { blocks }) => ({ ...node.attrs.node, children: blocks(node.content) }),
+    } } }
+    const tree = { type: 'document', astVersion: '3.0', children: [{ type: 'include', target: 'a.crv', children: [
+        { type: 'link_reference_definition', key: 'r', namespace: 'link', href: '/a' },
+        { type: 'paragraph', children: [{ type: 'text', value: 'x' }] },
+    ] }] }
+    assert.deepStrictEqual(proseMirrorToTree(treeToProseMirror(tree, { mapping }), { mapping }), tree)
+}
+
+// What the kit keeps for a save does not grow with the document (a block command copies the attributes of the document).
+{
+    const editor = open(Array.from({ length: 50 }, (_, at) => `Text [a][r${at}]\n\n[r${at}]: /u${at}\n`).join('\n'))
+    editor.chain().selectAll().setHeading({ level: 1 }).run()
+    assert.ok(JSON.stringify(editor.getJSON().content[0]).length < 600)
+    editor.destroy()
+}
+
+// A supplied tree comes back as it was, also where no source spells it or a definition is missing.
+for (const children of [
+    [{ type: 'raw_block', format: 'html', value: 'x' }],
+    [{ type: 'paragraph', children: [{ type: 'text', value: '  indented' }] }],
+    [{ type: 'paragraph', children: [{ type: 'text', value: '\t', id: 'n1' }] }],
+    [{ type: 'paragraph', children: [{ type: 'text', value: '', id: 'n1' }, { type: 'text', value: 'x' }] }],
+    [{ type: 'paragraph', children: [{ type: 'abbreviation', key: 'HTML', namespace: 'abbr', expansion: 'Hyper' }] }],
+    [{ type: 'div', title: [{ type: 'text', value: 'T ' }], children: [{ type: 'paragraph', children: [{ type: 'text', value: 'x' }] }] }],
+    [{ type: 'definition_list', children: [{ type: 'definition_description', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'x' }] }] }] }],
+    [{ type: 'comment', form: 'line', value: 'note ' }],
+    [...engine.parse('- a\n').children, { type: 'comment', form: 'line', value: 'note' }],
+    [{ type: 'line_block', children: [{ type: 'line', children: [{ type: 'text', value: 'a' }, { type: 'hard_break' }, { type: 'text', value: 'b' }] }] }],
+    [{
+        type: 'block_quote',
+        children: [{ type: 'paragraph', children: [{ type: 'text', value: 'x' }] }],
+        caption: { type: 'caption', children: [{ type: 'paragraph', role: 'image', children: [{ type: 'image', src: 'p.png', alt: 'p' }] }] },
+    }],
+    [{ type: 'definition_list', children: [
+        { type: 'comment', form: 'line', value: 'c' },
+        { type: 'definition_term', children: [{ type: 'text', value: 'T' }] },
+        { type: 'definition_description', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'x' }] }] },
+    ] }],
+    engine.parse('> X\n^ %% note %} x\n').children,
+]) {
+    const tree = { type: 'document', astVersion: '3.0', children }
+    engine.validateTree(tree)
+    const editor = new Editor({ element: document.createElement('div'), extensions: [CarveKit], content: treeToProseMirror(tree) })
+    assert.ok(engine.treesEqual(proseMirrorToTree(editor.getJSON()), tree), JSON.stringify(children))
+    editor.destroy()
+}
+
+// Random command sequences: every tree an edit leaves is one the engine accepts (carve-grammars#1131).
+const SOURCES = [
+    '---\ntitle: T\n---\n\n= Head\n\nBody [a][r] and HTML.\n\n[r]: https://r.x\n\n*[HTML]: Hyper\n\nLast\n',
+    '{#l}\n- One\n- Two\n  - Nested\n- Three\n\nMid\n\n1. A\n2. B\n\n- [x] done\n- [ ] open\n',
+    '{#q .c}\n> Quoted text\n>\n> Second par\n^ Author\n\nAfter\n',
+    '|= A |={>} B |\n| a | b |\n| d | < |\n^ Cap\n\nAfter table\n',
+    '![alt](a.png)\n^ The *cap*\n\nText ![in](b.png) more\n',
+    '::: note "News"\nBody text\n\n- li\n:::\n\nEnd\n',
+    ':: Term\n: Def one\n\n:: Other\n: Def two\n\nTail\n',
+    'Inline $`x^2` and note[^1].\n\n$$`a+b`\n\n[^1]: Foot text.\n',
+    '%% note\n\nText %% tail\n\n```=html\n<b>x</b>\n```\n\n- a\n\n  > q\n- b\n',
+    '::: code-group\n```js [A]\na\n```\n\n```php [B]\nb\n```\n:::\n\n::: |\nline one\nline two\n:::\n',
+]
+const COMMANDS = [
+    ['toggleBold'], ['toggleItalic'], ['toggleHighlight'], ['toggleHeading', { level: 2 }], ['setParagraph'], ['toggleCodeBlock'],
+    ['toggleBulletList'], ['toggleOrderedList'], ['toggleTaskList'], ['toggleBlockquote'], ['setHorizontalRule'], ['setHardBreak'],
+    ['setLink', { href: 'https://x.y' }], ['insertTable', { rows: 2, cols: 2, withHeaderRow: true }], ['addRowAfter'], ['deleteColumn'],
+    ['deleteSelection'], ['joinBackward'], ['splitBlock'], ['undo'], ['keyboardShortcut', 'Enter'], ['keyboardShortcut', 'Backspace'],
+    ['insertContent', ' '], ['insertContent', 'a'], ['insertContent', '<p>one</p><p>two</p>'],
+]
+let seed = 1131
+function random(limit) {
+    seed = (seed + 0x6D2B79F5) | 0
+    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    value ^= value + Math.imul(value ^ (value >>> 7), 61 | value)
+    return ((value ^ (value >>> 14)) >>> 0) % limit
+}
+function select(editor) {
+    const { doc, tr } = editor.state
+    const pick = random(6)
+    if (pick === 0) return editor.commands.selectAll()
+    const nodes = []
+    const places = []
+    doc.descendants((node, pos) => {
+        if (!node.isText && NodeSelection.isSelectable(node)) nodes.push(pos)
+        if (node.isTextblock) places.push(pos + 1, pos + 1 + node.content.size)
+    })
+    if (pick === 1 && nodes.length > 0) return editor.view.dispatch(tr.setSelection(NodeSelection.create(doc, nodes[random(nodes.length)])))
+    if (places.length === 0) return undefined
+    const from = places[random(places.length)]
+    const to = pick === 2 ? places[random(places.length)] : from
+    return editor.view.dispatch(tr.setSelection(TextSelection.between(doc.resolve(from), doc.resolve(to))))
+}
+let edits = 0
+for (let round = 0; round < 60; round++) {
+    for (const source of SOURCES) {
+        const editor = open(source)
+        const log = []
+        for (let step = 0; step < 4; step++) {
+            select(editor)
+            const [command, ...args] = COMMANDS[random(COMMANDS.length)]
+            const { from, to } = editor.state.selection
+            log.push(`${from}-${to} ${command}(${args.map((arg) => JSON.stringify(arg)).join()})`)
+            const before = editor.state.doc
+            editor.commands[command](...args)
+            if (editor.state.doc.eq(before)) continue
+            edits++
+            const tree = proseMirrorToTree(editor.getJSON())
+            try {
+                engine.validateTree(tree)
+            } catch (error) {
+                assert.fail(`${error.message}\n${JSON.stringify(source)}\n${log.join('\n')}`)
+            }
+        }
+        editor.destroy()
+    }
+}
+assert.ok(edits > 1000, `${edits} edits`)
+console.log(`✓ Tiptap edits leave trees the engine accepts (${edits} random edits)`)

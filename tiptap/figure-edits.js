@@ -1,7 +1,12 @@
 import { TextSelection } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 
-const uncaptionable = new Set(['heading', 'bulletList', 'orderedList', 'taskList']);
+// The kit's blocks the tree holds no caption on (C2-A-050); a host's own block may map to one that does.
+const uncaptionable = new Set([
+    'heading', 'horizontalRule', 'bulletList', 'orderedList', 'taskList', 'carveDiv', 'carveAdmonition', 'carveDirective',
+    'carveSection', 'carveBlockExtension', 'carveFootnote', 'carveCaptioned', 'carveDefinitionList', 'carveLineBlock',
+    'carveCitationDefinition', 'carveComment', 'carveRawBlock', 'carveFrontmatter',
+]);
 const media = node => node.type.name === 'image' || (node.type.name === 'carveMath' && node.attrs.display);
 const comment = node => node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment';
 
