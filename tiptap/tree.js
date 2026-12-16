@@ -1110,7 +1110,7 @@ function saveTextblock(pm, ctx, ptr) {
     const type = carve.$type ?? tree;
     const node = { type, ...treeFields(carve, type) };
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
-    node.children = saveInlines(pm.content ?? [], ctx, ptr, carve.$loose !== true);
+    node.children = saveInlines(pm.content ?? [], ctx, ptr, true);
     const saved = [pm, ...pm.content ?? []];
     if (carve.$loose === true) ctx.whole.add(node);
     else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved), ctx.caption);
@@ -1272,8 +1272,7 @@ function isLoose(children, type, caption) {
     if (type === 'line' && hasInnerBreak({ children })) return true;
     const suspect = (nodes) => nodes.some((node, at) => ['comment', 'abbreviation', 'code', 'raw_inline', 'tag', 'mention', 'symbol', 'smart_punctuation'].includes(node.type) || (['soft_break', 'hard_break'].includes(node.type) && nodes[at + 1]?.type === 'soft_break') || (node.type === 'text' && /^[ \t]|[ \t]$|^$/.test(node.value)) ||
         (Array.isArray(node.children) && suspect(node.children)));
-    const edge = children[0]?.type === 'soft_break' || children[children.length - 1]?.type === 'soft_break';
-    return (edge || suspect(children)) && JSON.stringify(tidyInlines(clean(children), type, false, caption)) !== JSON.stringify(clean(children));
+    return suspect(children) && JSON.stringify(tidyInlines(clean(children), type, false, caption)) !== JSON.stringify(clean(children));
 }
 
 function tidyTitle(title) {

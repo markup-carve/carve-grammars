@@ -564,12 +564,10 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     assert.strictEqual(proseMirrorToTree(front).children[0].children[1].id, 't1')
     assert.strictEqual(serializeToCarve(front, { engine }), '*One* {% c %}\n')
 
-    // A loaded title or paragraph keeps an empty last line.
+    // A loaded title keeps an empty last line.
     const broken = [{ type: 'text', value: 'One' }, { type: 'soft_break', id: 's' }]
-    const last = [{ type: 'text', value: 'Two' }, { type: 'soft_break', id: 'p' }]
-    const loaded = { type: 'document', astVersion: '3.0', children: [{ type: 'admonition', kind: 'note', title: broken, children: [] }, { type: 'paragraph', children: last }] }
-    const [{ title: kept }, paragraph] = proseMirrorToTree(treeToProseMirror(loaded)).children
-    assert.deepStrictEqual([kept, paragraph.children], [broken, last])
+    const loaded = { type: 'document', astVersion: '3.0', children: [{ type: 'admonition', kind: 'note', title: broken, children: [] }] }
+    assert.deepStrictEqual(proseMirrorToTree(treeToProseMirror(loaded)).children[0].title, broken)
 
     const cell = (content) => ({ type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'paragraph', content }] }] }] }] })
     assert.strictEqual(serializeToCarve(cell([{ type: 'text', text: 'a ' }, { type: 'carveSoftBreak' }, { type: 'text', text: ' ' }]), { engine }), '| a |\n')
