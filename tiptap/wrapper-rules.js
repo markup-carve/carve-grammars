@@ -47,9 +47,10 @@ function relocate(change, pos, wrapper, attrs) {
     }
     // A list toggle can lift several quotes and reset their text block in one
     // transaction. Leave the paragraph to the anchor rules. A joined list's
-    // earlier items must not acquire an anchor from a later item.
-    if (family(wrapper) === 'quote' && family(at.parent) === 'item' && family(at.node(-1)) === 'list') {
-        if (at.index(-1) === 0 && transfer(change, at.before(-1), attrs)) return true;
+    // other items must not acquire the new item's anchor. An ordinary quote
+    // lift follows the existing item's required opening paragraph.
+    if (family(wrapper) === 'quote' && at.index() === 0 && family(at.parent) === 'item' && family(at.node(-1)) === 'list') {
+        if (at.node(-1).childCount === 1 && transfer(change, at.before(-1), attrs)) return true;
         return transfer(change, at.before(), attrs);
     }
     const body = change.doc.nodeAt(pos).type.name === 'carveCaptioned' ? pos + 1 : pos;

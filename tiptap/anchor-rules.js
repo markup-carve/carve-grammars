@@ -30,12 +30,21 @@ const markupStep = step => step instanceof ReplaceAroundStep && step.structure &
 function editedMarkup(transactions) {
     const maps = [];
     const edited = new Set();
+    const headings = new Map();
     for (const tr of transactions) {
         // A list or quote toggle first resets the blocks it wraps (clearNodes): those resets
         // come with wrapping or lifting steps and are not the author's edit.
         const restructures = tr.steps.some(step => step instanceof ReplaceAroundStep && !markupStep(step));
         tr.steps.forEach((step, index) => {
             let pos = null;
+            // Read the heading at the conversion step, after any explicit
+            // attribute changes earlier in the host's command chain.
+            if (markupStep(step) && step.slice.content.firstChild?.type.name === 'paragraph') {
+                const from = tr.docs[index].nodeAt(step.from);
+                if (from?.type.name === 'heading') {
+                    headings.set(new Mapping(maps).invert().map(step.from, 1), from.attrs.carve?.attrs);
+                }
+            }
             const setsId = Boolean(step.slice?.content.firstChild?.attrs.carve?.attrs?.id ?? step.value?.attrs?.id);
             // In a restructuring transaction only a markup step that sets an id is the author's.
             if (restructures && !setsId) pos = null;
@@ -45,7 +54,7 @@ function editedMarkup(transactions) {
             maps.push(tr.mapping.maps[index]);
         });
     }
-    return edited;
+    return { edited, headings };
 }
 
 const unanchored = new Set(['tableCell', 'tableHeader', 'carveCaption', 'carveTitle', 'carveDefinitionTerm',
@@ -55,14 +64,14 @@ function anchorable($pos) {
     return true;
 }
 
-function droppedIds(before, doc, mapping, edited) {
+function droppedIds(before, doc, mapping, { edited, headings }) {
     const now = authoredIds(doc);
     const moves = [];
     const targets = new Map();
     let refused = false;
     before.descendants((node, pos) => {
         if (!node.isTextblock) return true;
-        const attrs = node.attrs.carve?.attrs;
+        const attrs = headings.has(pos) ? headings.get(pos) : node.attrs.carve?.attrs;
         if (!attrs || now.has(attrs.id) || node.content.size === 0) return false;
         if (edited.has(pos)) return false;
         // Its last surviving character (a trailing break may have been replaced).
@@ -77,7 +86,7 @@ function droppedIds(before, doc, mapping, edited) {
         // Clearing a heading to wrap it in a list also clears classes and
         // key-value pairs, even when the heading had no explicit id.
         if (!attrs.id) {
-            if (node.type.name === 'heading' && $at.parent.type.name === 'paragraph' &&
+            if (headings.has(pos) && $at.parent.type.name === 'paragraph' &&
                 ['listItem', 'taskItem'].includes($at.node(-1).type.name) && anchorable($at)) {
                 moves.push({ pos: $at.before(), attrs });
             }
