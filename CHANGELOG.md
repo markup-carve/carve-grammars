@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- Pasting an image over the selected image of a figure keeps the caption. 0.2.6 replaced the whole figure.
+
 ## [0.2.6] - 2026-12-16
 
 The Tiptap kit preserves more of your source when you edit links, tables, lists, and figures.
