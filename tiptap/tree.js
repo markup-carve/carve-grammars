@@ -591,8 +591,8 @@ function loadTable(node, state) {
     }
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
-    // Without the source, a cell with such a space tells: no other table can hold it.
-    if ((state.dataTables?.has(node) || cells.some(hasEdgeSpace)) && isDelimited(node)) carve.$data = true;
+    // Without the source, a cell with such a space or a line feed tells: no other table can hold it.
+    if ((state.dataTables?.has(node) || cells.some(needsDataTable)) && isDelimited(node)) carve.$data = true;
     if (hasMarks) {
         carve.$rowCount = rows.length;
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
@@ -637,9 +637,9 @@ function trimCells(table) {
     }
 }
 
-function hasEdgeSpace(cell) {
+function needsDataTable(cell) {
     const inlines = (cell.children ?? []).flatMap((child) => child.type === 'cell_paragraph' ? child.children ?? [] : []);
-    return /^[ \t]/.test(textSource(inlines[0])) || /[ \t]$/.test(textSource(inlines[inlines.length - 1]));
+    return /^[ \t]|\n/.test(textSource(inlines[0])) || /[ \t]$/.test(textSource(inlines[inlines.length - 1]));
 }
 
 /** The width of each row of `rows` ([colspan, rowspan] per cell), row spans from above included. */

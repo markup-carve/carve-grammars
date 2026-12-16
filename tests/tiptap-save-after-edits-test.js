@@ -611,6 +611,10 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     data.content[0].content[1].content[1].content[0].content[0].text = 'b '
     assert.strictEqual(serializeToCarve(data, { engine }), '{table}\n```csv\nA,B\n a,b \n```\n')
 
+    const lines = treeToProseMirror(engine.parse('{table}\n```csv\nA,B\n"x\ny",b\n```\n'))
+    lines.content[0].content[1].content[1].content[0].content[0].text = 'b '
+    assert.strictEqual(serializeToCarve(lines, { engine }), '{table}\n```csv\nA,B\n"x\ny",b \n```\n')
+
     // A title and a cell cannot keep it, so the comment stays as it is.
     const line = doc.content[0].content
     const note = { type: 'carveAdmonition', attrs: { kind: 'note' }, content: [{ type: 'carveTitle', content: line }, { type: 'paragraph', content: [{ type: 'text', text: 'B' }] }] }
