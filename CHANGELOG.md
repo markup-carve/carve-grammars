@@ -25,6 +25,9 @@ The Tiptap kit preserves more of your source when you edit links, tables, lists,
 - A quote mark next to edited text saves. Deleting the space before a quoted word used to refuse the save.
 - A table cell that spans rows past the header, or rows and columns at once, leaves empty cells below it. The cells beside it used to move one column to the left.
 - A letter typed right behind an abbreviation, a tag or a mention saves. So does a tag, mention or symbol that ends up right behind a word.
+- Joining two headings, or deleting or typing over a selection across them, moves an explicit id to the joined block. An edit that would leave one block with two ids is refused.
+- Turning a block into a code block, or joining one with a code block, comment, raw block or frontmatter, no longer drops its images, math, references or inline notes: the edit is refused.
+- A heading turned into a list item keeps its explicit id.
 - Edited paragraphs save even when a reference link points to a definition in another block (#1127).
 - Tables keep their explicit `header-rows` count when saved (#1130).
 - Pasting multiline text into a single-line field keeps the text on one line. Nested figure captions stay with their figures (#1135).

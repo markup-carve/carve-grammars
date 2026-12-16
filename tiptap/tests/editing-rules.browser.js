@@ -189,3 +189,168 @@ check(group + '> == Hello\n^ Example #: text\n', ({ select, commands }) => {
     select('Hello');
     commands.toggleBlockquote();
 }, group + '== Hello\n\nExample 1: text\n');
+
+// An explicit id outlives an edit that keeps its block's text; two ids on one block are refused.
+const headings = '{#a}\n## Eins\n\n{#b}\n## Zwei\n';
+check(headings, ({ select, key }) => {
+    select('Eins');
+    key('Delete');
+});
+check(headings, ({ positions, commands, key }) => {
+    commands.setTextSelection(positions('text', 'Zwei')[0]);
+    key('Backspace');
+});
+check(headings, ({ positions, commands }) => {
+    commands.setTextSelection({ from: positions('text', 'Eins')[0] + 2, to: positions('text', 'Zwei')[0] + 2 });
+    commands.deleteSelection();
+});
+check('## Drei\n\n{#d}\n## Vier\n', ({ positions, commands, key }) => {
+    commands.setTextSelection(positions('text', 'Vier')[0]);
+    key('Backspace');
+}, '{#d}\n== DreiVier\n');
+check('## Gamma\n\n{#h4}\n## Delta\n', ({ positions, commands }) => {
+    commands.setTextSelection({ from: positions('text', 'Gamma')[0] + 3, to: positions('text', 'Delta')[0] + 2 });
+    commands.insertContent('x');
+}, '{#h4}\n== Gamxlta\n');
+
+// A code block never takes a block's images, math or inline notes along silently.
+check('Text ![a](a.png) und^[Notiz] Ende.\n', ({ select, commands }) => {
+    select('Text ');
+    commands.toggleCodeBlock();
+});
+check('```\ncode\n```\n\nRead ![img](a.png) afterwards\n', ({ select, key }) => {
+    select('code');
+    key('Delete');
+});
+check('```\ncode\n```\n\nRead ![img](a.png) afterwards\n', ({ positions, commands, key }) => {
+    commands.setTextSelection(positions('text', 'Read ')[0]);
+    key('Backspace');
+});
+check('Plain text\n', ({ select, commands }) => {
+    select('Plain text');
+    commands.toggleCodeBlock();
+}, '```\nPlain text\n```\n');
+
+// Intentional id edits and undo, conversions over a selection, line breaks into code.
+check('{#old}\n## Title\n', ({ commands, select }) => {
+    select('Title');
+    commands.updateAttributes('heading', { carve: { attrs: { id: 'new' } } });
+}, '{#new}\n== Title\n');
+check('## Title\n', ({ commands, select }) => {
+    select('Title');
+    commands.updateAttributes('heading', { carve: { attrs: { id: 'x' } } });
+    commands.undo();
+});
+check('Text ![a](a.png) Ende.\n', ({ commands, positions }) => {
+    commands.setTextSelection({ from: positions('text', 'Text ')[0], to: positions('text', ' Ende.')[0] + 6 });
+    commands.toggleCodeBlock();
+});
+check('One\\\nTwo\n', ({ select, commands }) => {
+    select('One');
+    commands.toggleCodeBlock();
+}, '```\nOne\nTwo\n```\n');
+check('## Title\n', ({ commands, select }) => {
+    select('Title');
+    commands.insertContent('X');
+    commands.updateAttributes('heading', { carve: { attrs: { id: 'x' } } });
+    commands.undo();
+});
+
+check('X ![a](a.png) Text\n', ({ positions, commands }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', ' Text')[0] + 5 });
+    commands.toggleCodeBlock();
+});
+check('X ![a](a.png) Text\n', ({ positions, commands }) => {
+    commands.setNodeSelection(positions('image')[0]);
+    commands.toggleCodeBlock();
+});
+check('```\ncode\n```\n\n![img](a.png)\n', ({ select, key }) => {
+    select('code');
+    key('Delete');
+});
+check('{#old}\n## Title\n', ({ commands, select, view }) => {
+    select('Title');
+    view.dispatch(view.state.tr);
+    commands.command(({ tr }) => {
+        const pos = 0;
+        const node = tr.doc.nodeAt(pos);
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, carve: { ...node.attrs.carve, attrs: { id: 'new' } } });
+        tr.insertText('!', 1 + node.content.size);
+        return true;
+    });
+}, '{#new}\n== Title!\n');
+check('## Eins\n\n{#b}\n## Zwei\n\n{#c}\n## Drei\n', ({ positions, commands }) => {
+    const second = positions('text', 'Zwei')[0] - 1;
+    const third = positions('text', 'Drei')[0] - 1;
+    commands.command(({ tr }) => {
+        tr.join(third);
+        tr.join(second);
+        return true;
+    });
+});
+
+check('| Zelle |\n\n{#h}\n## Titel\n', ({ positions, commands }) => {
+    commands.setTextSelection({ from: positions('text', 'Zelle')[0] + 2, to: positions('text', 'Titel')[0] + 2 });
+    commands.deleteSelection();
+});
+check('%% note\n\nText %% tail\n', ({ positions, commands, key }) => {
+    commands.setTextSelection(positions('text', 'Text')[0]);
+    key('Backspace');
+});
+
+// An anchor never moves into a comment; deleting a table beside code is no join.
+check('%% note\n\n{#h}\n## Titel\n', ({ positions, commands, key }) => {
+    commands.setTextSelection(positions('text', 'Titel')[0]);
+    key('Backspace');
+});
+check('| ![i](i.png) |\n\n```\ncode\n```\n', ({ positions, commands }) => {
+    commands.setTextSelection(positions('image')[0]);
+    commands.deleteTable();
+}, '```\ncode\n```\n');
+
+// A list toggle keeps both anchors; Backspace before an image after code is refused.
+check('{#h}\n## Title\n\n{#q}\n- one\n', ({ select, commands }) => {
+    select('Title');
+    commands.toggleBulletList();
+}, '{#q}\n- {#h}\n  Title\n- one\n');
+check('```\ncode\n```\n\n![img](a.png)\n', ({ positions, commands, key }) => {
+    commands.setTextSelection(positions('image')[0]);
+    key('Backspace');
+});
+// A list toggle over blocks with ids resets them before wrapping (clearNodes): the ids
+// stay, also through a later heading over some of the items.
+check('{#a}\n## Eins\n\n{#b .x}\nZwei\n\n{#c}\n> Quote\n', ({ commands, view }) => {
+    commands.selectAll();
+    commands.toggleBulletList();
+    const end = view.state.doc.content.size;
+    commands.setTextSelection({ from: 9, to: Math.min(end - 3, 20) });
+    commands.toggleHeading({ level: 2 });
+}, '- {#a}\n  Eins\n\n{#b .x}\nZwei\n\n{#c}\n== Quote\n');
+
+check('{#old}\n## Title\n', ({ select, commands }) => {
+    select('Title');
+    commands.command(({ tr, commands: chained }) => {
+        const node = tr.doc.nodeAt(0);
+        tr.setNodeMarkup(0, undefined, { ...node.attrs, carve: { ...node.attrs.carve, attrs: { id: 'new' } } });
+        return chained.toggleBlockquote();
+    });
+}, '> {#new}\n> == Title\n');
+check('> ```\n> code\n> ```\n>\n> Text ![i](i.png)\n\nAfter\n', ({ select, commands }) => {
+    select('code');
+    commands.deleteNode('blockquote');
+}, 'After\n');
+// A paragraph ending in a hard break joined into code keeps its anchor.
+check('```\ncode\n```\n\n{#p}\nText\\\n', ({ positions, commands, key }) => {
+    commands.setTextSelection(positions('text', 'Text')[0]);
+    key('Backspace');
+}, '{#p}\n```\ncodeText\n```\n');
+// Deleting a selection from code through an image inside a quote deletes the image.
+check('```\ncode\n```\n\n> Pic ![i](i.png) rest\n', ({ positions, commands }) => {
+    commands.setTextSelection({ from: positions('text', 'code')[0] + 2, to: positions('text', ' rest')[0] });
+    commands.deleteSelection();
+}, '```\nco rest\n```\n');
+// A source line break does not become part of the word in code: refused.
+check('One\nTwo\n', ({ select, commands }) => {
+    select('One');
+    commands.toggleCodeBlock();
+});
