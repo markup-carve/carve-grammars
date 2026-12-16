@@ -148,8 +148,25 @@ function carveOf(pm) {
 const PLACEHOLDER = { type: 'paragraph' };
 
 function blockAtom(node, state) {
-    return { type: 'carveBlock', attrs: { carve: heldReferences(node, clean(node), state) } };
+    const carve = heldReferences(node, clean(node), state);
+    const tables = state.dataTables?.size > 0 ? tableFormats(node, state.dataTables) : [];
+    if (tables.length > 0) carve.$tables = tables;
+    return { type: 'carveBlock', attrs: { carve } };
 }
+
+/** The path and format of each table of `formats` in `root`. */
+export function tableFormats(root, formats) {
+    const found = [];
+    const visit = (value, path) => {
+        if (value === null || typeof value !== 'object') return;
+        if (formats.has(value)) found.push([path, formats.get(value)]);
+        for (const [key, item] of Object.entries(value)) if (key !== 'attrs' && key !== 'pos') visit(item, `${path}/${key}`);
+    };
+    visit(root, '');
+    return found;
+}
+
+const isTableFormat = (value) => value === 'csv' || value === 'tsv';
 
 function inlineAtom(node, marks) {
     return withMarks({ type: 'carveInline', attrs: { carve: clean(node) } }, marks);
@@ -1047,10 +1064,14 @@ function saveBlockOf(pm, ctx, ptr) {
             return node;
         }
         case 'carveBlock': {
-            const { $index: _index, $explicitHeader, $defined, ...node } = carve;
+            const { $index: _index, $explicitHeader, $defined, $tables, ...node } = carve;
             const saved = clean(node);
             restoreHeld(saved, $defined, ctx);
             if ($explicitHeader && saved.type === 'table') ctx.explicit?.add(saved);
+            for (const [path, format] of $tables ?? []) {
+                const table = path.split('/').slice(1).reduce((at, key) => at?.[key], saved);
+                if (table?.type === 'table' && isTableFormat(format)) ctx.formats?.set(table, format);
+            }
             return saved;
         }
         case 'codeBlock': {
@@ -1473,7 +1494,7 @@ function saveList(pm, ctx, ptr) {
 function saveTable(pm, ctx, ptr) {
     const carve = carveOf(pm);
     const dataTable = ctx.dataTable;
-    ctx.dataTable = carve.$data !== undefined;
+    ctx.dataTable = isTableFormat(carve.$data);
     const sections = Array.isArray(carve.$sections) && carve.$sections.length > 0 ? [...carve.$sections] : [{ type: 'table_body' }];
     const pmRows = (pm.content ?? []).map((row, at) => {
         const kept = [...(row.content ?? []).entries()]
@@ -1507,7 +1528,7 @@ function saveTable(pm, ctx, ptr) {
     while (columns.length < width) columns.push({ type: 'table_column' });
     node.columns = columns;
     if (carve.$explicitHeader === true) ctx.explicit?.add(node);
-    if (carve.$data !== undefined) {
+    if (isTableFormat(carve.$data)) {
         if (isDelimited(node)) ctx.formats?.set(node, carve.$data);
         else trimCells(node);
     }

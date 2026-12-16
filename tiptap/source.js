@@ -1,5 +1,5 @@
 import { restoreHeaders } from './table-headers.js';
-import { proseMirrorToTreeWithOrigins, treeToProseMirror } from './tree.js';
+import { proseMirrorToTreeWithOrigins, tableFormats, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -89,19 +89,22 @@ function stringOffsets(source) {
 
 /** Writer layout that names the format of the data tables among `children`, or null without one. */
 function dataTableLayout(formats, children, version = 2) {
-    const nodes = [];
-    const visit = (value, path) => {
-        if (value === null || typeof value !== 'object') return;
-        if (formats.has(value)) nodes.push({ path, sourceFormat: formats.get(value), startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 });
-        for (const [key, item] of Object.entries(value)) if (key !== 'attrs' && key !== 'pos') visit(item, `${path}/${key}`);
-    };
-    visit(children, '/children');
+    const nodes = tableFormats(children, formats).map(([path, sourceFormat]) => ({ path: `/children${path}`, sourceFormat, startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 }));
     return nodes.length > 0 ? { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes } : null;
+}
+
+/** `engine` with other methods. An engine can be a class instance, whose methods a spread leaves behind. */
+function overriding(engine, methods) {
+    const own = { ...engine, LAYOUT_VERSION: engine.LAYOUT_VERSION };
+    for (const name of ['parse', 'parseWithLayout', 'treesEqual', 'write']) {
+        if (typeof engine[name] === 'function') own[name] = (...args) => engine[name](...args);
+    }
+    return { ...own, ...methods };
 }
 
 /** `engine` with a `write` that keeps the CSV or TSV tables of `formats`, which the tree alone does not tell from pipe tables. */
 function keepingFormats(engine, formats) {
-    return { ...engine, write(document, settings) {
+    return overriding(engine, { write(document, settings) {
         const layout = settings?.layout === undefined ? dataTableLayout(formats, document.children, engine.LAYOUT_VERSION) : null;
         if (layout !== null) {
             try {
@@ -111,7 +114,7 @@ function keepingFormats(engine, formats) {
             }
         }
         return engine.write(document, settings);
-    } };
+    } });
 }
 
 /**
@@ -411,10 +414,10 @@ export function serializeToCarve(doc, options = {}) {
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
     const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {
-        const writer = { ...engine, write(document, settings) {
+        const writer = overriding(engine, { write(document, settings) {
             const write = () => engine.write(document, settings);
             return restoreHeaders(write(), document, explicit, write);
-        } };
+        } });
         return serializeTree(tree, origins, writer, options);
     }
     return serializeTree(tree, origins, engine, options);
@@ -424,7 +427,7 @@ function serializeTree(tree, origins, engine, options) {
     if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write);
     requireEngine(engine, ['parse']);
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
-    const host = { ...engine, treesEqual: equal };
+    const host = overriding(engine, { treesEqual: equal });
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
     const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;

@@ -642,6 +642,31 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     }
 }
 
+// An empty TSV table keeps its format when the text next to it changes.
+{
+    const source = '> Text\n>\n> {table}\n> ```tsv\n> ```\n'
+    const editor = open(source)
+    after(editor, 'Text')
+    type(editor, '!')
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine, source }), source.replace('Text', 'Text!'))
+    editor.destroy()
+}
+
+// An engine can be a class instance.
+{
+    class Engine {
+        #calls = 0
+        parse(...args) { this.#calls++; return engine.parse(...args) }
+        parseWithLayout(...args) { this.#calls++; return engine.parseWithLayout(...args) }
+        write(...args) { this.#calls++; return engine.write(...args) }
+    }
+    const source = '{table}\n```tsv\nA\tB\na\tb\n```\n\nText\n'
+    const doc = carveToProseMirror(source, { engine: new Engine() })
+    assert.strictEqual(serializeToCarve(doc, { engine: new Engine(), source }), source)
+    doc.content[0].content[1].content[0].content[0].content[0].text = 'a x'
+    assert.strictEqual(serializeToCarve(doc, { engine: new Engine(), source }), source.replace('a\tb', 'a x\tb'))
+}
+
 // The format stays with its table when an edit deletes the one before it.
 {
     const source = '> {table}\n> ```tsv\n> A\tB\n> a\tb\n> ```\n>\n> |= C |\n> | c |\n'
