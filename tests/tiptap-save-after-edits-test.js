@@ -332,6 +332,11 @@ for (const [name, source, edit, expected] of [
             if (node.text === ' foo') editor.view.dispatch(editor.state.tr.delete(pos, pos + 1))
         })
     }, 'a\\ "b" #tag{%%}foo\n'],
+    ['a letter behind a tag, after an underline that ends in an escaped hyphen', '{_a #tag-\\-_} #other foo\n', (editor) => {
+        editor.state.doc.descendants((node, pos) => {
+            if (node.text === ' foo') editor.view.dispatch(editor.state.tr.delete(pos, pos + 1))
+        })
+    }, '{_a #tag-\\-_} #other{%%}foo\n'],
     ['underline over text that ends in a tag', 'a #tag\n', all('toggleUnderline'), '{_a #tag{%%}_}\n'],
     ['code behind a formula with attributes', 'a $`x`{.c}  b\n', all('toggleCode'), '`a `$`x`{.c}`  b`\n'],
 

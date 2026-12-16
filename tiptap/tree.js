@@ -1172,16 +1172,26 @@ const NAME_SOURCE = {
 
 /** Whether the source behind a tag or mention would be read into its name (C2-I-092). The writer escapes text that starts with punctuation. */
 function runsOn(name, children, at, closer) {
-    let tail = textSource(children[at + 1]);
-    const typed = children[at + 1] !== undefined && children[at + 1].type !== 'smart_punctuation';
-    if (typed && (closer === '' || !/^[.-]+$/.test(tail))) return /^[\p{L}\p{N}\p{M}]/u.test(tail);
+    const next = children[at + 1];
+    let part = textSource(next);
+    // The writer cannot escape a lone hyphen or dot in front of the closing underline.
+    let rest = at + 2;
+    while (closer !== '' && rest < children.length && /^[.-]+$/.test(textSource(children[rest]))) rest++;
+    const bare = closer !== '' && rest >= children.length && /^[.-]+$/.test(part) && !/--|\.\./.test(part);
+    if (next !== undefined && next.type !== 'smart_punctuation' && !bare) return /^[\p{L}\p{N}\p{M}]/u.test(part);
+    const parts = [name, part];
     let end = at + 2;
-    while (end < children.length && /^[\w.-]*$/.test(tail) && textSource(children[end]) !== '') tail += textSource(children[end++]);
-    if (end >= children.length) tail += closer;
-    const source = name + tail;
+    while (end < children.length && /^[\w.-]*$/.test(part) && (part = textSource(children[end])) !== '') {
+        parts.push(part);
+        end++;
+    }
+    if (end >= children.length) parts.push(closer);
+    const source = parts.join('');
     const [run] = /^[\w.-]*/.exec(source);
-    if (/^[\p{L}\p{N}\p{M}]/u.test(source.slice(run.length))) return true;
-    return /^[\w-]+(?:\.[\w-]+)*/.exec(run)?.[0].replace(/[.-]+$/, '') !== name;
+    if (/^[\p{L}\p{N}\p{M}]/u.test(source.slice(run.length, run.length + 2))) return true;
+    let { length } = /^[\w-]+(?:\.[\w-]+)*/.exec(run)?.[0] ?? '';
+    while (length > 0 && '.-'.includes(run[length - 1])) length--;
+    return length !== name.length;
 }
 
 /** A tag, mention or symbol right behind a word is plain text in Carve. An empty comment keeps the text behind a tag or mention out of its name. */
