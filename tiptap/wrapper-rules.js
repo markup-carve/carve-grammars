@@ -8,6 +8,8 @@ const families = new Map([
     ['listItem', 'item'], ['taskItem', 'item'],
 ]);
 const family = node => families.get(node.type.name);
+// The containers besides lists and quotes that Carve writes an attribute line for.
+const attributed = new Set(['carveAdmonition', 'carveDiv', 'carveDirective', 'carveCaptioned', 'carveDefinitionList', 'carveFigureGroup', 'table']);
 const authored = node => node.attrs.carve?.attrs;
 const container = node => node.isBlock && !node.isTextblock && !node.isLeaf;
 
@@ -76,8 +78,10 @@ function retainedBlocks(tr, positions, wrapper, start) {
     const found = [];
     let empty = null;
     const add = (pos) => {
+        const node = tr.doc.nodeAt(pos);
         const $inside = tr.doc.resolve(pos + 1);
-        if (tr.doc.nodeAt(pos).isLeaf || $inside.node(-1).type.name === 'carveCaption' || anchorable($inside)) found.push(pos);
+        if (container(node) && !attributed.has(node.type.name)) return;
+        if (node.isLeaf || $inside.node(-1).type.name === 'carveCaption' || anchorable($inside)) found.push(pos);
     };
     wrapper.descendants((node, offset) => {
         if (family(node)) return true;

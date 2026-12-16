@@ -73,9 +73,6 @@ function pastedBlocks(slice, schema) {
             node.forEach((block) => blocks.push(block.isTextblock ? block.type.create(block.attrs, plainInline(block.content, schema), block.marks) : block));
         } else if (node.type.name === 'carveCaptioned' && !node.type.validContent(node.content)) {
             node.forEach(take);
-        } else if (node.isTextblock && !(node.type.spec.group ?? '').split(' ').includes('block')) {
-            // A title or a term is only a block inside its owner.
-            blocks.push(schema.nodes.paragraph.create(null, node.content));
         } else if (node.isTextblock && node.attrs.carve?.role) {
             // Only the role from the copied context goes; authored classes and ids stay.
             const { role, ...carve } = node.attrs.carve;
@@ -93,7 +90,10 @@ function pastedBlocks(slice, schema) {
             };
             // An invalid wrapper gives its children; a valid child (a rule, a list) stays whole.
             const unwrap = (candidate) => {
-                if (valid(candidate) || candidate.isTextblock || candidate.isLeaf) blocks.push(candidate);
+                // A title or a term is only a block inside its owner.
+                if (candidate.isTextblock && !(candidate.type.spec.group ?? '').split(' ').includes('block')) {
+                    blocks.push(schema.nodes.paragraph.create(null, candidate.content));
+                } else if (valid(candidate) || candidate.isTextblock || candidate.isLeaf) blocks.push(candidate);
                 else candidate.forEach(unwrap);
             };
             unwrap(node);
@@ -386,7 +386,7 @@ export function repairNumbers(transactions, old, state) {
         numbered.add(parent);
         // Letters right behind the number sign would read as a tag.
         const next = parent.maybeChild(index + 1);
-        if (next?.isText && /^[A-Za-z0-9_-]/.test(next.text)) tr.insertText(' ', at + node.nodeSize);
+        if (next?.isText && next.marks.every(mark => mark.type.name === 'carveTextData') && /^[A-Za-z0-9_-]/.test(next.text)) tr.insertText(' ', at + node.nodeSize);
         if (node.marks.length) tr.replaceWith(at, at + node.nodeSize, node.mark([]));
     });
     return tr.docChanged ? tr : null;

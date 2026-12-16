@@ -727,3 +727,11 @@ check('::: note "News"\nBody\n:::\n\n![a](a.png)\n^ Caption\n', ({ positions, co
     paste(html, text);
     commands.insertContent('x');
 }, '::: note "News"\nBody\n:::\n\nNex\n\naption\n');
+check('{#q}\n> {#u}\n> :: Term\n> : Example\n', ({ commands }) => {
+    commands.setNodeSelection(1);
+    commands.lift('blockquote');
+}, '{#u}\n:: Term\n: {#q}\n  Example\n');
+check('{#old}\n== Title\n', ({ commands }) => commands.setContent('<h2>New</h2><p>Title</p>'), '== New\n\nTitle\n');
+check('![a](a.png)\n^ Fig #*hello*\n\nText\n', ({ positions, commands }) => {
+    commands.insertContentAt(positions('text', 'Text')[0] + 4, 'x');
+}, '![a](a.png)\n^ Fig #*hello*\n\nTextx\n');

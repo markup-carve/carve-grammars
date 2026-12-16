@@ -27,19 +27,24 @@ function authoredIds(doc) {
     return ids;
 }
 
-// A join can delete a block and insert its text again in one replacement.
+// Joining into a quote or list deletes a block and inserts its text, and nothing else, behind the block before it.
 function reinserted(node, pos, transactions) {
     const steps = transactions.flatMap(tr => tr.steps);
     const mapping = new Mapping(steps.map(step => step.getMap()));
     let found = null;
     steps.forEach((step, index) => {
         const start = mapping.slice(0, index).map(pos + 1);
-        if (found !== null || !(step instanceof ReplaceStep) || step.from > start || step.to < start + node.content.size) return;
+        if (found !== null || !(step instanceof ReplaceStep) || !step.slice.openStart
+            || step.from >= start || step.to !== start + node.content.size + 1) return;
+        let joined = null;
+        let blocks = 0;
         step.slice.content.descendants((block, offset) => {
-            const { content } = block;
-            if (!block.isTextblock || content.size < node.content.size || !content.cut(content.size - node.content.size).eq(node.content)) return;
-            found = mapping.slice(index + 1).map(step.from - step.slice.openStart + offset + content.size);
+            if (!block.isTextblock) return true;
+            blocks++;
+            if (block.content.eq(node.content)) joined = step.from - step.slice.openStart + offset + 1 + block.content.size;
+            return false;
         });
+        if (joined !== null && blocks === 1) found = mapping.slice(index + 1).map(joined, -1);
     });
     return found;
 }

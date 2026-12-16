@@ -11,7 +11,7 @@ const sources = {
     lists: '{#l}\n- One\n- {#i}\n  Two\n\n  - Nested\n- Three\n\n. A\n. B\n\n- [x] done\n- [ ] open\n\nMid\n',
     hidden: '---\ntitle: T\n---\n\n%% note\n\nVisible\n\n```=html\n<b>x</b>\n```\n\nText ![in](b.png) and $`x` more\n\n{#c}\n``` js\ncode\n```\n\nLast\n',
     tables: '|= A |= B |\n| a | ![i](i.png) |\n^ Table cap\n\n::: note "News"\nBody\n\n- item\n:::\n\n:: Term\n:  Def\n\nTail\n',
-    wrapped: '{#q}\n> {#n}\n> ::: note "News"\n> Body\n> :::\n\n{#r}\n***\n\n{#s}\n> :: Term\n> :  Def\n\n{#t}\n> {#u}\n> | a | b |\n\n{#x}\n- > ![a](a.png)\n  > ^ Fig #: one\n\nText\n\n![b](b.png)\n^ Fig #: two\n',
+    wrapped: '{#q}\n> {#n}\n> ::: note "News"\n> Body\n> :::\n\n{#r}\n***\n\n{#s}\n> {#v}\n> :: Term\n> :  Def\n\n{#t}\n> {#u}\n> | a | b |\n\n{#x}\n- > ![a](a.png)\n  > ^ Fig #: one\n\nText\n\n![b](b.png)\n^ Fig #*: two*\n',
     quote: '{#q}\n> Quoted *text*\n>\n> Second\n^ Author\n\nAfter\n\n$$`a+b`\n^ Formula\n',
 };
 
