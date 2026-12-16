@@ -316,7 +316,26 @@ for (const [name, source, edit, expected] of [
     ['the space deleted between a tag and a dash before a dot', '#tag --.com\n', (editor) => {
         editor.view.dispatch(editor.state.tr.delete(2, 3))
     }, '#tag{%%}--.com\n'],
+    ['a letter behind a tag, after a tag with a dash and two dots', '#tag--..com #other foo\n', (editor) => {
+        editor.state.doc.descendants((node, pos) => {
+            if (node.text === ' foo') editor.view.dispatch(editor.state.tr.delete(pos, pos + 1))
+        })
+    }, '#tag--..com #other{%%}foo\n'],
     ['code behind a formula with attributes', 'a $`x`{.c}  b\n', all('toggleCode'), '`a `$`x`{.c}`  b`\n'],
+
+    // A quote turns with the text beside it.
+    ['the space deleted before a quoted word', 'say "hi" now\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(4, 5))
+    }, 'say"hi" now\n'],
+    ['a letter typed before a single quote', "it's 'so' ok\n", (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText('x', 6))
+    }, "it's x'so' ok\n"],
+    ['a quoted word deleted', 'say "hi" now\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(6, 8))
+    }, 'say "" now\n'],
+    ['a space typed inside a contraction', "it's\n", (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText(' ', 3))
+    }, "it 's\n"],
 
     // An abbreviation is a whole word.
     ['a letter typed behind an abbreviation', 'HTML it\n\n*[HTML]: Hyper\n', (editor) => {
@@ -443,6 +462,7 @@ for (const children of [
     [{ type: 'code', value: 'a' }, { type: 'code', value: 'b' }],
     [{ type: 'math', display: false, value: 'x' }, { type: 'code', value: 'b' }],
     [{ type: 'abbreviation', key: 'HTML', namespace: 'abbr', expansion: 'H' }, { type: 'text', value: 'x' }],
+    [{ type: 'text', value: 'x' }, { type: 'smart_punctuation', kind: 'left_double_quote', glyph: '“', source: '"' }],
 ]) {
     const paragraph = { type: 'paragraph', children }
     const note = { type: 'admonition', kind: 'note', title: children, children: [paragraph] }

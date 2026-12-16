@@ -1133,6 +1133,35 @@ function separateInlines(children) {
     joinCode(children);
     partNames(children);
     breakAbbreviations(children);
+    turnQuotes(children);
+}
+
+const QUOTES = {
+    '"': { open: ['left_double_quote', '“'], close: ['right_double_quote', '”'] },
+    "'": { open: ['left_single_quote', '‘'], close: ['right_single_quote', '’'] },
+};
+
+const textSource = (node) => ({ text: node?.value, abbreviation: node?.key, smart_punctuation: node?.source })[node?.type] ?? '';
+
+/** A straight quote takes its direction from the characters beside it (C2-I-104, C2-I-105). */
+function turnQuotes(children) {
+    const nodes = children.filter((node) => !(node.type === 'comment' && node.form === 'braced') && !(node.type === 'text' && node.value === ''));
+    let opened = false;
+    for (const [at, node] of nodes.entries()) {
+        if (Array.isArray(node.children)) turnQuotes(node.children);
+        const quote = node.type === 'smart_punctuation' && Object.hasOwn(QUOTES, node.source) ? QUOTES[node.source] : undefined;
+        if (quote === undefined) {
+            opened = false;
+            continue;
+        }
+        const before = nodes[at - 1];
+        const left = before?.type === 'smart_punctuation' ? '' : textSource(before);
+        const right = textSource(nodes[at + 1]);
+        const opens = before === undefined || opened || ['soft_break', 'hard_break'].includes(before.type) || /[\s([{=:“‘]$/u.test(left);
+        const apostrophe = node.source === "'" && (/^[0-9]/.test(right) || (!opens && /[\p{L}\p{N}]$/u.test(left) && /^[\p{L}\p{N}]/u.test(right)));
+        opened = opens && !apostrophe;
+        [node.kind, node.glyph] = apostrophe ? ['apostrophe', '’'] : opens ? quote.open : quote.close;
+    }
 }
 
 const NAME_SOURCE = {
@@ -1142,7 +1171,7 @@ const NAME_SOURCE = {
 };
 
 function goesOn(node, word) {
-    return word.test({ text: node?.value, abbreviation: node?.key, smart_punctuation: node?.source }[node?.type] ?? '');
+    return word.test(textSource(node));
 }
 
 /** A tag, mention or symbol right behind a word is plain text in Carve. An empty comment keeps the text behind a tag or mention out of its name. */
@@ -1162,8 +1191,8 @@ function partNames(children) {
             for (const key of ['name', 'target', 'kind']) delete node[key];
         } else if (node.type !== 'symbol') {
             const next = children[at + 1];
-            const dash = next?.type === 'smart_punctuation' && next.source?.startsWith('-');
-            if (dash ? goesOn(children[at + 2], /^[._-]*[\p{L}\p{N}\p{M}_-]/u) : goesOn(next, /^[\p{L}\p{N}\p{M}]/u)) {
+            const dash = next?.type === 'smart_punctuation' && /^-+$/.test(next.source ?? '');
+            if (dash ? goesOn(children[at + 2], /^(?:\.?[_-])*\.?[\p{L}\p{N}\p{M}_]/u) : goesOn(next, /^[\p{L}\p{N}\p{M}]/u)) {
                 children.splice(++at, 0, { type: 'comment', form: 'braced', value: '' });
             }
         }
@@ -1223,7 +1252,7 @@ function breakAbbreviations(children) {
 /** Whether loaded content is spelled some other way (a caption that starts with a comment, a host's own tree), so a save keeps it. */
 function isLoose(children, type, caption) {
     if (type === 'line' && hasInnerBreak({ children })) return true;
-    const suspect = (nodes) => nodes.some((node, at) => ['comment', 'abbreviation', 'code', 'raw_inline', 'tag', 'mention', 'symbol'].includes(node.type) || (['soft_break', 'hard_break'].includes(node.type) && nodes[at + 1]?.type === 'soft_break') || (node.type === 'text' && /^[ \t]|[ \t]$|^$/.test(node.value)) ||
+    const suspect = (nodes) => nodes.some((node, at) => ['comment', 'abbreviation', 'code', 'raw_inline', 'tag', 'mention', 'symbol', 'smart_punctuation'].includes(node.type) || (['soft_break', 'hard_break'].includes(node.type) && nodes[at + 1]?.type === 'soft_break') || (node.type === 'text' && /^[ \t]|[ \t]$|^$/.test(node.value)) ||
         (Array.isArray(node.children) && suspect(node.children)));
     return suspect(children) && JSON.stringify(tidyInlines(clean(children), type, false, caption)) !== JSON.stringify(clean(children));
 }
