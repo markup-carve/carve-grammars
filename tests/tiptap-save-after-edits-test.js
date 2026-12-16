@@ -367,6 +367,17 @@ for (const [name, source, edit, expected] of [
     assert.deepStrictEqual([links(true), links(false)], [[true, true], [false, true]])
 }
 
+// A host's own textblock may have no attributes, and its tree may hold two soft breaks in a row.
+{
+    const Plain = TiptapNode.create({ name: 'plain', group: 'block', content: 'inline*', parseHTML: () => [], renderHTML: () => ['p', 0] })
+    const editor = new Editor({ extensions: [CarveKit, Plain], content: carveToProseMirror('One\n\nTwo\n', { engine }) })
+    editor.chain().selectAll().setNode('plain').run()
+    assert.deepStrictEqual([0, 1].map((at) => editor.state.doc.child(at).type.name), ['plain', 'plain'])
+    editor.destroy()
+    const tree = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a' }, { type: 'soft_break' }, { type: 'soft_break', id: 's' }, { type: 'text', value: 'b' }] }] }
+    assert.ok(engine.treesEqual(proseMirrorToTree(treeToProseMirror(tree)), tree))
+}
+
 // A cleared table cell keeps the id of its paragraph.
 {
     const table = engine.parse('| a |\n')

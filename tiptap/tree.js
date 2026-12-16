@@ -1125,7 +1125,7 @@ function tidyInlines(children, type, spaces = false, caption = false) {
 /** Whether loaded content is spelled some other way (a caption that starts with a comment, a host's own tree), so a save keeps it. */
 function isLoose(children, type, caption) {
     if (type === 'line' && hasInnerBreak({ children })) return true;
-    const suspect = (nodes) => nodes.some((node) => node.type === 'comment' || (node.type === 'text' && /^[ \t]|[ \t]$|^$/.test(node.value)) ||
+    const suspect = (nodes) => nodes.some((node, at) => node.type === 'comment' || (node.type === 'soft_break' && nodes[at + 1]?.type === 'soft_break') || (node.type === 'text' && /^[ \t]|[ \t]$|^$/.test(node.value)) ||
         (Array.isArray(node.children) && suspect(node.children)));
     return suspect(children) && JSON.stringify(tidyInlines(clean(children), type, false, caption)) !== JSON.stringify(clean(children));
 }

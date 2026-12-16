@@ -52,7 +52,7 @@ export const CarveBlockCommands = Extension.create({
                 if (dispatch) {
                     // Back to front, so the earlier positions stay valid.
                     for (const { node, pos } of changes.reverse()) {
-                        const carve = 'carve' in type.spec.attrs ? { carve: node.attrs.carve } : {};
+                        const carve = type.spec.attrs?.carve !== undefined ? { carve: node.attrs.carve } : {};
                         tr.setBlockType(pos + 1, pos + 1, type, { ...carve, ...attributes });
                     }
                 }
