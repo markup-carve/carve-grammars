@@ -75,18 +75,25 @@ function dataTablesOf(tree, layout) {
  */
 function pairFormats(formats, tree, origins, original, layout) {
     const facts = new Map();
+    // The blocks around a fact: only these are worth matching.
+    const holders = new Set();
     for (const { path, sourceFormat, fenced } of layout?.nodes ?? []) {
-        const format = sourceFormat === 'csv' || sourceFormat === 'tsv' ? { sourceFormat } : fenced === true ? { fenced } : null;
-        if (format !== null) facts.set(path.slice(1).split('/').reduce((at, key) => at?.[key], original), format);
+        const format = sourceFormat === 'csv' || sourceFormat === 'tsv' ? sourceFormat : fenced === true ? 'fenced' : null;
+        if (format === null) continue;
+        let node = original;
+        for (const key of path.slice(1).split('/')) {
+            holders.add(node);
+            node = node?.[key];
+        }
+        facts.set(node, format);
     }
-    if (facts.size === 0) return;
     const pair = (node, old) => {
-        if (node === null || old === null || typeof node !== 'object' || typeof old !== 'object' || node.type !== old.type) return;
+        if (node.type !== old?.type) return;
         const format = facts.get(old);
-        if (format !== undefined && !formats.has(node) && (node.type !== 'table' || isDelimited(node))) formats.set(node, format.sourceFormat ?? 'fenced');
-        for (const [child, was] of pairUp(node.children ?? [], old.children ?? [])) pair(child, was);
+        if (format !== undefined && !formats.has(node) && (node.type !== 'table' || isDelimited(node))) formats.set(node, format);
+        if (holders.has(old)) for (const [child, was] of pairUp(node.children ?? [], old.children ?? [])) pair(child, was);
     };
-    for (const [at, node] of tree.children.entries()) if (Number.isInteger(origins[at])) pair(node, original.children[origins[at]] ?? null);
+    if (facts.size > 0) for (const [at, node] of tree.children.entries()) pair(node, original.children[origins[at]]);
 }
 
 /** `node` as text that ignores positions and the order of its fields. */
@@ -107,7 +114,8 @@ function pairUp(nodes, olds) {
     const left = new Map();
     for (const old of olds) {
         const key = nodeKey(old);
-        left.set(key, [...(left.get(key) ?? []), old]);
+        if (left.has(key)) left.get(key).push(old);
+        else left.set(key, [old]);
     }
     const open = nodes.filter((node) => {
         const same = left.get(nodeKey(node))?.shift();
@@ -115,7 +123,14 @@ function pairUp(nodes, olds) {
         return same === undefined;
     });
     const rest = new Set([...left.values()].flat());
-    const byType = (list) => list.reduce((map, node) => map.set(node.type, [...(map.get(node.type) ?? []), node]), new Map());
+    const byType = (list) => {
+        const groups = new Map();
+        for (const node of list) {
+            if (groups.has(node.type)) groups.get(node.type).push(node);
+            else groups.set(node.type, [node]);
+        }
+        return groups;
+    };
     const before = byType(olds.filter((old) => rest.has(old)));
     for (const [type, list] of byType(open)) {
         const same = before.get(type) ?? [];
@@ -179,7 +194,7 @@ function keepingFormats(engine, formats) {
  * runs of unchanged blocks keep their source, the other runs are written by the engine. An edited
  * CSV or TSV table keeps its format.
  */
-function splice(tree, origins, original, source, engine, writeOptions) {
+function splice(tree, origins, original, openers, source, engine, writeOptions) {
     const before = original.children ?? [];
     const after = tree.children ?? [];
     if (before.length === 0 || before.some((node) => node.pos?.startOffset === undefined)) return null;
@@ -225,7 +240,7 @@ function splice(tree, origins, original, source, engine, writeOptions) {
             const end = offsets.get(olds[0].pos?.endOffset);
             if (start !== undefined && end !== undefined) out = numberedMarkers(out, source.slice(start, end));
         }
-        out = fenceLengths(out, run, olds, (old) => source.slice(offsets.get(old.pos?.startOffset), offsets.get(old.pos?.endOffset)), engine);
+        out = fenceLengths(out, run, run.map((node, at) => (before[origins[index + at]]?.type === node.type ? openers.get(origins[index + at]) : undefined)), engine);
         // A run that replaces its old blocks one for one, each keeping its type, stands where they stood.
         const aligned = olds.length === run.length && olds.length > 0 && olds.every((node, at) => node.type === run[at].type);
         parts.push({ text: out, first: aligned ? from : -1, last: aligned ? from + olds.length - 1 : -1 });
@@ -354,11 +369,9 @@ function numberedMarkers(text, old) {
     return out.join('\n');
 }
 
-/** `text`, the source of `run`, with the fences of its blocks as long as in the blocks they came from. The writer makes them as short as it can. */
-function fenceLengths(text, run, olds, sourceOf, engine) {
-    const FENCED = new Set(['code_block', 'raw_block', 'div', 'admonition', 'table']);
-    const wanted = new Map(pairUp(run, olds).filter(([node]) => FENCED.has(node.type)).map(([node, old]) => [node, openingFence(sourceOf(old))]));
-    if (![...wanted.values()].some((fence) => fence?.[1].length > 3)) return text;
+/** `text`, the source of `run`, with a fence at least as long as the one in `fences` for each block. The writer makes them as short as it can. */
+function fenceLengths(text, run, fences, engine) {
+    if (!fences.some((fence) => fence?.length > 3)) return text;
     const written = engine.parse(text).children ?? [];
     if (written.length !== run.length) return text;
     const offsets = stringOffsets(text);
@@ -366,18 +379,13 @@ function fenceLengths(text, run, olds, sourceOf, engine) {
     for (let at = run.length - 1; at >= 0; at--) {
         const start = offsets.get(written[at].pos?.startOffset);
         const end = offsets.get(written[at].pos?.endOffset);
-        if (wanted.get(run[at]) && start !== undefined && end !== undefined) {
-            out = out.slice(0, start) + fenceLength(out.slice(start, end), wanted.get(run[at])[1]) + out.slice(end);
-        }
+        if (fences[at] && start !== undefined && end !== undefined) out = out.slice(0, start) + fenceLength(out.slice(start, end), fences[at]) + out.slice(end);
     }
     return out;
 }
 
-/** The opening fence of a block, behind its attribute lines. */
-const openingFence = (text) => /^(?:\{.*\}[ \t]*\r?\n)*(`{3,}|:{3,})/.exec(text);
-
 function fenceLength(block, fence) {
-    const now = openingFence(block);
+    const now = /^(?:\{.*\}\n)*(`{3,}|:{3,})/.exec(block);
     if (now === null || fence[0] !== now[1][0] || fence.length <= now[1].length) return block;
     // A caption can follow the closing fence.
     const close = `${block}\n`.lastIndexOf(`\n${now[1]}\n`);
@@ -522,20 +530,25 @@ function serializeTree(tree, origins, engine, options, formats) {
     const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
     if (equal(tree, original)) return options.source;
     pairFormats(formats, tree, origins, original, withLayout?.layout);
+    const openers = new Map();
+    for (const { path, openerRaw } of withLayout?.layout?.nodes ?? []) {
+        const at = /^\/children\/(\d+)$/.exec(path)?.[1];
+        if (at !== undefined && openerRaw) openers.set(Number(at), openerRaw);
+    }
     let full;
     try {
         full = writeSpellable(engine, tree, options.write);
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
-            const kept = splice(tree, origins, original, options.source, host, options.write);
+            const kept = splice(tree, origins, original, openers, options.source, host, options.write);
             if (kept !== null && equal(engine.parse(kept, options.parse), tree)) return kept;
         } catch {
             throw error;
         }
         throw error;
     }
-    const spliced = splice(tree, origins, original, options.source, host, options.write);
+    const spliced = splice(tree, origins, original, openers, options.source, host, options.write);
     if (spliced === null || spliced === full) return full;
     return equal(engine.parse(spliced, options.parse), engine.parse(full, options.parse)) ? spliced : full;
 }

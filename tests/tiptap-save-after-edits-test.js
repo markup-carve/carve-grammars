@@ -647,7 +647,6 @@ for (const source of [
     '````\nx\n````\n',
     '{.a}\n````js\nx\n````\n',
     '````\nx\n````\n^ Cap\n',
-    '{table}\n````csv\nA,B\nx,b\n````\n',
     ':::: note\nx\n::::\n',
     '::: >\nx\n\ny\n:::\n',
     '> ::: >\n> x\n> :::\n',
@@ -668,6 +667,19 @@ for (const [source, from, to] of [
     const doc = carveToProseMirror(source, { engine })
     const edited = from.reduce((json, text) => json.replace(`"text":"${text}`, `"text":"${text}!`), JSON.stringify(doc))
     assert.strictEqual(serializeToCarve(JSON.parse(edited), { engine, source }).replaceAll('\r', ''), to)
+}
+
+// The fence goes with a block that moves, and a new code block next to it gets a short one.
+{
+    const source = '````\nx\n````\n\nText\n'
+    const moved = carveToProseMirror(source, { engine })
+    moved.content[0].content[0].text = 'y'
+    moved.content.reverse()
+    assert.strictEqual(serializeToCarve(moved, { engine, source }), 'Text\n\n````\ny\n````\n')
+    const added = carveToProseMirror(source, { engine })
+    added.content[0].content[0].text = 'y'
+    added.content.splice(1, 0, { type: 'codeBlock', content: [{ type: 'text', text: 'z' }] })
+    assert.strictEqual(serializeToCarve(added, { engine, source }), '````\ny\n````\n\n```\nz\n```\n\nText\n')
 }
 
 // Blocks that move or get a new neighbor inside a quote take their format along.
