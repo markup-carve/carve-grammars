@@ -564,6 +564,10 @@ for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two']
     assert.strictEqual(proseMirrorToTree(front).children[0].children[1].id, 't1')
     assert.strictEqual(serializeToCarve(front, { engine }), '*One* {% c %}\n')
 
+    // At the start of a line it goes, and the comment stays as it is.
+    const wrapped = { type: 'doc', content: [{ type: 'paragraph', content: [text, { type: 'carveSoftBreak' }, space, { ...comment, attrs: { carve: { ...comment.attrs.carve, value: 'a %} b' } } }] }] }
+    assert.strictEqual(serializeToCarve(wrapped, { engine }), 'One\n%% a %} b\n')
+
     // A loaded title keeps an empty last line.
     const broken = [{ type: 'text', value: 'One' }, { type: 'soft_break', id: 's' }]
     const loaded = { type: 'document', astVersion: '3.0', children: [{ type: 'admonition', kind: 'note', title: broken, children: [] }] }

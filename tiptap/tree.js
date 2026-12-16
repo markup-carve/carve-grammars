@@ -1124,9 +1124,10 @@ function saveTextblock(pm, ctx, ptr) {
 function tidyInlines(children, type, spaces = false, caption = false) {
     // Only a data fence can hold a cell that ends in a space, so a typed one would rewrite the whole table.
     if (type === 'cell_paragraph' && !spaces) dropTrailingSpaces(children);
-    closeLineComments(children);
-    separateInlines(children);
+    // Before the comments: a space that goes anyway is no reason to brace one.
     const tidy = spaces || type === 'line' ? children : withoutEdgeSpaces(children);
+    closeLineComments(tidy);
+    separateInlines(tidy);
     if (type === 'paragraph' && !caption && tidy[0]?.type === 'comment' && tidy[0].form === 'line') brace(tidy[0]);
     return tidy;
 }
