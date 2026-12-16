@@ -1,6 +1,7 @@
 import { Editor } from '@tiptap/core';
 import * as engine from '@markup-carve/carve';
 import { Slice } from '@tiptap/pm/model';
+import { CellSelection } from '@tiptap/pm/tables';
 import { ReplaceAroundStep } from '@tiptap/pm/transform';
 import { CarveKit, carveToProseMirror, serializeToCarve } from '../index.js';
 
@@ -986,3 +987,13 @@ check('![a](a.png)\n^ Caption\n\nAfter\n\n> %% Secret note\n', ({ positions, com
     if (view.state.doc.child(0).textContent.includes('Secret')) throw Error('the comment is visible');
     commands.undo();
 });
+check('| abc | def |\n\n%% hidden\n', ({ positions, view, copy, paste }) => {
+    const clipboard = copy(positions('carveComment')[0]);
+    view.dispatch(view.state.tr.setSelection(CellSelection.create(view.state.doc, ...positions('tableCell'))));
+    paste(...clipboard);
+});
+check('![a](a.png)\n^ First\n\n![b](b.png)\n^ Second\n', ({ positions, commands, key, view }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Second')[0] + 1 });
+    key('Enter');
+    view.dispatch(view.state.tr.insertText('X'));
+}, 'Xecond\n');

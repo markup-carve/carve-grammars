@@ -433,7 +433,10 @@ export function repairFigures(transactions, old, state) {
             tr.step(new ReplaceAroundStep(pos, pos + node.nodeSize, pos + 1, end, new Slice(Fragment.from(blocks.slice(1)), 0, 0), 0));
         } else tr.replaceWith(pos, pos + node.nodeSize, blocks);
         if (blocks.length && from > pos && from < pos + node.nodeSize && blocks[0].isTextblock) {
-            tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1 + blocks[0].content.size)));
+            // The caret stays before the text that followed it.
+            const inBody = from < caption;
+            const offset = blocks[0] === node.firstChild ? (inBody ? from - pos - 2 : blocks[0].content.size) : inBody ? 0 : from - caption - 2;
+            tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1 + Math.max(0, Math.min(offset, blocks[0].content.size)))));
         }
     }
     if (pasted) openNestedGroups(tr);

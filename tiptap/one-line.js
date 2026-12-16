@@ -150,7 +150,10 @@ function asPasted(content) {
 export function transformPasted(slice, view) {
     const { schema, selection } = view.state;
     if (selection instanceof CellSelection && !slice.content.firstChild?.type.spec.tableRole) {
-        const paragraph = schema.nodes.paragraph.create(null, inlineContent(slice.content, schema, slice.openStart));
+        const content = inlineContent(slice.content, schema, slice.openStart);
+        // Nothing to show, so nothing to replace the cells with.
+        if (!content.size) return Slice.empty;
+        const paragraph = schema.nodes.paragraph.create(null, content);
         return new Slice(Fragment.from(paragraph), 1, 1);
     }
     const closed = closeFigures(slice.content, slice.openStart, slice.openEnd);

@@ -1,3 +1,4 @@
+import { CellSelection } from '@tiptap/pm/tables';
 import { Extension } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
@@ -277,7 +278,7 @@ export const CarveEditingRules = Extension.create({
                     };
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
-                handlePaste: (view, event, slice) => pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
+                handlePaste: (view, event, slice) => (view.state.selection instanceof CellSelection && !slice.size) || pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
                 handleTextInput(view, from, to, text) {
                     if (from === to && besideFigure(view, text)) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
