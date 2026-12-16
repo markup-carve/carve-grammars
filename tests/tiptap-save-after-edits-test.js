@@ -11,7 +11,7 @@ for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'E
 const { Editor, Node: TiptapNode } = await import('@tiptap/core')
 const { NodeSelection, TextSelection } = await import('@tiptap/pm/state')
 const engine = await import('@markup-carve/carve')
-const { CarveKit, carveToProseMirror, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve, treeToProseMirror } = await import('../tiptap/index.js')
+const { CarveKit, carveToProseMirror, proseMirrorPointer, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve, treeToProseMirror } = await import('../tiptap/index.js')
 
 function open(source) {
     const element = document.createElement('div')
@@ -181,12 +181,28 @@ for (const [name, source, edit, expected] of [
         editor.commands.addRowAfter()
         editor.commands.goToNextCell()
         type(editor, ' text')
-        assert.strictEqual(engine.parse(serializeToCarve(editor.getJSON(), { engine })).children[0].children[1].children[1].children[0].children[0].children[0].value, ' text')
-    }, null],
+    }, '|= A |\n| a |\n| text |\n'],
     ['a space typed at the end of a title', '::: note "News"\nx\n:::\n', (editor) => {
         after(editor, 'News')
         type(editor, ' ')
     }, '::: note "News"\nx\n:::\n'],
+    ['a space typed at the end of a table cell', '|= A |= B |\n| a | b |\n', (editor) => {
+        after(editor, 'a')
+        type(editor, ' ')
+    }, '|= A |= B |\n| a | b |\n'],
+    ['a space in front of bold text in an aligned table', '|= A |={>} B |\n| *a* | b |\n', (editor) => {
+        after(editor, 'A')
+        editor.commands.goToNextCell()
+        editor.commands.goToNextCell()
+        editor.view.dispatch(editor.state.tr.insert(editor.state.selection.from, editor.schema.text(' ')))
+    }, '|= A |={>} B |\n| *a* | b |\n'],
+    ['a data table cell that was loaded with a space', '{table}\n```csv\nA,B\na ,b\n```\n', (editor) => {
+        after(editor, 'b')
+        type(editor, 'x')
+    }, '{table}\n```csv\nA,B\na ,bx\n```\n'],
+    ['a space behind a hard break inside a mark', '{+a\\\nb+}\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText(' ', 3))
+    }, '{+a\\\nb+}\n'],
     ['a space typed at the end of a comment', '%% note\n', (editor) => {
         after(editor, 'note')
         type(editor, ' ')
@@ -270,6 +286,108 @@ for (const [name, source, edit, expected] of [
     ['a definition used inside a block kept whole', '*[HTML]: Hyper\n\n::box[HTML]\n\nEnd\n', (editor) => {
         editor.commands.deleteRange({ from: 0, to: editor.state.doc.firstChild.nodeSize })
     }, '::box[HTML]\n\nEnd\n'],
+    // Code over mixed content.
+    ['code over text beside code', '`x` b `y`{.c}\n', all('toggleCode'), '`x b y`{.c}\n'],
+    ['code over quotes and a dash', 'a "b" -- c\n', all('toggleCode'), '`a "b" -- c`\n'],
+    ['code over bold text with code', 'a *b `x` c* d\n', all('toggleCode'), '`a `*`b x c`*` d`\n'],
+    ['code over a formula between words', 'a $`x^2` c\n', all('toggleCode'), '`a `$`x^2` `c`\n'],
+    ['code over a formula and the text right behind it', '$`x`b\n', all('toggleCode'), '$`x`{%%}`b`\n'],
+    ['code over a formula, literal text and raw text', '$`x`b!`y`c`z`{=html}\n', all('toggleCode'), '$`x`{%%}`b`!`y`{%%}`c`{%%}`z`{=html}\n'],
+    ['code over an admonition title', '::: note "a `b` c"\nBody\n:::\n', all('toggleCode'), '::: note "`a b c`"\n`Body`\n:::\n'],
+
+    ['text typed behind a line comment in a title', '::: note "Title %% hi"\nB\n:::\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insert(editor.state.doc.firstChild.firstChild.nodeSize, editor.schema.text('new')))
+    }, '::: note "Title{% hi %}new"\nB\n:::\n'],
+    ['a space typed behind a line comment in a title', '::: note "Title %% foo %} bar"\nB\n:::\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insert(editor.state.doc.firstChild.firstChild.nodeSize, editor.schema.text(' ')))
+    }, '::: note "Title %% foo %} bar"\nB\n:::\n'],
+    ['a space typed behind a line comment in a paragraph', 'One %% foo %} bar\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insert(editor.state.doc.firstChild.nodeSize - 1, editor.schema.text(' ')))
+    }, 'One %% foo %} bar\n'],
+    ['a space typed in front of a line comment in a title', '::: note "Title %% hi"\nB\n:::\n', (editor) => {
+        after(editor, 'Title')
+        type(editor, ' ')
+    }, '::: note "Title %% hi"\nB\n:::\n'],
+    ['a space typed between bold text and a line comment', 'One *two* %% hi\n', (editor) => {
+        const at = editor.state.doc.firstChild.nodeSize - 2
+        editor.view.dispatch(editor.state.tr.insert(at, editor.schema.text(' ')))
+    }, 'One *two* %% hi\n'],
+    ['a second line in a comment behind a list', '- a\n\n\n{.c}\n%% x\n- b\n', (editor) => {
+        after(editor, 'x')
+        type(editor, '\ny')
+    }, '- a\n\n%%%\nx\ny\n%%%\n\n\n\n{.c}\n- b\n'],
+
+    // A tag or mention ends where a word goes on.
+    ['a letter typed behind a tag', 'a #tag b\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText('s', 4))
+    }, 'a #tag{%%}s b\n'],
+    ['a letter typed behind a mention', '@me\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText('s', 2))
+    }, '@me{%%}s\n'],
+    ['the space deleted between words, a tag, a mention and a symbol', 'a #tag @me :smile: b\n', (editor) => {
+        for (const at of [6, 4, 2]) editor.view.dispatch(editor.state.tr.delete(at, at + 1))
+    }, 'a#tag@me:smile: b\n'],
+    ['a space typed before code at the start of a wrapped line', 'a\n`b`\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText(' ', 3))
+    }, 'a\n`b`\n'],
+
+    ['code over a tag with a dash behind it', 'a #tag-- b\n', all('toggleCode'), '`a `#tag`-- b`\n'],
+    ['the space deleted between a tag and a dash', '#tag --b\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(2, 3))
+    }, '#tag{%%}--b\n'],
+    ['the space deleted between a tag and a dash before a dot', '#tag --.com\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(2, 3))
+    }, '#tag{%%}--.com\n'],
+    ['a letter behind a tag, after a tag with a dash and two dots', '#tag--..com #other foo\n', (editor) => {
+        editor.state.doc.descendants((node, pos) => {
+            if (node.text === ' foo') editor.view.dispatch(editor.state.tr.delete(pos, pos + 1))
+        })
+    }, '#tag--..com #other{%%}foo\n'],
+    ['the space deleted between a tag and four hyphens', '#tag ----com\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(2, 3))
+    }, '#tag{%%}----com\n'],
+    ['the space deleted between a tag and a dash before an accented letter', '#tag --..é\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(2, 3))
+    }, '#tag{%%}--..é\n'],
+    ['a letter behind a tag, after a quote behind a no-break space', 'a\\ "b" #tag foo\n', (editor) => {
+        editor.state.doc.descendants((node, pos) => {
+            if (node.text === ' foo') editor.view.dispatch(editor.state.tr.delete(pos, pos + 1))
+        })
+    }, 'a\\ "b" #tag{%%}foo\n'],
+    ['a letter behind a tag, after an underline that ends in an escaped hyphen', '{_a #tag-\\-_} #other foo\n', (editor) => {
+        editor.state.doc.descendants((node, pos) => {
+            if (node.text === ' foo') editor.view.dispatch(editor.state.tr.delete(pos, pos + 1))
+        })
+    }, '{_a #tag-\\-_} #other{%%}foo\n'],
+    ['underline over text that ends in a tag', 'a #tag\n', all('toggleUnderline'), '{_a #tag{%%}_}\n'],
+    ['code behind a formula with attributes', 'a $`x`{.c}  b\n', all('toggleCode'), '`a `$`x`{.c}`  b`\n'],
+
+    // A quote turns with the text beside it.
+    ['the space deleted before a quoted word', 'say "hi" now\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(4, 5))
+    }, 'say"hi" now\n'],
+    ['a letter typed before a single quote', "it's 'so' ok\n", (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText('x', 6))
+    }, "it's x'so' ok\n"],
+    ['a quoted word deleted', 'say "hi" now\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.delete(6, 8))
+    }, 'say "" now\n'],
+    ['a space typed inside a contraction', "it's\n", (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText(' ', 3))
+    }, "it 's\n"],
+
+    // An abbreviation is a whole word.
+    ['a letter typed behind an abbreviation', 'HTML it\n\n*[HTML]: Hyper\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText('x', 2))
+    }, 'HTMLx it\n\n*[HTML]: Hyper\n'],
+    ['a letter typed behind a linked abbreviation', '- [HTML](u) it\n\n*[HTML]: Hyper\n', (editor) => {
+        let at = 0
+        editor.state.doc.descendants((node, pos) => { if (node.type.name === 'carveInline') at = pos + 1 })
+        editor.view.dispatch(editor.state.tr.insert(at, editor.schema.text('x')))
+    }, '- [HTML](u)x it\n\n*[HTML]: Hyper\n'],
+    ['a dash typed behind an abbreviation', 'HTML it\n\n*[HTML]: Hyper\n', (editor) => {
+        editor.view.dispatch(editor.state.tr.insertText('-', 2))
+    }, 'HTML- it\n\n*[HTML]: Hyper\n'],
     ['a hard break inside a line of verse', '::: |\nline one\nline two\n:::\n', (editor) => {
         after(editor, 'line')
         editor.commands.setHardBreak()
@@ -376,6 +494,96 @@ for (const [name, source, edit, expected] of [
     editor.destroy()
     const tree = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a' }, { type: 'soft_break' }, { type: 'soft_break', id: 's' }, { type: 'text', value: 'b' }] }] }
     assert.ok(engine.treesEqual(proseMirrorToTree(treeToProseMirror(tree)), tree))
+}
+
+// A supplied tree Carve cannot spell stays as it is until it is edited.
+for (const children of [
+    [{ type: 'code', value: 'a' }, { type: 'code', value: 'b' }],
+    [{ type: 'math', display: false, value: 'x' }, { type: 'code', value: 'b' }],
+    [{ type: 'abbreviation', key: 'HTML', namespace: 'abbr', expansion: 'H' }, { type: 'text', value: 'x' }],
+    [{ type: 'text', value: 'x' }, { type: 'smart_punctuation', kind: 'left_double_quote', glyph: '“', source: '"' }],
+]) {
+    const paragraph = { type: 'paragraph', children }
+    const note = { type: 'admonition', kind: 'note', title: children, children: [paragraph] }
+    const tree = { type: 'document', astVersion: '3.0', children: [paragraph, note] }
+    assert.deepStrictEqual(proseMirrorToTree(treeToProseMirror(tree)).children, tree.children)
+}
+
+// Code spans join and keep the host's id; two with ids stay apart.
+for (const [ids, expected] of [[['one'], '`x--b`\n'], [['one', undefined, 'two'], '`x--`{%%}`b`\n']]) {
+    const code = [{ type: 'text', text: 'x' }, { type: 'carveInline', attrs: { carve: { type: 'smart_punctuation', kind: 'en_dash', glyph: '–', source: '--' } } }, { type: 'text', text: 'b' }]
+        .map((node, at) => ({ ...node, marks: [{ type: 'code', attrs: { carve: ids[at] === undefined ? null : { id: ids[at] } } }] }))
+    const doc = { type: 'doc', content: [{ type: 'paragraph', content: code }] }
+    assert.strictEqual(serializeToCarve(doc, { engine }), expected)
+    assert.deepStrictEqual(proseMirrorToTree(doc).children[0].children.filter((node) => node.type === 'code').map((node) => node.id), ids.filter(Boolean))
+}
+
+{
+    const editor = open('a -- b\n')
+    editor.chain().selectAll().toggleCode().run()
+    const { tree, pointers } = proseMirrorToTreeWithOrigins(editor.getJSON())
+    assert.strictEqual(tree.children[0].children.length, 1)
+    assert.strictEqual(proseMirrorPointer(pointers, '/children/0/children/0'), '/content/0/content/0')
+    editor.destroy()
+}
+
+// A cut row span leaves empty cells, so the cells beside it keep their columns.
+{
+    const cell = (value, attrs = {}, type = 'tableCell') => ({ type, attrs, content: [{ type: 'paragraph', content: [{ type: 'text', text: value }] }] })
+    const save = (...rows) => serializeToCarve({ type: 'doc', content: [{ type: 'table', content: rows.map((content) => ({ type: 'tableRow', content })) }] }, { engine })
+    assert.strictEqual(save([cell('A', { rowspan: 2 }, 'tableHeader'), cell('B', {}, 'tableHeader')], [cell('c')]), '|= A |= B |\n| | c |\n')
+    assert.strictEqual(save([cell('a', { colspan: 2, rowspan: 2 }), cell('b')], [cell('c')]), '| a | < | b |\n| | | c |\n')
+    assert.strictEqual(save([cell('a', { colspan: 2, rowspan: 2 })], []), '| a | < |\n| | |\n')
+}
+
+// Only the one line of a cell drops its spaces; block paragraphs in a cell keep theirs.
+{
+    const tree = structuredClone(engine.parse('| a | b |\n'))
+    const text = (value) => ({ type: 'paragraph', children: [{ type: 'text', value }] })
+    tree.children[0].children[0].children[0].children[0].children = [text('a '), { type: 'block_quote', children: [text('b ')] }]
+    assert.ok(engine.treesEqual(proseMirrorToTree(treeToProseMirror(tree)), tree))
+
+    const line = { type: 'paragraph', content: [{ type: 'text', text: 'a ' }] }
+    const doc = { type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [line] }] }] }, line] }
+    assert.strictEqual(proseMirrorToTree(doc).children[1].children[0].value, 'a ')
+}
+
+// A space behind a line comment stays when it carries the host's id.
+{
+    const doc = { type: 'doc', content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'One' },
+        { type: 'carveInline', attrs: { carve: { type: 'comment', form: 'line', value: 'c' } } },
+        { type: 'text', text: ' ', marks: [{ type: 'carveTextData', attrs: { carve: { id: 't1' } } }] },
+    ] }] }
+    assert.strictEqual(proseMirrorToTree(doc).children[0].children[2].id, 't1')
+
+    // In front of the comment too, where only a braced one leaves the space a place.
+    const [text, comment, space] = doc.content[0].content
+    const bold = { ...text, marks: [{ type: 'bold' }] }
+    const front = { type: 'doc', content: [{ type: 'paragraph', content: [bold, space, comment] }] }
+    assert.strictEqual(proseMirrorToTree(front).children[0].children[1].id, 't1')
+    assert.strictEqual(serializeToCarve(front, { engine }), '*One* {% c %}\n')
+
+    // At the start of a line it goes, and the comment stays as it is.
+    const wrapped = { type: 'doc', content: [{ type: 'paragraph', content: [text, { type: 'carveSoftBreak' }, space, { ...comment, attrs: { carve: { ...comment.attrs.carve, value: 'a %} b' } } }] }] }
+    assert.strictEqual(serializeToCarve(wrapped, { engine }), 'One\n%% a %} b\n')
+
+    // A loaded title keeps an empty last line.
+    const broken = [{ type: 'text', value: 'One' }, { type: 'soft_break', id: 's' }]
+    const loaded = { type: 'document', astVersion: '3.0', children: [{ type: 'admonition', kind: 'note', title: broken, children: [] }] }
+    assert.deepStrictEqual(proseMirrorToTree(treeToProseMirror(loaded)).children[0].title, broken)
+
+    const cell = (content) => ({ type: 'doc', content: [{ type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'paragraph', content }] }] }] }] })
+    assert.strictEqual(serializeToCarve(cell([{ type: 'text', text: 'a ' }, { type: 'carveSoftBreak' }, { type: 'text', text: ' ' }]), { engine }), '| a |\n')
+
+    // A title and a cell cannot keep it, so the comment stays as it is.
+    const line = doc.content[0].content
+    const note = { type: 'carveAdmonition', attrs: { kind: 'note' }, content: [{ type: 'carveTitle', content: line }, { type: 'paragraph', content: [{ type: 'text', text: 'B' }] }] }
+    const table = { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'paragraph', content: line }] }] }] }
+    const [{ title }, saved] = proseMirrorToTree({ type: 'doc', content: [note, table] }).children
+    for (const nodes of [title, saved.children[0].children[0].children[0].children[0].children]) {
+        assert.deepStrictEqual(nodes.map((node) => node.form ?? node.value), ['One', 'line'])
+    }
 }
 
 // A cleared table cell keeps the id of its paragraph.
