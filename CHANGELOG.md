@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-17
+
+The Tiptap kit works on Tiptap 2 again and keeps more content when you paste and edit around figures, quotes and lists.
+
 ### Fixes
 
 - The kit works on Tiptap 2 again. A document with an image crashed the editor there, and a loaded document without text could come out empty. CI runs the editor tests on both versions now. (#1152)
@@ -22,6 +26,8 @@ All notable changes to `carve-grammars` are documented here.
 - Backspace behind a raw block in a quote no longer moves visible text into the raw block. (#1152)
 - Enter over a selection that ends at the start of a list item keeps that item's task mark and attributes. (#1152)
 - A copied comment stays hidden when it is pasted with other blocks into a caption. (#1152)
+
+**Full Changelog**: https://github.com/markup-carve/carve-grammars/compare/v0.2.6...v0.2.7
 
 ## [0.2.6] - 2026-12-16
 
