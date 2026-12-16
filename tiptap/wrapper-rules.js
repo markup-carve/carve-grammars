@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
-import { ReplaceAroundStep, ReplaceStep, Transform, canSplit } from '@tiptap/pm/transform';
+import { Mapping, ReplaceAroundStep, ReplaceStep, Transform, canSplit } from '@tiptap/pm/transform';
 
 const families = new Map([
     ['blockquote', 'quote'], ['bulletList', 'list'], ['orderedList', 'list'], ['taskList', 'list'],
@@ -9,7 +9,7 @@ const families = new Map([
 const family = node => families.get(node.type.name);
 const authored = node => node.attrs.carve?.attrs;
 
-function merge(own = {}, incoming) {
+export function merge(own = {}, incoming) {
     const attrs = { ...incoming, ...own };
     const classes = new Set([...(own.classes ?? []), ...(incoming.classes ?? [])]);
     if (classes.size) attrs.classes = [...classes];
@@ -155,12 +155,20 @@ function wrapperPlugin() {
             if (change.steps.length) pending.set(tr, change.steps);
             return true;
         },
+        // Another plugin (the anchor rules) may have appended a transaction after the edit:
+        // the repair is found on the edit and mapped through what came after it.
         appendTransaction(transactions, oldState, state) {
-            const steps = pending.get(transactions[transactions.length - 1]);
-            if (!steps) return null;
+            let index = transactions.length - 1;
+            while (index >= 0 && !pending.has(transactions[index])) index--;
+            if (index < 0) return null;
+            const later = new Mapping();
+            transactions.slice(index + 1).forEach(tr => later.appendMapping(tr.mapping));
             const tr = state.tr.setMeta('carveWrapperRepair', true);
-            for (const step of steps) tr.step(step);
-            return tr;
+            for (const step of pending.get(transactions[index])) {
+                const mapped = step.map(later);
+                if (mapped) tr.maybeStep(mapped);
+            }
+            return tr.steps.length ? tr : null;
         },
     });
 }

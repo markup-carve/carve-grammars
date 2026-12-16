@@ -4,6 +4,12 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- Joining two headings, or deleting or typing over a selection across them, moves an explicit id to the joined block. An edit that would leave one block with two ids is refused.
+- Turning a block into a code block, or joining one with a code block, comment, raw block or frontmatter, no longer drops its images, math, references or inline notes: the edit is refused.
+- A heading turned into a list item keeps its explicit id.
+
 ## [0.2.6] - 2026-12-16
 
 The Tiptap kit preserves more of your source when you edit links, tables, lists, and figures.

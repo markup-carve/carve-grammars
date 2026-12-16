@@ -777,6 +777,7 @@ const SOURCES = [
     'Inline $`x^2` and note[^1].\n\n$$`a+b`\n\n[^1]: Foot text.\n',
     '%% note\n\nText %% tail\n\n```=html\n<b>x</b>\n```\n\n- a\n\n  > q\n- b\n',
     '::: code-group\n```js [A]\na\n```\n\n```php [B]\nb\n```\n:::\n\n::: |\nline one\nline two\n:::\n',
+    '{#a}\n## Eins\n\n{#b .x}\nZwei ![i](i.png) Text\n\n{#c}\n> Quote $`y`\n\n```\ncode\n```\n\n{#d}\n## Vier\n',
 ]
 const COMMANDS = [
     ['toggleBold'], ['toggleItalic'], ['toggleHighlight'], ['toggleHeading', { level: 2 }], ['setParagraph'], ['toggleCodeBlock'],
@@ -808,6 +809,26 @@ function select(editor) {
     const to = pick === 2 ? places[random(places.length)] : from
     return editor.view.dispatch(tr.setSelection(TextSelection.between(doc.resolve(from), doc.resolve(to))))
 }
+// What an edit may lose: an explicit id only with all of its block's text
+// selected, an image or formula only when selected (carve-grammars#1131).
+function authoredBlocks(doc) {
+    const found = new Map()
+    doc.descendants((node, pos) => {
+        const id = node.attrs?.carve?.attrs?.id
+        if (id && node.isTextblock) found.set(id, { from: pos + 1, to: pos + node.nodeSize - 1, empty: node.content.size === 0 })
+    })
+    return found
+}
+const breaks = new Set(['hardBreak', 'carveSoftBreak'])
+function atomsOutside(doc, from, to) {
+    let count = 0
+    doc.descendants((node, pos) => {
+        if (node.isInline && !node.isText && !breaks.has(node.type.name) && node.attrs.carve?.type !== 'caption_number'
+            && !(pos >= from && pos + node.nodeSize <= to)) count++
+    })
+    return count
+}
+const atomCount = (doc) => atomsOutside(doc, -1, -1)
 let edits = 0
 for (let round = 0; round < 60; round++) {
     for (const source of SOURCES) {
@@ -822,6 +843,17 @@ for (let round = 0; round < 60; round++) {
             editor.commands[command](...args)
             if (editor.state.doc.eq(before)) continue
             edits++
+            if (command !== 'undo') {
+                const now = new Set()
+                editor.state.doc.descendants((node) => { if (node.attrs?.carve?.attrs?.id) now.add(node.attrs.carve.attrs.id) })
+                for (const [id, block] of authoredBlocks(before)) {
+                    if (now.has(id) || block.empty || (from <= block.from && block.to <= to)) continue
+                    assert.fail(`id ${id} lost\n${JSON.stringify(source)}\n${log.join('\n')}`)
+                }
+                if (command !== 'deleteColumn' && atomCount(editor.state.doc) < atomsOutside(before, from, to)) {
+                    assert.fail(`an unselected atom lost\n${JSON.stringify(source)}\n${log.join('\n')}`)
+                }
+            }
             const tree = proseMirrorToTree(editor.getJSON())
             try {
                 engine.validateTree(tree)
