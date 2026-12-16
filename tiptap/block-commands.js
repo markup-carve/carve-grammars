@@ -1,5 +1,7 @@
 import { Extension, extensions, getNodeType } from '@tiptap/core';
-import { HIDDEN } from './hidden-blocks.js';
+
+/** Blocks whose text is data or hidden, which a command over several blocks must not turn into visible content. */
+const DATA = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock']);
 
 /** The blocks with text and the leaf blocks in the selection, which is several ranges for table cells. */
 function selectedBlocks({ doc, selection }) {
@@ -17,12 +19,12 @@ function selectedBlocks({ doc, selection }) {
 /** Whether the selection covers a data block and more. Inside a single one, a command is meant for it. */
 export function coversData(state) {
     const blocks = selectedBlocks(state);
-    return blocks.length > 1 && blocks.some(({ node }) => HIDDEN.has(node.type.name));
+    return blocks.length > 1 && blocks.some(({ node }) => DATA.has(node.type.name));
 }
 
 /** The blocks of the selection that can become `type`. An empty paragraph among them is a placeholder, such as the one Tiptap keeps at the end. */
 function convertible(state, type) {
-    return selectedBlocks(state).filter(({ node, parent, index }) => node.isTextblock && !HIDDEN.has(node.type.name) &&
+    return selectedBlocks(state).filter(({ node, parent, index }) => node.isTextblock && !DATA.has(node.type.name) &&
         !(node.type.name === 'paragraph' && node.content.size === 0) && parent.canReplaceWith(index, index + 1, type));
 }
 

@@ -3,7 +3,6 @@ import * as History from '@tiptap/pm/history';
 import { Plugin } from '@tiptap/pm/state';
 import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, pasteFigure, repairFigures } from './figure-edits.js';
-import { hidesText, separateText } from './hidden-blocks.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
@@ -37,7 +36,7 @@ function allowed(tr, state) {
     // A document replacement (setContent) is independent of the old cursor.
     if (tr.getMeta('carveSetContent')) return true;
     if (tr.getMeta('preventUpdate') !== undefined && tr.steps[0]?.from === 0 && tr.steps[0].to === tr.before.content.size) return true;
-    if (!staysInContext(tr, state) || hidesText(tr, state)) return false;
+    if (!staysInContext(tr, state)) return false;
     const back = tr.mapping.invert();
     let valid = true;
     tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
@@ -68,8 +67,7 @@ export const CarveEditingRules = Extension.create({
     addProseMirrorPlugins() {
         return [new Plugin({
             filterTransaction: allowed,
-            appendTransaction: (transactions, before, after) => (transactions.some(isHistoryTransaction) ? null : separateText(transactions, before, after))
-                ?? repairFigures(transactions, before, after),
+            appendTransaction: repairFigures,
             props: {
                 transformPasted,
                 handlePaste: (view, event, slice) => pasteLine(view, slice) || pasteFigure(view, slice),
