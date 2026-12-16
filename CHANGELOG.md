@@ -4,9 +4,24 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-16
+
+The Tiptap kit preserves more of your source when you edit links, tables, lists, and figures.
+
 ### Fixes
 
-- The Tiptap kit saves an edited paragraph with a reference link (`[Text][ref]`, `[Text][]`) whose definition sits in another block. The changed blocks were written without the definition, so the writer refused the link with a loss report.
+- Edited paragraphs save even when a reference link points to a definition in another block (#1127).
+- Tables keep their explicit `header-rows` count when saved (#1130).
+- Pasting multiline text into a single-line field keeps the text on one line. Nested figure captions stay with their figures (#1135).
+- Removing a wrapper preserves its attributes, splitting a block avoids duplicate IDs, and task items keep their checkbox state (#1133).
+- Table commands keep column settings and widths with their cells. Using `setLink` without a selection inserts linked text (#1134).
+
+### Improvements
+
+- The editor updates reference labels as the document changes and supports column alignment with `alignColumn` (#1134).
+- Hosts can translate metadata and panel controls with the `labels` option. Omitted labels stay in English (#1132).
+
+**Full Changelog**: https://github.com/markup-carve/carve-grammars/compare/v0.2.5...v0.2.6
 
 ## [0.2.5] - 2026-12-15
 
