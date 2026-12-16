@@ -1,6 +1,5 @@
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
-import { merge } from './wrapper-rules.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Mapping, RemoveNodeMarkStep, ReplaceAroundStep } from '@tiptap/pm/transform';
 
@@ -167,6 +166,7 @@ export function pasteAcrossFigure(view, slice) {
     if ($from.parentOffset > 0) blocks.unshift(figure.firstChild.cut(0, $from.parentOffset));
     if (!blocks.length) return false;
     const tr = view.state.tr.replaceWith(start, end, blocks);
+    const inserted = tr.mapping.map(end);
     // The rebuilt rest is still the original block, whose id a pasted copy must not take.
     if (kept) tr.setMeta('carveOriginal', kept);
     // A rule between that end and the selection's own has no text position, but it is selected too.
@@ -175,9 +175,10 @@ export function pasteAcrossFigure(view, slice) {
         if (node.isLeaf && node.isBlock && pos >= end) rules.push([pos, pos + node.nodeSize]);
     });
     for (const [from, to] of rules.reverse()) tr.deleteRange(tr.mapping.map(from), tr.mapping.map(to));
-    let caret = start;
-    const placed = blocks.slice(0, ($from.parentOffset > 0 ? 1 : 0) + pasted);
-    placed.forEach((node) => { caret += node.nodeSize; });
+    const count = ($from.parentOffset > 0 ? 1 : 0) + pasted;
+    const placed = blocks.slice(0, count);
+    // Counted from the end: a pasted list item gets a list around it on insertion.
+    const caret = blocks.slice(count).reduce((at, node) => at - node.nodeSize, inserted);
     // Inside the last pasted text, else after the last pasted block (a rule, a table).
     const lastPlaced = placed[placed.length - 1];
     tr.setSelection(lastPlaced?.isTextblock
@@ -322,7 +323,7 @@ export function nestedGroup($pos) {
     return false;
 }
 
-// A group pasted or dropped into another gives its blocks; its first one takes the attributes.
+// A group pasted or dropped into another gives its blocks, or becomes a plain container when it has attributes.
 function openNestedGroups(tr) {
     let found;
     do {
@@ -337,24 +338,13 @@ function openNestedGroups(tr) {
         if (attrs) {
             let holders = 0;
             tr.doc.descendants(node => { if (attrs.id && node.attrs.carve?.attrs?.id === attrs.id) holders++; });
-            const bodies = [];
-            group.forEach((child, offset) => {
-                // A captioned figure is written with the attributes of its body.
-                const captioned = child.type.name === 'carveCaptioned';
-                bodies.push({ node: captioned ? child.firstChild : child, pos: found + 1 + offset + Number(captioned) });
-            });
             // A pasted copy leaves its id with the original.
             const { id, ...rest } = attrs;
-            const free = id && holders < 2 ? bodies.find(({ node }) => !node.attrs.carve?.attrs?.id) : null;
-            if (id && holders < 2 && !free) {
-                // Every block has an id of its own: a plain container keeps the group's.
-                tr.setNodeMarkup(found, group.type.schema.nodes.carveDiv, { carve: { attrs } });
+            const own = holders < 2 ? attrs : rest;
+            if (Object.keys(own).length) {
+                tr.setNodeMarkup(found, group.type.schema.nodes.carveDiv, { carve: { attrs: own } });
                 continue;
             }
-            const { node, pos } = free ?? bodies[0];
-            const { carve } = node.attrs;
-            const merged = merge(carve?.attrs, free ? attrs : rest);
-            if (Object.keys(merged).length) tr.setNodeAttribute(pos, 'carve', { ...carve, attrs: merged });
         }
         const end = found + group.nodeSize;
         tr.step(new ReplaceAroundStep(found, end, found + 1, end - 1, Slice.empty, 0, true));

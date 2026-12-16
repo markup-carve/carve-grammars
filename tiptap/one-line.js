@@ -167,8 +167,8 @@ export function pasteLine(view, slice) {
     if (selection instanceof CellSelection || !depth) return false;
     // Leave rectangular table pastes to prosemirror-tables.
     if (cells.has($from.node(depth).type.name) && slice.content.firstChild?.type.spec.tableRole) return false;
-    // Over several blocks there is room for a copied comment behind the line.
-    if (!$from.sameParent($to) && mixesHidden(slice.content)) return false;
+    // A title or term and the block after it take pasted blocks as they are, and a comment has room behind the line.
+    if (!$from.sameParent($to) && (mixesHidden(slice.content) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
     const content = inlineContent(slice.content, schema);
     if (!content.size) return true;
     let at = selection.from;

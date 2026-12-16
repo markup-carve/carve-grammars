@@ -842,14 +842,14 @@ check('![a](a.png)\n^ Author\n\n::: note "News"\nBody\n:::\n', ({ positions, com
     commands.setTextSelection({ from: positions('text', 'Author')[0] + 2, to: positions('text', 'News')[0] + 2 });
     commands.toggleHeading({ level: 2 });
 });
-for (const own of ['', '{#p}\n']) {
-    check(`Start\n\n{#g .wide}\n::: figure\n${own}![a](a.png)\n^ A\n\n![b](b.png)\n:::\n`, ({ view, positions }) => {
+for (const first of ['![a](a.png)\n^ A', '{#p}\n![a](a.png)\n^ A', '%% note', '> Quote', '- item']) {
+    check(`Start\n\n{#g .wide}\n::: figure\n${first}\n\n![b](b.png)\n:::\n`, ({ view, positions }) => {
         const [group] = positions('carveFigureGroup');
         const { tr } = view.state;
         const node = tr.doc.nodeAt(group);
         const outer = node.type.create(null, [tr.doc.child(0), node]);
         view.dispatch(tr.replaceWith(0, tr.doc.content.size, outer).setMeta('uiEvent', 'drop'));
-    }, own ? '::: figure\nStart\n\n{#p}\n![a](a.png)\n^ A\n\n{#g .wide}\n![b](b.png)\n:::\n' : '::: figure\nStart\n\n{#g .wide}\n![a](a.png)\n^ A\n\n![b](b.png)\n:::\n');
+    }, `:::: figure\nStart\n\n{#g}\n::: wide\n${first}\n\n![b](b.png)\n:::\n::::\n`);
 }
 check('%% Hello\n\nHello\n', ({ positions, commands, copy, paste }) => {
     const [html, text] = copy(positions('carveComment')[0]);
@@ -891,3 +891,16 @@ check('![a](a.png)\n^ Fig #: A\n\n![b](b.png)\n^ Fig #: B\n', ({ positions, comm
     commands.setTextSelection(second - 4);
     paste(html, text);
 }, '![a](a.png)\n^ Fig #: A\n\n![b](b.png)\n^ 1Fig #: B\n');
+check('::: note "First"\nNext\n:::\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection({ from: positions('text', 'First')[0] + 1, to: positions('text', 'Next')[0] + 1 });
+    paste('<p>X</p><p>Y</p>');
+}, '::: note "FX"\nYext\n:::\n');
+check('- == One\n- Two\n\nLast\n\n![a](a.png)\n^ Caption\n', ({ positions, commands, copy, paste, view }) => {
+    const [html, text] = copy(positions('text', 'One')[0] + 1, positions('text', 'Last')[0] + 3);
+    const caption = positions('text', 'Caption')[0];
+    commands.setTextSelection({ from: positions('image')[0], to: caption + 3 });
+    paste(html, text);
+    const { $from } = view.state.selection;
+    if ($from.parent.textContent.slice(0, $from.parentOffset) !== 'Las') throw Error(`caret after ${$from.parent.textContent.slice(0, $from.parentOffset)}`);
+    commands.undo();
+});
