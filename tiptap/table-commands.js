@@ -5,6 +5,16 @@ import { placeTableRows } from './table-headers.js';
 
 const alignments = new Set(['left', 'center', 'right']);
 
+/** The number of cells of a row that are written: all but the empty padding at its end. */
+function writtenCells(row) {
+    let count = 0;
+    row.forEach((cell, _, index) => {
+        const empty = cell.content.content.every((block) => block.isTextblock && !block.content.size);
+        if (!cell.attrs.carve?.$pad || !empty) count = index + 1;
+    });
+    return count;
+}
+
 // Match the serializer's section assignment after header toggles and row
 // insertion. A synthetic padding cell in a short row is never a marker.
 function headRows(table) {
@@ -13,8 +23,9 @@ function headRows(table) {
     const rows = [];
     table.forEach((row) => {
         const cells = [];
-        row.forEach((cell) => {
-            if (!cell.attrs.carve?.$pad || cell.textContent) cells.push({ type: cell.type.name });
+        const written = writtenCells(row);
+        row.forEach((cell, _, index) => {
+            if (index < written) cells.push({ type: cell.type.name });
         });
         rows.push({ cells, carve: row.attrs.carve ?? {} });
     });

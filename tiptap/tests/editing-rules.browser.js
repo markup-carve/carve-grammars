@@ -27,8 +27,10 @@ function check(source, edit, expected = source, options = {}) {
         view.someProp('handleKeyDown', handler => handler(view, new KeyboardEvent('keydown', { key, shiftKey })));
     }
     function copy(from, to) {
-        if (to === undefined) commands.setNodeSelection(from);
-        else commands.setTextSelection({ from, to });
+        // A text selection cannot end behind a block without text.
+        if (from === 0 && to === view.state.doc.content.size) commands.selectAll();
+        else if (to !== undefined) commands.setTextSelection({ from, to });
+        else if (from !== undefined) commands.setNodeSelection(from);
         const clipboardData = new DataTransfer();
         view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
         return [clipboardData.getData('text/html'), clipboardData.getData('text/plain')];
@@ -1287,6 +1289,148 @@ check('![a](a.png)\n^ Caption\n\nAfter\n\n> %% Secret note\n', ({ positions, com
     paste(html, text);
     if (view.state.doc.child(0).textContent.includes('Secret')) throw Error('the comment is visible');
     commands.undo();
+});
+// The selected cells keep their type, alignment and attributes, and one undo takes the paste back.
+for (const [html, text, output] of [['', 'X\nY', 'X Y'], ['<p>X <b>y</b></p>', 'X y', 'X *y*'], ['<ul><li>X</li></ul>', 'X', 'X']]) {
+    check('|= A |={>} B |\n| 1 |{#x .y} 2 |\n', ({ positions, commands, paste }) => {
+        commands.setCellSelection({ anchorCell: positions('tableHeader')[0], headCell: positions('tableCell')[1] });
+        paste(html, text);
+    }, `|= ${output} |={>} ${output} |\n| ${output} |{#x .y} ${output} |\n`);
+}
+check('|= A |={>} B |\n| Alpha | 2 |\n', ({ positions, commands, copy, paste, view }) => {
+    const at = positions('text', 'Alpha')[0];
+    const clipboard = copy(at, at + 3);
+    const [anchorCell, headCell] = positions('tableHeader');
+    commands.setCellSelection({ anchorCell, headCell });
+    paste(...clipboard);
+    const { selection } = view.state;
+    if (!(selection instanceof CellSelection) || selection.ranges.length !== 2) throw Error('the cells are no longer selected');
+}, '|= Alp |={>} Alp |\n| Alpha | 2 |\n');
+check('| A | B |\n| 1 | 2 |\n', ({ positions, commands, copy, paste }) => {
+    commands.setCellSelection({ anchorCell: positions('tableCell')[2], headCell: positions('tableCell')[3] });
+    const clipboard = copy();
+    commands.setCellSelection({ anchorCell: positions('tableCell')[0], headCell: positions('tableCell')[1] });
+    paste(...clipboard);
+}, '| 1 | 2 |\n| 1 | 2 |\n');
+check('|= A |= B |\n| 1 | 2 |\n', ({ positions, commands, paste }) => {
+    commands.setCellSelection({ anchorCell: positions('tableHeader')[0], headCell: positions('tableHeader')[1] });
+    paste('', 'X');
+    commands.undo();
+});
+// Copied text leaves out what readers do not see, unless that is all there is.
+check('---\ntitle: T\n---\n\nOne\n\n%% secret\n\n- a\n\n  %% inner\n\n  b\n\n```=html\n<b>r</b>\n```\n\nTwo\n', ({ view, copy, positions }) => {
+    const [html, text] = copy(0, view.state.doc.content.size);
+    if (text.trim().split(/\n+/).join() !== 'One,a,b,Two') throw Error(JSON.stringify(text));
+    if (!html.includes('secret')) throw Error('the comment is gone from the copy');
+    if (copy(positions('carveComment')[0])[1] !== 'secret') throw Error('a comment copied alone has no text');
+});
+for (const source of ['| | |\n\n%% secret\n', '| {% secret %} |\n\n%% secret\n', '```\n```\n\n%% secret\n']) {
+    check(source, ({ view, copy }) => {
+        if (copy(0, view.state.doc.content.size)[1].includes('secret')) throw Error('the comment is in the text');
+    });
+}
+check('Text %% secret\n', ({ view, copy, positions }) => {
+    const all = copy(0, view.state.doc.content.size)[1];
+    if (all.trim() !== 'Text') throw Error(JSON.stringify(all));
+    if (!copy(positions('carveInline')[0])[1].includes('secret')) throw Error('a comment copied alone has no text');
+});
+check('\uE000{% secret %}\uE000\n\n%% secret\n', ({ view, copy }) => {
+    const text = copy(0, view.state.doc.content.size)[1];
+    if (text.trim() !== '\uE000\uE000') throw Error(JSON.stringify(text));
+});
+check('| a | \\*x* |\n| b | \\*x* |\n| c | d |\n', ({ positions, commands, paste }) => {
+    const cells = positions('tableCell');
+    commands.setCellSelection({ anchorCell: cells[0], headCell: cells[4] });
+    paste('', 'X');
+}, '| X | \\*x* |\n| X | \\*x* |\n| X | d |\n');
+check('a\uE000b\uE000\uE000c\n\n%% secret\n', ({ view, copy }) => {
+    const text = copy(0, view.state.doc.content.size)[1];
+    if (text.trim() !== 'a\uE000b\uE000\uE000c') throw Error(JSON.stringify(text));
+});
+check('- One\n\n  %% secret\n\n  Two\n', ({ copy, positions }) => {
+    const text = copy(positions('text', 'One')[0] + 1, positions('text', 'Two')[0] + 2)[1];
+    if (text !== 'ne\n\nTw') throw Error(JSON.stringify(text));
+});
+// Other code can ask for the text of a slice that is not selected.
+check('One\n\n%% secret\n\nTwo\n', ({ view }) => {
+    const { text } = view.serializeForClipboard(view.state.doc.slice(0, view.state.doc.content.size));
+    if (text.trim() !== 'One\n\nTwo') throw Error(JSON.stringify(text));
+});
+check('| a {% secret %} b |\n', ({ copy, positions }) => {
+    const at = positions('carveInline')[0];
+    if (copy(at, at + 1)[1] !== 'secret') throw Error('a comment copied alone from a cell has no text');
+});
+check('| a {% secret %} | b |\n| c | d |\n', ({ commands, copy, positions }) => {
+    const cells = positions('tableCell');
+    for (const [anchorCell, headCell, expected] of [[cells[0], cells[3], 'a \n\nb\n\nc\n\nd'], [cells[0], cells[2], 'a \n\nc']]) {
+        commands.setCellSelection({ anchorCell, headCell });
+        const text = copy()[1];
+        if (text !== expected) throw Error(JSON.stringify(text));
+    }
+});
+for (const wrapped of ['> %% secret', '- %% secret']) {
+    check(`One\n\n${wrapped}\n\nTwo\n`, ({ copy, positions }) => {
+        const text = copy(positions('text', 'One')[0], positions('text', 'Two')[0] + 3)[1];
+        if (text !== 'One\n\nTwo') throw Error(JSON.stringify(text));
+    });
+}
+{
+    const load = (source) => new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+    const cellsOf = (editor) => {
+        const found = [];
+        editor.state.doc.descendants((node, pos) => { if (node.type.name === 'tableCell') found.push(pos); });
+        return found;
+    };
+    const move = (from, to) => {
+        const clipboardData = new DataTransfer();
+        from.view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+        to.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        return serializeToCarve(to.getJSON(), { engine });
+    };
+    const target = load('| 1 | 2 |\n| 3 | 4 |\n');
+    target.commands.setCellSelection({ anchorCell: cellsOf(target)[0], headCell: cellsOf(target)[3] });
+    const whole = load('| A | B |\n| C | D |\n');
+    whole.commands.insertContentAt(whole.state.doc.content.size, { type: 'paragraph' });
+    whole.commands.selectAll();
+    const pasted = move(whole, target);
+    if (pasted !== '| A | B |\n| C | D |\n') throw Error(pasted);
+    const named = load('| A |{#x} B |\n');
+    named.commands.setCellSelection({ anchorCell: cellsOf(named)[0], headCell: cellsOf(named)[1] });
+    const image = load('![i](i.png){#x} t\n');
+    image.commands.setNodeSelection(1);
+    const kept = move(image, named);
+    if (!/\|\{#x\} !\[i\]\(i\.png\) \|/.test(kept) || kept.match(/#x/g).length !== 1) throw Error(kept);
+    const numbered = load('| A |{#y} B |\n');
+    numbered.commands.setCellSelection({ anchorCell: cellsOf(numbered)[0], headCell: cellsOf(numbered)[1] });
+    const caption = load('![a](a.png)\n^ Fig #: ![i](i.png){#y}\n');
+    caption.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'carveCaption') caption.commands.setTextSelection({ from: pos + 2, to: pos + node.content.size });
+    });
+    const still = move(caption, numbered);
+    if (!/\|\{#y\} Fig 1: !\[i\]\(i\.png\) \|/.test(still) || still.match(/#y/g).length !== 1) throw Error(still);
+    for (const editor of [target, whole, named, image, numbered, caption]) editor.destroy();
+}
+check('> | Alpha | Beta |\n\n|= A |={>} B |\n', ({ copy, commands, paste, positions }) => {
+    const clipboard = copy(positions('text', 'Alpha')[0] + 1, positions('text', 'Beta')[0] + 2);
+    const [, cell] = positions('tableHeader');
+    commands.setCellSelection({ anchorCell: cell, headCell: cell });
+    paste(...clipboard);
+}, '> | Alpha | Beta |\n\n|= A |={>} lpha Be |\n');
+check('| 1 | 2 |\n| 3 | 4 |\n| a | b |\n| c | d |\n', ({ positions, commands, copy, paste }) => {
+    const cells = positions('tableCell');
+    commands.setCellSelection({ anchorCell: cells[0], headCell: cells[3] });
+    const clipboard = copy();
+    commands.setCellSelection({ anchorCell: cells[4], headCell: cells[7] });
+    paste(...clipboard);
+}, '| 1 | 2 |\n| 3 | 4 |\n| 1 | 2 |\n| 3 | 4 |\n');
+check('> | a |\n>\n> Text\n\n|= A |= B |\n', ({ copy, commands, paste, positions }) => {
+    const clipboard = copy(positions('text', 'a')[0], positions('text', 'Text')[0] + 4);
+    const [anchorCell, headCell] = positions('tableHeader');
+    commands.setCellSelection({ anchorCell, headCell });
+    paste(...clipboard);
+}, '> | a |\n>\n> Text\n\n|= a Text |= a Text |\n');
+check('![a](a.png)\n\n%% secret\n', ({ view, copy }) => {
+    if (copy(0, view.state.doc.content.size)[1].includes('secret')) throw Error('the comment is in the text');
 });
 check('| abc | def |\n\n%% hidden\n', ({ positions, view, copy, paste }) => {
     const clipboard = copy(positions('carveComment')[0]);

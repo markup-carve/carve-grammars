@@ -25,7 +25,7 @@ import OrderedList from '@tiptap/extension-ordered-list';
 import ListItem from '@tiptap/extension-list-item';
 import { CarveMarkRules, withoutMarkdownRules } from './mark-rules.js';
 import { CarveBlockCommands } from './block-commands.js';
-import { CarveEditRepairs, CarveEditingRules } from './editing-rules.js';
+import { CarveEditRepairs, CarveEditingRules, CarvePasteFallback } from './editing-rules.js';
 import { withCarveToggle } from './list-toggle.js';
 import { resolveLabels } from './labels.js';
 import { CarveWrapperRules } from './wrapper-rules.js';
@@ -580,7 +580,7 @@ export const CarveKit = Extension.create({
     addExtensions() {
         const options = this.options;
         return [
-            ...(options.editingRules ? [CarveEditingRules, CarveEditRepairs] : []),
+            ...(options.editingRules ? [CarveEditingRules, CarveEditRepairs, CarvePasteFallback] : []),
             CarveStarterKit.configure({
                 // Tiptap 3 folds these into StarterKit; Tiptap 2 ignores the keys.
                 underline: false,
