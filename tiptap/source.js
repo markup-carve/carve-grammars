@@ -425,7 +425,7 @@ function linksOf(nodes, found = []) {
  * the address of that heading. Another becomes an inline link to the address it had. Repairs `tree` in place.
  * Only a parser tells the two apart.
  */
-function writeSpellable(engine, tree, { write: options, parse, unsure }, original) {
+function writeSpellable(engine, tree, { write: options, parse, loaded }, original) {
     let error;
     try {
         return writeLineFeeds(engine, tree, options);
@@ -444,9 +444,9 @@ function writeSpellable(engine, tree, { write: options, parse, unsure }, origina
     for (const { key, href } of linksOf([engine.parse(writeLineFeeds(engine, tree, options), parse)])) {
         if (key !== undefined && href !== undefined) addresses.set(key, href);
     }
-    const loaded = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
+    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
     for (const [link, href] of lost) {
-        link.href = !unsure.has(link) || loaded.has(`${link.key}\n${href}`) ? addresses.get(link.key) : undefined;
+        link.href = loaded.has(link) || before.has(`${link.key}\n${href}`) ? addresses.get(link.key) : undefined;
         if (link.href !== undefined) continue;
         for (const field of ['key', 'namespace', 'refForm']) delete link[field];
         link.href = destination(href, link);
@@ -508,9 +508,10 @@ export function serializeToCarve(doc, options = {}) {
     const explicit = new Set();
     const formats = new Map();
     const given = requireEngine(options.engine, ['write']);
-    const unsure = new WeakSet();
-    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats, unsure });
-    const settings = { ...options, unsure };
+    // The reference links whose address is the one they were loaded with.
+    const loaded = new WeakSet();
+    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats, loaded });
+    const settings = { ...options, loaded };
     tightenLists(tree);
     const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {

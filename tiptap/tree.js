@@ -405,9 +405,12 @@ function heldReferences(node, carve, state) {
     return carve;
 }
 
-/** Notes on a saved node which of its references had a definition. */
+/** Notes on a saved node which of its references had a definition. The editor changes none of their addresses. */
 function restoreHeld(node, held, ctx) {
-    if (Array.isArray(held)) for (const [at, reference] of referencesOf(node).entries()) if (held.includes(at)) ctx.defined.add(reference.node);
+    for (const [at, reference] of referencesOf(node).entries()) {
+        ctx.loaded?.add(reference.node);
+        if (Array.isArray(held) && held.includes(at)) ctx.defined.add(reference.node);
+    }
     return node;
 }
 
@@ -823,7 +826,7 @@ export function proseMirrorToTree(doc, options = {}) {
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), unsure: options.unsure, caption: false };
+    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), loaded: options.loaded, caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -1146,7 +1149,7 @@ function splitLine(line, ctx) {
             for (const ancestor of ancestors) {
                 if (ancestor.copy === null) {
                     ancestor.copy = tag({ ...ancestor.node, children: [] }, ctx, ctx.from.get(ancestor.node));
-                    for (const noted of [ctx.defined, ctx.unsure]) if (noted?.has(ancestor.node)) noted.add(ancestor.copy);
+                    for (const noted of [ctx.defined, ctx.loaded]) if (noted?.has(ancestor.node)) noted.add(ancestor.copy);
                     if (ancestor.written && ancestor.copy.attrs?.id !== undefined) {
                         const { id: _id, ...attrs } = ancestor.copy.attrs;
                         if (Object.keys(attrs).length > 0) ancestor.copy.attrs = attrs;
@@ -1831,12 +1834,12 @@ function markNode(mark, ctx) {
     node.children = [];
     if (mark.attrs?.carve?.$defined === true) ctx.defined.add(node);
     if (node.type === 'link' && node.key !== undefined) {
+        // JSON from an older version of the kit has no `$address`.
         const address = mark.attrs.carve.$address;
-        // JSON from an older version of the kit does not tell whether the address is the loaded one.
-        if (address === undefined) ctx.unsure?.add(node);
         // Tiptap empties an address whose scheme it does not allow.
-        else if (!node.href && address) node.href = address;
-        else if (node.href && address !== node.href) {
+        if (address && !node.href) node.href = address;
+        if (address === (node.href ?? null)) ctx.loaded?.add(node);
+        else if (address !== undefined) {
             for (const key of ['key', 'namespace', 'refForm']) delete node[key];
             node.href = destination(node.href, node);
         }

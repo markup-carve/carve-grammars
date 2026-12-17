@@ -94,6 +94,18 @@ const all = (command, ...args) => (editor) => {
         structuredClone(proseMirrorToTreeWithOrigins(editor.getJSON()))
         editor.destroy()
     }
+    // The address in a link from a host's own mark can be its edit.
+    {
+        const mapping = { marks: { ref: {
+            fromTree: (node) => (node.type === 'link' ? { type: 'ref', attrs: { link: { ...node, children: null } } } : null),
+            toTree: (mark) => ({ ...mark.attrs.link }),
+        } } }
+        const source = '# Head\n\nx [t][Head] end\n'
+        const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine, mapping })).replace('"href":"#Head"', '"href":"/new"'))
+        for (const options of [{ engine, mapping }, { engine, mapping, source }]) {
+            assert.strictEqual(serializeToCarve(json, options).replace(/^=/gm, '#'), '# Head\n\nx [t](/new) end\n')
+        }
+    }
     // Without a parser nothing tells whether the heading is still there.
     const editor = open('{#a}\n# Head\n\nx [t][Head] end\n')
     newId(editor)
