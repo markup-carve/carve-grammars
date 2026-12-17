@@ -1,7 +1,7 @@
 import { CarveDecorations } from './editor-decorations.js';
 import { withLinkInsertion } from './link-command.js';
 import { withTableCommands } from './table-commands.js';
-import { htmlText } from './one-line.js';
+import { htmlText, readCarve } from './one-line.js';
 import { Extension, extensions, Mark, Node } from '@tiptap/core';
 import { DOMSerializer } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
@@ -37,16 +37,6 @@ import { CarveFieldFocus, focusSource, sourceText, sourceView } from './source-v
 
 // Tiptap 3 exports Table by name only, Tiptap 2 only as the default.
 const Table = TableModule.Table ?? Reflect.get(TableModule, 'default');
-
-function readCarve(element) {
-    const raw = element.getAttribute('data-carve');
-    if (raw === null) return null;
-    try {
-        return JSON.parse(raw);
-    } catch {
-        return null;
-    }
-}
 
 /** The `carve` attribute: tree fields the editor does not own. Not copied when a node is split. */
 const carveAttribute = {

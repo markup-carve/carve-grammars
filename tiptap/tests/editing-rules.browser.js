@@ -994,6 +994,18 @@ check('---\ntitle: T\nname: N\n---\n\nOne {% inline %}\n', ({ editor, commands, 
     const [html] = copy();
     if (!/data-carve-value="title: T\nname: N\n?"/.test(html) || />title/.test(html) || !/inline</.test(html)) throw Error(html);
 });
+// Data that a host's serializer left unreadable does not stop the copy.
+check('One {% inline %}\n\n%% secret\n', ({ editor, commands, copy }) => {
+    const plain = DOMSerializer.fromSchema(editor.schema);
+    const clipboardSerializer = { serializeFragment(...args) {
+        const dom = plain.serializeFragment(...args);
+        for (const element of dom.querySelectorAll('[data-carve]')) element.setAttribute('data-carve', '');
+        return dom;
+    } };
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer } }));
+    commands.selectAll();
+    if (!copy()[0].includes('One')) throw Error('nothing copied');
+});
 // On its own it is what was meant to be copied.
 check('%% secret\n\nText\n', ({ commands, copy }) => {
     commands.setNodeSelection(0);

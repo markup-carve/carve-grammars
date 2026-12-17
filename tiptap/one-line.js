@@ -297,6 +297,16 @@ export function copiedText(slice, { state: { selection, schema }, options }) {
     return ranges.map(read).join(blockSeparator) || ' ';
 }
 
+export function readCarve(element) {
+    const raw = element.getAttribute('data-carve');
+    if (raw === null) return null;
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return null;
+    }
+}
+
 /** The text of a block's HTML, where a `<br>` is a line feed. */
 export function htmlText(element) {
     const copy = element.cloneNode(true);
@@ -326,7 +336,7 @@ export function copySerializer(editor) {
             }
             // An inline comment has its text in `data-carve` already.
             for (const inline of dom.querySelectorAll('span[data-carve-type="inline"][data-carve]')) {
-                if (JSON.parse(inline.getAttribute('data-carve'))?.type === 'comment') inline.textContent = '';
+                if (readCarve(inline)?.type === 'comment') inline.textContent = '';
             }
             return dom;
         },
