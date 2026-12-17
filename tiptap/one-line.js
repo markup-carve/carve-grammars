@@ -322,9 +322,11 @@ const HIDDEN = ['comment', 'raw_block', 'frontmatter'].map((type) => `pre[data-c
  * nothing else is copied. `noteCopy` takes the slice, whose open sides the serializer is not given.
  */
 export function copySerializer(editor) {
-    let hide = false;
+    // A host's plugin can serialize a copy of its own during another one, and is done with it first.
+    const noted = [];
     const serializer = {
         serializeFragment(fragment, ...rest) {
+            const hide = noted.pop() ?? false;
             const { schema, view } = editor;
             const host = view.someProp('clipboardSerializer', (other) => (other === serializer ? undefined : other));
             const dom = (host ?? DOMSerializer.fromSchema(schema)).serializeFragment(fragment, ...rest);
@@ -342,7 +344,7 @@ export function copySerializer(editor) {
         },
     };
     const noteCopy = (slice, { selection }) => {
-        hide = !copiedBlocks(slice, selection).every(unseen);
+        noted.push(!copiedBlocks(slice, selection).every(unseen));
     };
     return { serializer, noteCopy };
 }

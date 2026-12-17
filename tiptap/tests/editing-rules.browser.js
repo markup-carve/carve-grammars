@@ -1006,6 +1006,18 @@ check('One {% inline %}\n\n%% secret\n', ({ editor, commands, copy }) => {
     commands.selectAll();
     if (!copy()[0].includes('One')) throw Error('nothing copied');
 });
+// A host's plugin can serialize a part of the copy on the way.
+check('%% secret\n\nText\n', ({ editor, commands, copy }) => {
+    let nested = '';
+    const transformCopied = (slice, view) => {
+        if (slice.content.childCount > 1) nested = view.serializeForClipboard(view.state.doc.slice(0, view.state.doc.firstChild.nodeSize)).dom.innerHTML;
+        return slice;
+    };
+    editor.registerPlugin(new Plugin({ props: { transformCopied } }));
+    commands.selectAll();
+    const [html] = copy();
+    if (!nested || />secret</.test(html) || !html.includes('Text')) throw Error(`${nested}\n${html}`);
+});
 // On its own it is what was meant to be copied.
 check('%% secret\n\nText\n', ({ commands, copy }) => {
     commands.setNodeSelection(0);
