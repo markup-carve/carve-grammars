@@ -32,7 +32,7 @@ import { CarveWrapperRules } from './wrapper-rules.js';
 import { carveDivView } from './panel-bar.js';
 import { DEFAULT_FRONTMATTER_FIELDS, frontmatterView } from './frontmatter-view.js';
 import { migrateProseMirrorJson } from './migrate.js';
-import { focusSource, leaveSource, sourceSelected, sourceView } from './source-view.js';
+import { focusSource, sourceView } from './source-view.js';
 
 // Tiptap 3 exports Table by name only, Tiptap 2 only as the default.
 const Table = TableModule.Table ?? Reflect.get(TableModule, 'default');
@@ -82,17 +82,9 @@ export const CarveAttributes = Extension.create({
     onBeforeCreate() {
         this.editor.options.content = migrateProseMirrorJson(this.editor.options.content);
     },
-    onCreate() {
-        const { state, view } = this.editor;
-        if (sourceSelected(state)) view.dispatch(state.tr.setMeta('carveLoaded', true).setMeta('addToHistory', false).setMeta('preventUpdate', true));
-    },
-    addProseMirrorPlugins: () => [new Plugin({ appendTransaction: leaveSource })],
     addCommands() {
         return {
-            setContent: (content, ...rest) => (props) => {
-                if (props.dispatch) props.tr.setMeta('carveLoaded', true);
-                return stock.setContent(migrateProseMirrorJson(content), ...rest)(props);
-            },
+            setContent: (content, ...rest) => stock.setContent(migrateProseMirrorJson(content), ...rest),
             // Tiptap 2 clears every mark; Tiptap 3 honors clearable: false. Keep tree metadata in both.
             unsetAllMarks: (options = {}) => ({ tr, dispatch, editor }) => {
                 if (tr.selection.empty || !dispatch) return true;
@@ -110,7 +102,7 @@ export const CarveAttributes = Extension.create({
                 const doc = editor.schema.nodeFromJSON(migrateProseMirrorJson(content));
                 if (dispatch) {
                     tr.replaceWith(0, tr.doc.content.size, doc.content).setDocAttribute('carve', doc.attrs.carve ?? null);
-                    tr.setMeta('carveSetContent', true).setMeta('carveLoaded', true);
+                    tr.setMeta('carveSetContent', true);
                     // Tiptap clears a document that was fully selected and has no text, also one just loaded.
                     tr.setMeta('preventClearDocument', true);
                     if (options.emitUpdate === false) tr.setMeta('preventUpdate', true);

@@ -756,26 +756,25 @@ check('%% note\n\nVisible\n', ({ view, editor }) => {
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
     if (field.readOnly) throw Error('the field stays read-only after a silent change');
 });
-// A document that starts with such a block opens with the cursor in the first text.
-for (const source of ['---\ntitle: T\n---\n\nVisible\n', '%% note\n\n- Visible\n']) {
-    const opened = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
-    await new Promise(resolve => opened.on('create', () => setTimeout(resolve)));
-    const starts = () => opened.state.selection.$from.parent.textContent === 'Visible';
-    if (!starts()) throw Error('the document opens with a hidden block selected');
-    opened.commands.setContent(carveToProseMirror(source, { engine }));
-    if (!starts()) throw Error('setContent selects a hidden block');
-    opened.destroy();
-}
-for (const source of ['---\ntitle: T\n---\n', '%% note\n']) {
-    let updates = 0;
-    const opened = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }), onUpdate: () => { updates++; } });
-    await new Promise(resolve => opened.on('create', () => setTimeout(resolve)));
-    if (updates) throw Error('loading a document reports an update');
-    opened.view.dispatch(opened.state.tr.insertText('Hello'));
-    const saved = serializeToCarve(opened.getJSON(), { engine });
-    if (saved !== source + '\nHello\n') throw Error(`the first text in a document of hidden blocks: ${saved}`);
-    opened.destroy();
-}
+// Loading leaves the selection to the host.
+check('First\n\n%% note\n\nLast\n', ({ editor, positions }) => {
+    const at = positions('carveComment')[0];
+    editor.chain().setContent(editor.getJSON()).setNodeSelection(at).run();
+    if (editor.state.selection.from !== at) throw Error('the selection moved');
+});
+// A frontmatter field and the comment behind it are two undo steps, also for the browser's own undo.
+check('---\ntitle: T\n---\n\n%% note\n', ({ view }) => {
+    const field = view.dom.querySelector('.carve-comment textarea');
+    field.focus();
+    field.value = 'note!';
+    field.dispatchEvent(new window.Event('input', { bubbles: true }));
+    const title = view.dom.querySelector('.carve-frontmatter-fields input');
+    title.value = 'New';
+    title.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const undo = new window.InputEvent('beforeinput', { inputType: 'historyUndo', bubbles: true, cancelable: true });
+    field.dispatchEvent(undo);
+    if (!undo.defaultPrevented) throw Error('the browser undoes on its own');
+}, '---\ntitle: T\n---\n\n%% note!\n');
 // The text is written in a field of its own, where Escape selects the block and the arrow keys leave it.
 check('%% note\n\nVisible\n', ({ commands, key, view }) => {
     const field = view.dom.querySelector('textarea.carve-source');

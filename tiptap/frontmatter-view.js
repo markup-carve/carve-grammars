@@ -236,7 +236,7 @@ export function frontmatterView(fields, labels) {
                     input.reportValidity?.();
                     return;
                 }
-                text.commit(setFrontmatterField(current.attrs.value, key, input.value, format()));
+                text.commit(setFrontmatterField(current.attrs.value, key, input.value, format()), true);
             });
         }
         render();

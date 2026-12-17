@@ -1,5 +1,4 @@
 import { closeHistory } from '@tiptap/pm/history';
-import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 
 /*
@@ -11,20 +10,6 @@ const SOURCES = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
 
 /** Whether a comment, raw block or frontmatter is selected as a whole. */
 export const sourceSelected = ({ selection }) => selection instanceof NodeSelection && SOURCES.has(selection.node.type.name);
-
-/**
- * A document that starts with such a block is selected there when it loads, and what is typed or pasted first would hit
- * the block. Moves the selection to the first text, or behind the block while there is none. Runs again after Tiptap
- * has appended its trailing paragraph.
- */
-export function leaveSource(transactions, old, state) {
-    const loaded = transactions.some((tr) => tr.getMeta('carveLoaded') || tr.getMeta('appendedTransaction')?.getMeta('carveLoaded'));
-    const { selection } = state;
-    if (!loaded || !(sourceSelected(state) || selection instanceof GapCursor)) return null;
-    const text = Selection.findFrom(state.doc.resolve(selection.to), 1, true);
-    if (!text && selection instanceof GapCursor) return null;
-    return state.tr.setSelection(text ?? new GapCursor(state.doc.resolve(selection.to))).setMeta('addToHistory', false);
-}
 
 /** Where a paragraph fits behind the selected block: right there, or behind a definition list, which holds none. */
 export function behindSource({ doc, selection: { $to } }) {
@@ -82,13 +67,13 @@ export function sourceField({ node, editor, getPos }, label) {
         const pos = typeof getPos === 'function' ? getPos() : undefined;
         return typeof pos === 'number' ? pos : null;
     };
-    const commit = (value) => {
+    const commit = (value, separate = entered) => {
         const pos = position();
         if (!editor.isEditable || pos === null || value === current.attrs.value) return;
         // As a replacement, not an attribute step, so the history joins what is typed in one go.
         const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, value });
         // Two fields next to each other are two undo steps.
-        editor.view.dispatch(entered ? closeHistory(tr) : tr);
+        editor.view.dispatch(separate ? closeHistory(tr) : tr);
         entered = false;
     };
     const render = (updated = current) => {
@@ -120,16 +105,24 @@ export function sourceField({ node, editor, getPos }, label) {
         commit(field.value);
         render();
     });
+    // The document's history holds these edits; the browser's own would record its undo as one more edit.
+    const travel = (history) => {
+        if (typeof editor.commands[history] !== 'function') return false;
+        if (editor.isEditable) editor.commands[history]();
+        return true;
+    };
+    field.addEventListener('beforeinput', (event) => {
+        const history = { historyUndo: 'undo', historyRedo: 'redo' }[event.inputType];
+        if (history && travel(history)) event.preventDefault();
+    });
     field.addEventListener('keydown', (event) => {
         if (event.isComposing) return;
         // A host can switch the editor back without an event.
         field.readOnly = !editor.isEditable;
         const { selectionStart: start, selectionEnd: end, value } = field;
         const history = (event.ctrlKey || event.metaKey) && !event.altKey ? { z: event.shiftKey ? 'redo' : 'undo', y: 'redo' }[event.key.toLowerCase()] : undefined;
-        // The document's history holds these edits; the browser's own would undo them a second time.
         if (history) {
-            if (typeof editor.commands[history] !== 'function') return;
-            if (editor.isEditable) editor.commands[history]();
+            if (!travel(history)) return;
         } else if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
         else if (event.key === 'Escape') leave(0);
         else if (start !== end) return;
