@@ -1049,6 +1049,19 @@ check('- One\n\n  %% secret\n\n  Two\n', ({ copy, positions }) => {
     const text = copy(positions('text', 'One')[0] + 1, positions('text', 'Two')[0] + 2)[1];
     if (text !== 'ne\n\nTw') throw Error(JSON.stringify(text));
 });
+check('> | Alpha | Beta |\n\n|= A |={>} B |\n', ({ copy, commands, paste, positions }) => {
+    const clipboard = copy(positions('text', 'Alpha')[0] + 1, positions('text', 'Beta')[0] + 2);
+    const [, cell] = positions('tableHeader');
+    commands.setCellSelection({ anchorCell: cell, headCell: cell });
+    paste(...clipboard);
+}, '> | Alpha | Beta |\n\n|= A |={>} lpha Be |\n');
+check('| 1 | 2 |\n| 3 | 4 |\n| a | b |\n| c | d |\n', ({ positions, commands, copy, paste }) => {
+    const cells = positions('tableCell');
+    commands.setCellSelection({ anchorCell: cells[0], headCell: cells[3] });
+    const clipboard = copy();
+    commands.setCellSelection({ anchorCell: cells[4], headCell: cells[7] });
+    paste(...clipboard);
+}, '| 1 | 2 |\n| 3 | 4 |\n| 1 | 2 |\n| 3 | 4 |\n');
 check('> | a |\n>\n> Text\n\n|= A |= B |\n', ({ copy, commands, paste, positions }) => {
     const clipboard = copy(positions('text', 'a')[0], positions('text', 'Text')[0] + 4);
     const [anchorCell, headCell] = positions('tableHeader');

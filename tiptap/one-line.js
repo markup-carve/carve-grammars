@@ -157,7 +157,8 @@ function holdsCells({ content, openStart, openEnd }) {
         openEnd--;
         role = content.firstChild?.type.spec.tableRole;
     }
-    return ['row', 'cell', 'header_cell'].includes(role);
+    // Copied rows are open themselves. Open any further, the slice starts or ends in a cell's text.
+    return ['row', 'cell', 'header_cell'].includes(role) && Math.max(openStart, openEnd) <= (role === 'row' ? 1 : 0);
 }
 
 export function transformPasted(slice, view) {
