@@ -148,6 +148,7 @@ const all = (command, ...args) => (editor) => {
     for (const [source, saved] of [
         ['# Head\n\nx [Head][]\n\n[^n]: # Head\n', 'x [Head](#Head)\n\n[^n]: # Head\n'],
         ['{#a}\n# Head\n\nx [Head][] y[^n]\n\n[^n]: # Head\n', 'x [Head][] y[^n]\n\n[^n]: # Head\n'],
+        ['{#a}\n# Head\n\nx [Head][] y[^n]\n\n[^n]: # Head\n\n[^n]: plain\n', 'x [Head][] y[^n]\n\n[^n]: # Head\n\n[^n]: plain\n'],
     ]) {
         const json = carveToProseMirror(source, { engine })
         json.content.shift()

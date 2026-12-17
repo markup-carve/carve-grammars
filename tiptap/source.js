@@ -434,7 +434,8 @@ function writable(engine, tree, child, options) {
 
 /** `blocks` without the footnotes that nothing refers to, whose headings are no targets. */
 function withoutUnusedNotes(blocks) {
-    const notes = new Map(blocks.filter(({ type }) => type === 'footnote').map((note) => [note.key, note]));
+    // Of two notes with one key the first counts.
+    const notes = new Map(blocks.filter(({ type }) => type === 'footnote').reverse().map((note) => [note.key, note]));
     const kept = blocks.filter(({ type }) => type !== 'footnote');
     for (const block of kept) {
         for (const { key } of nodesOf('footnote_ref', [block])) {
