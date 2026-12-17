@@ -285,7 +285,8 @@ for (const [source, saved] of [
 for (const [source, alt, saved] of [
     ['{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![a](a.png)\n', 'one\n\ntwo', '{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![one two](a.png)\n'],
     ['x ![a](a.png) y\n', 'one\n  two\n\nthree', 'x ![one\ntwo\nthree](a.png) y\n'],
-    // A line that would start a table.
+    // A line that would start a table, also only with the text behind the image.
+    ['x ![a](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| b', 'x ![a | b](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
     ['x ![a](a.png) y\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| q |\nb', 'x ![a | q | b](a.png) y\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
 ]) {
     const editor = open(source)
