@@ -56,6 +56,8 @@ export function openBehindSource(tr, text = '') {
 export function writeBehindSource(view, text) {
     const { tr } = view.state;
     if (!openBehindSource(tr, text)) return false;
+    // A paragraph an input method may leave empty is no step to undo.
+    if (!text) tr.setMeta('addToHistory', false);
     view.dispatch(tr.scrollIntoView());
     return true;
 }
@@ -318,6 +320,9 @@ export function controlEvent(element, event) {
     return !/^(?:copy|cut|paste|beforeinput|key|composition)/.test(event.type) || element.contains(element.getRootNode().activeElement);
 }
 
+/** The attributes that show on the block itself, a host's included. */
+const others = ({ attrs: { value: _value, ...attrs } }) => JSON.stringify(attrs);
+
 /** The NodeView of a comment or raw block: its `<pre>` with the field in it. */
 export function sourceView(className, label) {
     return (props) => {
@@ -333,7 +338,7 @@ export function sourceView(className, label) {
         return {
             dom,
             update: (updated) => {
-                if (updated.type !== node.type || JSON.stringify(updated.attrs.carve) !== JSON.stringify(node.attrs.carve)) return false;
+                if (updated.type !== node.type || others(updated) !== others(node)) return false;
                 render(updated);
                 return true;
             },

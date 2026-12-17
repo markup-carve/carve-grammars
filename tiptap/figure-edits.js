@@ -73,6 +73,7 @@ export function besideFigure(view, text, composing = false) {
         if ($from.parentOffset || !empty) at = tr.mapping.map($from.after(depth));
         tr.insert(at, paragraph);
     }
+    if (composing) tr.setMeta('addToHistory', false);
     view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1 + text.length)).scrollIntoView());
     return true;
 }

@@ -8,7 +8,7 @@ for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'E
     }
 }
 
-const { Editor, Node: TiptapNode } = await import('@tiptap/core')
+const { Editor, Extension, Node: TiptapNode } = await import('@tiptap/core')
 const { NodeSelection, TextSelection } = await import('@tiptap/pm/state')
 const { closeHistory } = await import('@tiptap/pm/history')
 const engine = await import('@markup-carve/carve')
@@ -106,6 +106,8 @@ for (const [source, type] of [['![a](a.png)\n^ Cap\n\nText\n', 'image'], [':: te
     const editor = open(source)
     let at
     editor.state.doc.descendants((node, pos) => { if (node.type.name === type) at = pos })
+    editor.commands.insertContentAt(editor.state.doc.content.size, '<p>Hello</p>')
+    editor.commands.undo()
     editor.commands.setNodeSelection(at)
     const before = editor.getJSON()
     const key = (name) => editor.view.dom.dispatchEvent(new window.KeyboardEvent(name, { key: 'Process', keyCode: 229, bubbles: true }))
@@ -115,6 +117,18 @@ for (const [source, type] of [['![a](a.png)\n^ Cap\n\nText\n', 'image'], [':: te
     await new Promise((done) => { setTimeout(done, 100) })
     assert.deepStrictEqual(editor.getJSON(), before)
     assert.strictEqual(editor.state.selection.from, at)
+    assert.ok(!editor.can().undo() && editor.commands.redo())
+    assert.match(serializeToCarve(editor.getJSON(), { engine }), /Hello/)
+    editor.destroy()
+}
+
+// An attribute that a host adds to a comment shows after a change.
+{
+    const Lang = Extension.create({ name: 'lang', addGlobalAttributes: () => [{ types: ['carveComment'], attributes: { lang: { default: 'en' } } }] })
+    const editor = new Editor({ element: document.createElement('div'), extensions: [CarveKit, Lang], content: carveToProseMirror('%% one\n\nText\n', { engine }) })
+    editor.commands.setNodeSelection(0)
+    editor.commands.updateAttributes('carveComment', { lang: 'de' })
+    assert.strictEqual(editor.view.dom.querySelector('textarea.carve-source').closest('[lang]').lang, 'de')
     editor.destroy()
 }
 
