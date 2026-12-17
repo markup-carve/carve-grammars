@@ -880,6 +880,24 @@ for (const text of ['List<T>', '&amp;']) {
     if (!given.state.doc.textContent.includes(`${text}ext`)) throw Error(`inserted ${given.state.doc}`);
     given.destroy();
 }
+// A range given to the command counts, not the selection, and the options of the command hold.
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ editor, commands, positions }) => {
+    const to = positions('text', 'Body')[0] + 1;
+    commands.setTextSelection(to + 1);
+    commands.insertContentAt({ from: positions('image')[0] + 1, to }, 'X', { updateSelection: false });
+    const { $from } = editor.state.selection;
+    if ($from.parent.textContent.slice($from.parentOffset) !== 'dy') throw Error(`the caret moved to ${$from.pos}`);
+}, '![a](a.png)\n\nXody\n');
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
+    const broken = [{ type: 'image', attrs: { src: 'b.png' }, content: [{ type: 'text', text: 'x' }] }];
+    let refused = false;
+    try {
+        refused = !commands.insertContentAt({ from: positions('image')[0], to: positions('text', 'Body')[0] + 1 }, broken, { errorOnInvalidContent: true });
+    } catch {
+        refused = true;
+    }
+    if (!refused) throw Error('invalid content was inserted');
+});
 // The empty paragraph a list item needs stays, and so does the comment beside it.
 check('- %% note\n\n  b\n', ({ editor, commands }) => {
     commands.setTextSelection(3);

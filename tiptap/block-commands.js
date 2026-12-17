@@ -1,5 +1,5 @@
 import { createNodeFromContent, Extension, extensions, getNodeType } from '@tiptap/core';
-import { EditorState } from '@tiptap/pm/state';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
@@ -61,10 +61,38 @@ function inlines(value, { schema, options }, { parseOptions, errorOnInvalidConte
         const content = Fragment.from(createNodeFromContent(value, schema, {
             parseOptions: { preserveWhitespace: 'full', ...(parseOptions ?? options.parseOptions) }, errorOnInvalidContent,
         }));
+        content.forEach((node) => node.check());
         return schema.nodes.paragraph.validContent(content) ? content : null;
     } catch {
         return null;
     }
+}
+
+/** Inserts over a range that starts in a figure and ends in the text of what follows it, as a paste there. */
+function insertAcross({ state, tr, dispatch }, { from, to }, content, inline, { updateSelection = true, applyInputRules, applyPasteRules } = {}) {
+    if (from === undefined) return false;
+    const { doc, schema } = state;
+    const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
+    if (to <= $from.after(figureDepth($from)) || !$to.parent.isTextblock) return false;
+    if (!dispatch) return true;
+    // Plain text goes in as it is, as in the stock command.
+    const literal = typeof content === 'string' && inline.content.every((node) => node.isText && !node.marks.length);
+    const added = literal ? Fragment.from(schema.text(content)) : inline;
+    const { selection, steps: { length: earlier } } = tr;
+    return pasteAcrossFigure({
+        state: { doc, schema, tr, selection: new TextSelection($from, $to) },
+        dispatch() {
+            tr.setMeta('paste', undefined).setMeta('uiEvent', undefined);
+            const inserted = { from: tr.selection.from - added.size, text: literal ? content : added };
+            if (applyInputRules) tr.setMeta('applyInputRules', inserted);
+            if (applyPasteRules) tr.setMeta('applyPasteRules', inserted);
+            if (updateSelection) return;
+            const moved = tr.mapping.slice(earlier);
+            // The rest of the last block is written anew, so a caret in it counts from the block's end.
+            const place = (pos) => (pos >= to && pos <= $to.end() ? moved.map($to.after()) - 1 - ($to.end() - pos) : moved.map(pos));
+            tr.setSelection(TextSelection.between(tr.doc.resolve(place(selection.anchor)), tr.doc.resolve(place(selection.head))));
+        },
+    }, new Slice(added, 0, 0));
 }
 
 /** Whether the caret's block stands right before or behind a data block or a block the kit keeps whole. An empty block that can go is removed instead. */
@@ -154,15 +182,7 @@ export const CarveBlockCommands = Extension.create({
                 const position = over ? behindSource(props.tr) : given;
                 const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor, options);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
-                // Over a selection from a figure into what follows it, as a paste.
-                const { $from } = props.tr.selection;
-                if (inline?.size && position.from === from && position.to === to && to > $from.after(figureDepth($from))) {
-                    if (!props.dispatch) return true;
-                    // Plain text goes in as it is, as in the stock command.
-                    const literal = typeof content === 'string' && inline.content.every((node) => node.isText && !node.marks.length);
-                    const added = literal ? Fragment.from(props.state.schema.text(content)) : inline;
-                    if (pasteAcrossFigure({ state: props.state, dispatch: (tr) => tr.setMeta('paste', undefined).setMeta('uiEvent', undefined) }, new Slice(added, 0, 0))) return true;
-                }
+                if (inline?.size && insertAcross(props, position, content, inline, options)) return true;
                 if (!outside) return stock.insertContentAt(position, content, options)(props);
                 if (!props.dispatch) return true;
                 props.tr.replaceWith(outside.from, outside.to, props.state.schema.nodes.paragraph.create(outside.attrs, outside.rest));
