@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- Text typed into a cell behind the end of a short table row stays in its column in the Tiptap kit. With an empty cell before it, it used to move to the left on save.
+
 ## [0.2.7] - 2026-12-17
 
 The Tiptap kit works on Tiptap 2 again and keeps more content when you paste and edit around figures, quotes and lists.

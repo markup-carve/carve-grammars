@@ -1511,8 +1511,10 @@ function saveTable(pm, ctx, ptr) {
     ctx.dataTable = isTableFormat(carve.$data);
     const sections = Array.isArray(carve.$sections) && carve.$sections.length > 0 ? [...carve.$sections] : [{ type: 'table_body' }];
     const pmRows = (pm.content ?? []).map((row, at) => {
-        const kept = [...(row.content ?? []).entries()]
-            .filter(([, cell]) => carveOf(cell).$pad !== true || !(cell.content ?? []).every(isPlaceholder));
+        const cells = row.content ?? [];
+        // Only the padding behind the last written cell goes: in between, it keeps the cells after it in their column.
+        const written = cells.findLastIndex((cell) => carveOf(cell).$pad !== true || !(cell.content ?? []).every(isPlaceholder));
+        const kept = [...cells.slice(0, written + 1).entries()];
         return {
             carve: carveOf(row),
             cells: kept.map(([, cell]) => cell),
