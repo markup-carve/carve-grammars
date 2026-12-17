@@ -739,10 +739,13 @@ function serializeTree(tree, origins, engine, options) {
         if (at !== undefined && openerRaw) openers.set(Number(at), openerRaw);
     }
     // A block that no edit touched has its text in the source, so it needs none of the repairs.
-    const swapUnedited = remembered(tree.children.filter((node, at) => {
+    const unedited = tree.children.filter((node, at) => {
         const old = Number.isInteger(origins[at]) ? original.children?.[origins[at]] : undefined;
         return old !== undefined && equal(node, old);
-    }));
+    }).map((node) => [remembered([node]), () => linksOf([node]).filter(({ key }) => key !== undefined).length])
+        .map(([swap, references]) => ({ swap, references, loaded: references() }));
+    // A link that became inline lost its heading, so its block needs the repair.
+    const swapUnedited = () => unedited.filter(({ references, loaded }) => references() === loaded).filter(({ swap }) => swap()).length > 0;
     const spliced = () => splice(tree, origins, original, openers, options.source, host, options.write);
     const unrepaired = () => {
         if (!swapUnedited()) return null;

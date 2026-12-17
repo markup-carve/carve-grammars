@@ -111,6 +111,11 @@ for (const [source, edit, saved] of [
     const json = carveToProseMirror(source, { engine })
     json.content[1].content[0].text = 'Edited'
     assert.strictEqual(serializeToCarve(json, { engine, source }), source.replace('Other', 'Edited'))
+    // Also beside a link that loses its heading.
+    const linked = source.replace('Other', '= Head\n\nx [Head][] y')
+    const renamed = carveToProseMirror(linked, { engine })
+    renamed.content[1].content[0].text = 'New'
+    assert.strictEqual(serializeToCarve(renamed, { engine, source: linked }), source.replace('Other', '= New\n\nx [Head](#Head) y'))
 }
 
 // An image whose alt text is the name of its reference keeps the reference when the text changes.
