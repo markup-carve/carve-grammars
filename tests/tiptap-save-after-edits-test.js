@@ -284,6 +284,13 @@ for (const [source, alt, saved] of [
     editor.destroy()
 }
 
+// Several images at once, which the writer names together.
+for (const [alt, saved] of [['a\n\nb', 'a\nb'], ['a\n| q |\nb', 'a | q | b']]) {
+    const json = carveToProseMirror('x ![a](a.png) y\n![b](b.png)\n', { engine })
+    for (const node of json.content[0].content) if (node.type === 'image') node.attrs.alt = alt
+    assert.strictEqual(serializeToCarve(json, { engine }), `x ![${saved}](a.png) y\n![${saved}](b.png)\n`)
+}
+
 // An alt text that the writer can spell stays when the code beside it needs a repair.
 {
     const json = carveToProseMirror('`a` ![one\ntwo](a.png) x\n', { engine })
