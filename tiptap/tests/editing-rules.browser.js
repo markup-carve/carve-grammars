@@ -1027,6 +1027,15 @@ for (const source of ['| | |\n\n%% secret\n', '```\n```\n\n%% secret\n']) {
         if (copy(0, view.state.doc.content.size)[1].includes('secret')) throw Error('the comment is in the text');
     });
 }
+check('Text %% secret\n', ({ view, copy, positions }) => {
+    const all = copy(0, view.state.doc.content.size)[1];
+    if (all.trim() !== 'Text') throw Error(JSON.stringify(all));
+    if (!copy(positions('carveInline')[0])[1].includes('secret')) throw Error('a comment copied alone has no text');
+});
+check('a\uE000b\uE000\uE000c\n\n%% secret\n', ({ view, copy }) => {
+    const text = copy(0, view.state.doc.content.size)[1];
+    if (text.trim() !== 'a\uE000b\uE000\uE000c') throw Error(JSON.stringify(text));
+});
 check('- One\n\n  %% secret\n\n  Two\n', ({ copy, positions }) => {
     const text = copy(positions('text', 'One')[0] + 1, positions('text', 'Two')[0] + 2)[1];
     if (text !== 'ne\n\nTw') throw Error(JSON.stringify(text));

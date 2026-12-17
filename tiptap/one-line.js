@@ -213,30 +213,39 @@ export function pasteIntoCells(view, slice) {
     return true;
 }
 
-/** Whether readers see nothing of a copied node: a hidden block, an empty paragraph, or a wrapper around such blocks. */
+const isHidden = (node) => hidden.has(node.type.name) || (node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment');
+
+/** Whether readers see nothing of a copied node: a comment, raw block or frontmatter, an empty paragraph, or a wrapper around such nodes. */
 function unseen(node) {
-    if (hidden.has(node.type.name)) return true;
-    if (node.type.name === 'paragraph') return !node.content.size;
+    if (isHidden(node)) return true;
+    if (node.type.name === 'paragraph') return node.content.content.every(unseen);
     let around = false;
-    node.descendants((child) => { around ||= hidden.has(child.type.name); });
+    node.descendants((child) => { around ||= isHidden(child); });
     return around && node.content.content.every(unseen);
 }
 
-// A private-use character, which stands in for a hidden block until it is cut out with its separator.
-const CUT = '\uE000carve\uE000';
-
 /** The plain text of a copy without the comments, raw blocks and frontmatter in it, or null when it holds nothing else. */
 export function copiedText(slice, { state: { doc, selection, schema }, options }) {
-    if (slice.content.content.every(unseen)) return null;
+    let found = false;
+    slice.content.descendants((node) => { found ||= isHidden(node); });
+    if (!found || slice.content.content.every(unseen)) return null;
     const { blockSeparator = '\n\n' } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
-    const textSerializers = { ...getTextSerializersFromSchema(schema) };
-    for (const name of hidden) textSerializers[name] = () => CUT;
-    const text = [...selection.ranges].sort((a, b) => a.$from.pos - b.$from.pos)
+    const stock = getTextSerializersFromSchema(schema);
+    const ranges = [...selection.ranges].sort((a, b) => a.$from.pos - b.$from.pos);
+    const read = (textSerializers) => ranges
         .map(({ $from, $to }) => getTextBetween(doc, { from: $from.pos, to: $to.pos }, { blockSeparator, textSerializers }))
         .join(blockSeparator);
-    if (!text.includes(CUT)) return null;
+    // Stands in for a hidden block until it is cut out with its separator, so it must not occur in the text.
+    const all = read(stock);
+    let cut = '\uE000';
+    while (all.includes(cut)) cut += '\uE000';
+    const text = read({
+        ...stock,
+        ...Object.fromEntries([...hidden].map((name) => [name, () => cut])),
+        carveInline: (props) => (isHidden(props.node) ? '' : stock.carveInline(props)),
+    });
     // An empty result would hand over to Tiptap's serializer, which takes the hidden text along.
-    return text.replaceAll(blockSeparator + CUT, '').replaceAll(CUT + blockSeparator, '').replaceAll(CUT, '') || ' ';
+    return text.replaceAll(blockSeparator + cut, '').replaceAll(cut + blockSeparator, '').replaceAll(cut, '') || ' ';
 }
 
 export function pasteLine(view, slice) {
