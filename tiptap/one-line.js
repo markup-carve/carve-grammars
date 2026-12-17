@@ -319,14 +319,15 @@ const HIDDEN = ['comment', 'raw_block', 'frontmatter'].map((type) => `pre[data-c
 
 /**
  * Serializes a copy. The text readers do not see goes along as data, so that a mail program does not show it, unless
- * nothing else is copied. `noteCopy` takes the slice, whose open sides the serializer is not given.
+ * nothing else is copied. `noteCopy` takes the slice that was copied, whose open sides the serializer is not given.
  */
 export function copySerializer(editor) {
-    // A host's plugin can serialize a copy of its own during another one, and is done with it first.
-    const noted = [];
+    // By content, since a host's plugin can serialize other content, or the same, on the way.
+    const noted = new WeakMap();
     const serializer = {
         serializeFragment(fragment, ...rest) {
-            const hide = noted.pop() ?? false;
+            // Content that a host changed after the note has no open sides here.
+            const hide = noted.get(fragment) ?? !fragment.content.every(unseen);
             const { schema, view } = editor;
             const host = view.someProp('clipboardSerializer', (other) => (other === serializer ? undefined : other));
             const dom = (host ?? DOMSerializer.fromSchema(schema)).serializeFragment(fragment, ...rest);
@@ -344,7 +345,12 @@ export function copySerializer(editor) {
         },
     };
     const noteCopy = (slice, { selection }) => {
-        noted.push(!copiedBlocks(slice, selection).every(unseen));
+        const hide = !copiedBlocks(slice, selection).every(unseen);
+        // The view leaves out blocks around the copy that are open on both sides.
+        for (let { content } = slice; ; content = content.firstChild.content) {
+            noted.set(content, hide);
+            if (content.childCount !== 1) return;
+        }
     };
     return { serializer, noteCopy };
 }

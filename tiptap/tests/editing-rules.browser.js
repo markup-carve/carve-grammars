@@ -1018,6 +1018,19 @@ check('%% secret\n\nText\n', ({ editor, commands, copy }) => {
     const [html] = copy();
     if (!nested || />secret</.test(html) || !html.includes('Text')) throw Error(`${nested}\n${html}`);
 });
+// It can also look at the copy with the serializer itself, and change it.
+for (const change of [false, true]) {
+    check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
+        const transformCopied = (slice) => {
+            view.someProp('clipboardSerializer').serializeFragment(slice.content, { document });
+            return change ? new Slice(Fragment.from([...slice.content.content]), slice.openStart, slice.openEnd) : slice;
+        };
+        editor.registerPlugin(new Plugin({ props: { transformCopied } }));
+        commands.selectAll();
+        const [html] = copy();
+        if (/>secret</.test(html) || !html.includes('Text')) throw Error(html);
+    });
+}
 // On its own it is what was meant to be copied.
 check('%% secret\n\nText\n', ({ commands, copy }) => {
     commands.setNodeSelection(0);

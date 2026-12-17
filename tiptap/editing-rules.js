@@ -476,7 +476,6 @@ export const CarveEditingRules = Extension.create({
                 decorations: insertionPoint,
                 // A copied caption number carries the number it shows now, for a paste that writes it as text.
                 transformCopied(slice, view) {
-                    noteCopy(slice, view.state);
                     const numbers = displayedCaptionNumbers(view.state.doc);
                     const live = (fragment) => {
                         const out = [];
@@ -489,7 +488,9 @@ export const CarveEditingRules = Extension.create({
                         });
                         return Fragment.from(out);
                     };
-                    return new Slice(live(slice.content), slice.openStart, slice.openEnd);
+                    const copied = new Slice(live(slice.content), slice.openStart, slice.openEnd);
+                    noteCopy(copied, view.state);
+                    return copied;
                 },
                 handlePaste: (view, event, slice) => pasteLink(this.editor, view, event, slice) || pasteBehindSource(view, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
                         || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice),
