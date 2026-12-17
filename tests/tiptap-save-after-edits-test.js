@@ -317,6 +317,9 @@ for (const [source, edit, saved] of [
     ['![a](x)\n\nx ![a](x) |\n', ([first, second]) => { first.attrs.alt = 'a\n| q |\nb'; second.attrs.alt = 'a\n| b' }, '![a | q | b](x)\n\nx ![a | b](x) |\n'],
     ['[a][] ![a](x) |\n\n[a]: https://x\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '[a][] ![a | b](x) |\n\n[a]: https://x\n'],
     ['![c\n| d](x) `x\ny` |\n\n| ![a](b) |\n', ([, second]) => { second.attrs.alt = 'a\nb' }, '![c\n| d](x) `x\ny` |\n\n| ![a b](b) |\n'],
+    ['[![a](x)][] ![f](y)\n', ([, second]) => { second.attrs.alt = 'a\n\nb' }, '[![a](x)][] ![a\nb](y)\n'],
+    ['![a](x) `q |\nb`\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '![a | b](x) `q |\nb`\n'],
+    ['![a](x) $`q |\nb`\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '![a | b](x) $`q |\nb`\n'],
     ['![a](x) ![c\n| d](b) `a\nb` | x\n', ([first]) => { first.attrs.alt = 'a\n\nb' }, '![a\nb](x) ![c\n| d](b) `a\nb` | x\n'],
     ['`a` ![c\nd](a.png) x\n\n![b](b.png)\n', ([, second], code) => { second.attrs.alt = 'a\nb'; code.text = 'a\n\nb' }, '`a\nb` ![c\nd](a.png) x\n\n![a\nb](b.png)\n'],
 ]) {
@@ -332,6 +335,19 @@ for (const [source, edit, saved] of [
     const json = carveToProseMirror('`a` ![one\ntwo](a.png) x\n', { engine })
     json.content[0].content[0].text = 'a\n\nb'
     assert.match(serializeToCarve(json, { engine }), /!\[one\ntwo\]/)
+}
+
+// A paragraph that only the loaded source can spell stays when another one is edited.
+{
+    const source = '![a\n\\| b](x) $`q |\nb`\n\nOther\n'
+    const json = carveToProseMirror(source, { engine })
+    json.content[1].content[0].text = 'Edited'
+    assert.strictEqual(serializeToCarve(json, { engine, source }), source.replace('Other', 'Edited'))
+    // Also beside a link that loses its heading.
+    const linked = source.replace('Other', '= Head\n\nx [Head][] y')
+    const renamed = carveToProseMirror(linked, { engine })
+    renamed.content[1].content[0].text = 'New'
+    assert.strictEqual(serializeToCarve(renamed, { engine, source: linked }), source.replace('Other', '= New\n\nx [Head](#Head) y'))
 }
 
 // An image whose alt text is the name of its reference keeps the reference when the text changes.

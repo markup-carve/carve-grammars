@@ -538,13 +538,13 @@ function fedImages(node, found = new Map(), block = null) {
     return found;
 }
 
-/** Whether the writer can spell a block of its own with these `children`; with `alone`, without the line feeds of other text in them. */
-function writableBlock(engine, tree, { type, level }, children, options, alone) {
+/** Whether the writer can spell a block of its own with these `children`, where `others` gives the values of other text. */
+function writableBlock(engine, tree, { type, level }, children, options, others = (value) => value) {
     const copy = (node) => {
         if (Array.isArray(node)) return node.map(copy);
         if (node === null || typeof node !== 'object') return node;
-        if (node.type === 'image') return { type: 'image', src: 'a', alt: node.alt };
-        return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, alone && key === 'value' && typeof value === 'string' ? spaced(value) : copy(value)]));
+        if (node.type === 'image') return { type: 'image', src: node.src ?? 'a', alt: node.alt };
+        return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, key === 'value' && typeof value === 'string' ? others(value) : copy(value)]));
     };
     const block = type === 'heading' ? { type, level, children: copy(children) } : withRole({ type: 'paragraph', children: copy(children) }, false);
     return writable(engine, tree, block, options);
@@ -554,15 +554,22 @@ function writableBlock(engine, tree, { type, level }, children, options, alone) 
 function repairAlts(engine, tree, block, images, options) {
     // A line of verse holds no line feed.
     if (block.type === 'line') return images.forEach((image) => { image.alt = spaced(image.alt); });
-    // As it stands first, since another text can start a table without its line feeds.
-    const fits = () => [false, true].some((alone) => writableBlock(engine, tree, block, block.children ?? images, options, alone));
+    const space = (some) => some.forEach((image) => { image.alt = spaced(image.alt); });
+    let others;
+    const fits = () => writableBlock(engine, tree, block, block.children ?? images, options, others);
     if (fits()) return;
-    const between = (alt) => writableBlock(engine, tree, {}, [{ type: 'text', value: 'x ' }, { type: 'image', alt }, { type: 'text', value: ' y' }], options, false);
+    // Other text changes only where these alt texts on one line do not help.
+    const loaded = images.map(({ alt }) => alt);
+    space(images);
+    const found = [undefined, (value) => value.replace(LINE_FEEDS, '\n'), spaced].some((way) => { others = way; return fits(); });
+    images.forEach((image, at) => { image.alt = loaded[at]; });
+    if (others && fits()) return;
+    const between = (alt) => writableBlock(engine, tree, {}, [{ type: 'text', value: 'x ' }, { type: 'image', alt }, { type: 'text', value: ' y' }], options);
     for (const image of images) image.alt = [image.alt, image.alt.replace(LINE_FEEDS, '\n')].find(between) ?? spaced(image.alt);
-    if (fits()) return;
+    // Something else is at fault, or the block needs the rest of the document.
+    if (!found || fits()) return;
     // One only fails with what is beside it.
     const alts = new Map(images.map((image) => [image, image.alt]));
-    const space = (some) => some.forEach((image) => { image.alt = spaced(image.alt); });
     const restore = (some) => {
         some.forEach((image) => { image.alt = alts.get(image); });
         if (fits()) return [];
@@ -571,11 +578,6 @@ function repairAlts(engine, tree, block, images, options) {
         return half ? [...restore(some.slice(0, half)), ...restore(some.slice(half))] : some;
     };
     space(images);
-    if (!fits()) {
-        // Something else is at fault, or the block needs the rest of the document.
-        for (const [image, alt] of alts) image.alt = alt;
-        return;
-    }
     // One can depend on another that gets its line feeds back later.
     for (let left = images, before = Infinity; left.length && left.length < before;) {
         before = left.length;
@@ -612,9 +614,9 @@ function writeAlts(engine, tree, options) {
                 repairAlts(engine, tree, block, images, options);
                 if (block.type !== 'paragraph' || captions.has(block)) continue;
                 // On one line again, an image can be a block (C2-B-197).
-                const { role } = withRole(block, false, false, block.caption !== undefined);
+                const { role, children } = withRole(block, false, false, block.caption !== undefined);
                 if (role === undefined) delete block.role;
-                else block.role = role;
+                else Object.assign(block, { role, children });
             }
             // Ends, since an alt text loses line feeds or whitespace each time.
             if ([...alts].every(([image, alt]) => image.alt === alt)) throw error;
@@ -692,6 +694,31 @@ export function serializeToCarve(doc, options = {}) {
     return serializeTree(tree, origins, engine, settings);
 }
 
+/** Returns a function that swaps the insides of `nodes` with how they are now, in place, and tells whether they differ. */
+function remembered(nodes) {
+    const copy = (node) => (Array.isArray(node) ? [...node] : { ...node });
+    const states = new Map();
+    const visit = (node) => {
+        if (node === null || typeof node !== 'object') return;
+        states.set(node, copy(node));
+        Object.values(node).forEach(visit);
+    };
+    nodes.forEach(visit);
+    return () => {
+        let differ = false;
+        for (const [node, state] of states) {
+            const keys = Object.keys(state);
+            if (keys.length === Object.keys(node).length && keys.every((key) => node[key] === state[key])) continue;
+            differ = true;
+            states.set(node, copy(node));
+            for (const key of Object.keys(node)) if (!(key in state)) delete node[key];
+            Object.assign(node, state);
+            if (Array.isArray(node)) node.length = state.length;
+        }
+        return differ;
+    };
+}
+
 function serializeTree(tree, origins, engine, options) {
     if (typeof options.source !== 'string') return writeSpellable(engine, tree, options);
     requireEngine(engine, ['parse']);
@@ -711,20 +738,45 @@ function serializeTree(tree, origins, engine, options) {
         const at = /^\/children\/(\d+)$/.exec(path)?.[1];
         if (at !== undefined && openerRaw) openers.set(Number(at), openerRaw);
     }
+    // A block that no edit touched has its text in the source, so it needs none of the repairs.
+    const unedited = tree.children.filter((node, at) => {
+        const old = Number.isInteger(origins[at]) ? original.children?.[origins[at]] : undefined;
+        return old !== undefined && equal(node, old);
+    }).map((node) => [remembered([node]), () => linksOf([node]).filter(({ key }) => key !== undefined).length])
+        .map(([swap, references]) => ({ swap, references, loaded: references() }));
+    // A link that became inline lost its heading, so its block needs the repair.
+    const swapUnedited = () => unedited.filter(({ references, loaded }) => references() === loaded).filter(({ swap }) => swap()).length > 0;
+    const spliced = () => splice(tree, origins, original, openers, options.source, host, options.write);
+    const unrepaired = () => {
+        if (!swapUnedited()) return null;
+        try {
+            const kept = spliced();
+            const read = kept === null ? null : engine.parse(kept, options.parse);
+            // A reference whose heading is gone needs its repair.
+            const links = linksOf([read]);
+            if (read !== null && equal(tree, read) && linksOf([tree]).every(({ href }, at) => href === links[at].href)) return kept;
+        } catch (error) {
+            if (!Array.isArray(error?.diagnostics)) throw error;
+        }
+        swapUnedited();
+        return null;
+    };
     let full;
     try {
         full = writeSpellable(engine, tree, options, original);
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
-            const kept = splice(tree, origins, original, openers, options.source, host, options.write);
+            const kept = unrepaired() ?? spliced();
             if (kept !== null && equal(tree, engine.parse(kept, options.parse))) return kept;
         } catch {
             throw error;
         }
         throw error;
     }
-    const spliced = splice(tree, origins, original, openers, options.source, host, options.write);
-    if (spliced === null || spliced === full) return full;
-    return equal(engine.parse(spliced, options.parse), engine.parse(full, options.parse)) ? spliced : full;
+    const untouched = unrepaired();
+    if (untouched !== null) return untouched;
+    const kept = spliced();
+    if (kept === null || kept === full) return full;
+    return equal(engine.parse(kept, options.parse), engine.parse(full, options.parse)) ? kept : full;
 }
