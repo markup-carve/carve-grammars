@@ -256,9 +256,14 @@ export function copiedText(slice, { state: { selection, schema }, options }) {
     for (let depth = 0; depth < Math.min(openStart, openEnd) && copied.childCount === 1; depth++) copied = copied.firstChild.content;
     // A selection can end at the start of a block, or begin at the end of one, with nothing of it copied.
     const blocks = [...copied.content];
-    const untouched = (node) => !node.isLeaf && !node.type.spec.tableRole && !node.type.spec.code && node.content.content.every(untouched);
-    if (openEnd && blocks.length > 1 && untouched(blocks.at(-1))) blocks.pop();
-    if (openStart && blocks.length > 1 && untouched(blocks[0])) blocks.shift();
+    // An empty code block is copied, one that has content in the document is not.
+    const untouched = ({ parent }) => function empty(node) {
+        if (node.isLeaf || node.type.spec.tableRole) return false;
+        if (node.type.spec.code && (node.type !== parent.type || !parent.content.size)) return false;
+        return node.content.content.every(empty);
+    };
+    if (openEnd && blocks.length > 1 && untouched(selection.$to)(blocks.at(-1))) blocks.pop();
+    if (openStart && blocks.length > 1 && untouched(selection.$from)(blocks[0])) blocks.shift();
     if (!blocks.some(holdsHidden) || blocks.every(unseen)) return null;
     const { blockSeparator = '\n\n' } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
     const serializers = getTextSerializersFromSchema(schema);
