@@ -1,6 +1,6 @@
 import { Editor } from '@tiptap/core';
 import * as engine from '@markup-carve/carve';
-import { Slice } from '@tiptap/pm/model';
+import { DOMParser as ModelParser, Slice } from '@tiptap/pm/model';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { ReplaceAroundStep } from '@tiptap/pm/transform';
@@ -784,6 +784,21 @@ check('%% note\n\nVisible\n', ({ view, commands }) => {
     again.value = 'browser';
     again.dispatchEvent(new window.InputEvent('input', { inputType: 'historyUndo', bubbles: true }));
 }, '%% one\n\nVisible\n');
+// Input of an input method can be canceled, so it leaves a selected image alone.
+check(figure, ({ positions, commands, view }) => {
+    commands.setNodeSelection(positions('image')[0]);
+    view.dom.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true }));
+    view.dom.dispatchEvent(new window.CompositionEvent('compositionend', { bubbles: true }));
+});
+// A host's own parser still reads what is pasted.
+check('Text\n', ({ view, select, paste }) => {
+    const parser = ModelParser.fromSchema(view.state.schema);
+    let calls = 0;
+    view.setProps({ domParser: { parseSlice: (...given) => { calls++; return parser.parseSlice(...given); } } });
+    select('Text');
+    paste('<b>!</b>');
+    if (calls !== 1) throw Error('the host parser did not run');
+}, 'Text{*!*}\n');
 // Loading leaves the selection to the host.
 check('First\n\n%% note\n\nLast\n', ({ editor, positions }) => {
     const at = positions('carveComment')[0];

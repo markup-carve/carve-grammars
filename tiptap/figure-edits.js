@@ -42,20 +42,23 @@ export function outsideFigure(doc, position, content) {
     return { from: at, to: at, rest: Fragment.empty, attrs: null };
 }
 
-/** Writes text beside the figure of the caret, or over what is selected in its media line. */
-export function besideFigure(view, text, over = Boolean(text)) {
+/**
+ * Writes text beside the figure of the caret, or over what is selected in its media line. Without text it only opens a
+ * paragraph: for a caret, or with `composing` also for a selection, which stays because the input can be canceled.
+ */
+export function besideFigure(view, text, composing = false) {
     const { selection, schema, tr } = view.state;
     const { $from, $to, empty } = selection;
     const depth = figureDepth($from);
-    if (!depth || !$from.sameParent($to) || (!empty && !over)) return false;
+    if (!depth || !$from.sameParent($to) || (!empty && !text && !composing)) return false;
     const words = Fragment.from(text ? schema.text(text, view.state.storedMarks) : null);
     const paragraph = schema.nodes.paragraph.create(null, words);
     let at = $from.before(depth);
     // Without its image or formula there is no figure; the comments and attributes of the line stay.
-    if (!empty && $from.parentOffset === 0) tr.replaceWith(at, $from.after(depth), asParagraph($to.parent.copy(words.append($to.parent.content.cut($to.parentOffset)))));
+    if (text && !empty && $from.parentOffset === 0) tr.replaceWith(at, $from.after(depth), asParagraph($to.parent.copy(words.append($to.parent.content.cut($to.parentOffset)))));
     else {
-        if (!empty) tr.delete($from.pos, $to.pos);
-        if ($from.parentOffset) at = tr.mapping.map($from.after(depth));
+        if (text && !empty) tr.delete($from.pos, $to.pos);
+        if ($from.parentOffset || !empty) at = tr.mapping.map($from.after(depth));
         tr.insert(at, paragraph);
     }
     view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1 + text.length)).scrollIntoView());

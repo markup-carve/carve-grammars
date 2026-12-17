@@ -108,16 +108,16 @@ function losesAtomsToCode(tr, state, start, end) {
 
 // ProseMirror fits each pasted piece to the caret's context. In a figure the second piece of a line would become
 // its caption, so a pasted line arrives there as one paragraph.
-function clipboardParser(schema) {
-    const parser = DOMParser.fromSchema(schema);
-    return Object.assign(Object.create(parser), {
+function clipboardParser(editor) {
+    return {
         parseSlice(dom, options) {
-            const slice = parser.parseSlice(dom, options);
+            const { schema } = editor;
+            const slice = (editor.view.someProp('domParser') ?? DOMParser.fromSchema(schema)).parseSlice(dom, options);
             const { content } = slice;
             return options?.context && figureDepth(options.context) && content.childCount > 1 && schema.nodes.paragraph.validContent(content)
                 ? new Slice(Fragment.from(schema.nodes.paragraph.create(null, content)), 1, 1) : slice;
         },
-    });
+    };
 }
 
 function allowed(tr, state) {
@@ -217,7 +217,7 @@ export const CarveEditingRules = Extension.create({
         return [new Plugin({
             filterTransaction: allowed,
             props: {
-                clipboardParser: clipboardParser(this.editor.schema),
+                clipboardParser: clipboardParser(this.editor),
                 transformPasted,
                 // A copied caption number carries the number it shows now, for a paste that writes it as text.
                 transformCopied(slice, view) {
