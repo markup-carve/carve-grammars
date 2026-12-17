@@ -2,7 +2,7 @@ import { getTextSerializersFromSchema } from '@tiptap/core';
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
-import { figureBody } from './figure-edits.js';
+import { figureBody, plainInline } from './figure-edits.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
 export const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
@@ -191,7 +191,8 @@ export function pasteIntoCells(view, slice) {
     const { selection, schema, tr } = view.state;
     if (!(selection instanceof CellSelection) || holdsCells(slice)) return false;
     if (!slice.size) return true;
-    const content = inlineContent(slice.content, schema, slice.openStart);
+    // A caption number is text outside a caption. Put in later, it would make new cells of these.
+    const content = Fragment.from(plainInline(inlineContent(slice.content, schema, slice.openStart), schema));
     const selected = [];
     selection.forEachCell((cell, pos) => selected.push([cell, pos]));
     selected.sort(([, a], [, b]) => a - b);
@@ -248,13 +249,25 @@ const unseen = perNode((node) => {
  * The plain text of a copy without the comments, raw blocks and frontmatter in it, or null when it holds none or nothing
  * else. Otherwise the text of Tiptap's `getTextBetween`, which has no way to pass over a node.
  */
-export function copiedText(slice, { state: { doc, selection, schema }, options }) {
-    const copied = slice.content.content;
-    if (!copied.some(holdsHidden) || copied.every(unseen)) return null;
+export function copiedText(slice, { state: { selection, schema }, options }) {
+    const { openStart, openEnd } = slice;
+    // Text copied from inside one block has the blocks around it open on both sides. They are not copied themselves.
+    let copied = slice.content;
+    for (let depth = 0; depth < Math.min(openStart, openEnd) && copied.childCount === 1; depth++) copied = copied.firstChild.content;
+    if (!copied.content.some(holdsHidden) || copied.content.every(unseen)) return null;
     const { blockSeparator = '\n\n' } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
     const serializers = getTextSerializersFromSchema(schema);
-    const read = ({ $from: { pos: from }, $to: { pos: to } }) => {
-        const range = { from, to };
+    const doc = schema.topNodeType.create(null, slice.content);
+    const ranges = [];
+    if (selection instanceof CellSelection && holdsCells(slice)) {
+        doc.descendants((node, pos) => {
+            if (!cells.has(node.type.name)) return true;
+            ranges.push({ from: pos + 1, to: pos + 1 + node.content.size });
+            return false;
+        });
+    } else ranges.push({ from: openStart, to: slice.content.size - openEnd });
+    const read = (range) => {
+        const { from, to } = range;
         let text = '';
         let skipped = false;
         doc.nodesBetween(from, to, (node, pos, parent, index) => {
@@ -271,7 +284,7 @@ export function copiedText(slice, { state: { doc, selection, schema }, options }
         return text;
     };
     // An empty result would hand over to Tiptap's serializer, which takes the hidden text along.
-    return [...selection.ranges].sort((a, b) => a.$from.pos - b.$from.pos).map(read).join(blockSeparator) || ' ';
+    return ranges.map(read).join(blockSeparator) || ' ';
 }
 
 export function pasteLine(view, slice) {

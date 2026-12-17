@@ -1049,6 +1049,23 @@ check('- One\n\n  %% secret\n\n  Two\n', ({ copy, positions }) => {
     const text = copy(positions('text', 'One')[0] + 1, positions('text', 'Two')[0] + 2)[1];
     if (text !== 'ne\n\nTw') throw Error(JSON.stringify(text));
 });
+// Other code can ask for the text of a slice that is not selected.
+check('One\n\n%% secret\n\nTwo\n', ({ view }) => {
+    const { text } = view.serializeForClipboard(view.state.doc.slice(0, view.state.doc.content.size));
+    if (text.trim() !== 'One\n\nTwo') throw Error(JSON.stringify(text));
+});
+check('| a {% secret %} b |\n', ({ copy, positions }) => {
+    const at = positions('carveInline')[0];
+    if (copy(at, at + 1)[1] !== 'secret') throw Error('a comment copied alone from a cell has no text');
+});
+check('| a {% secret %} | b |\n| c | d |\n', ({ commands, copy, positions }) => {
+    const cells = positions('tableCell');
+    for (const [anchorCell, headCell, expected] of [[cells[0], cells[3], 'a \n\nb\n\nc\n\nd'], [cells[0], cells[2], 'a \n\nc']]) {
+        commands.setCellSelection({ anchorCell, headCell });
+        const text = copy()[1];
+        if (text !== expected) throw Error(JSON.stringify(text));
+    }
+});
 for (const wrapped of ['> %% secret', '- %% secret']) {
     check(`One\n\n${wrapped}\n\nTwo\n`, ({ copy, positions }) => {
         const text = copy(positions('text', 'One')[0], positions('text', 'Two')[0] + 3)[1];
@@ -1081,7 +1098,15 @@ for (const wrapped of ['> %% secret', '- %% secret']) {
     image.commands.setNodeSelection(1);
     const kept = move(image, named);
     if (!/\|\{#x\} !\[i\]\(i\.png\) \|/.test(kept) || kept.match(/#x/g).length !== 1) throw Error(kept);
-    for (const editor of [target, whole, named, image]) editor.destroy();
+    const numbered = load('| A |{#y} B |\n');
+    numbered.commands.setCellSelection({ anchorCell: cellsOf(numbered)[0], headCell: cellsOf(numbered)[1] });
+    const caption = load('![a](a.png)\n^ Fig #: ![i](i.png){#y}\n');
+    caption.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'carveCaption') caption.commands.setTextSelection({ from: pos + 2, to: pos + node.content.size });
+    });
+    const still = move(caption, numbered);
+    if (!/\|\{#y\} Fig 1: !\[i\]\(i\.png\) \|/.test(still) || still.match(/#y/g).length !== 1) throw Error(still);
+    for (const editor of [target, whole, named, image, numbered, caption]) editor.destroy();
 }
 check('> | Alpha | Beta |\n\n|= A |={>} B |\n', ({ copy, commands, paste, positions }) => {
     const clipboard = copy(positions('text', 'Alpha')[0] + 1, positions('text', 'Beta')[0] + 2);
