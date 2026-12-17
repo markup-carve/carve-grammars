@@ -258,6 +258,16 @@ for (const [included, note, address] of [['x [^m]\n\n[^m]: # rt\n\n[^m]: # Foo\n
     const saved = serializeToCarve(json, { engine, parse })
     assert.ok(saved.includes(`(#${address})`) && !saved.includes('#undefined'), saved)
 }
+// A reference to nothing whose name holds a note keeps showing as text: its edited text becomes its name.
+{
+    const source = 'x [foo [^n]][] y\n\n[^n]: Hey\n'
+    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"foo "', '"text":"edited"'))
+    for (const options of [{ engine }, { engine, source }]) {
+        const saved = serializeToCarve(json, options)
+        assert.ok(saved.startsWith('x [edited[^n]][] y\n'), saved)
+        assert.ok(!JSON.stringify(engine.parse(saved).children[0]).includes('"href"'))
+    }
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })

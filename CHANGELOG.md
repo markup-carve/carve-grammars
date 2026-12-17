@@ -12,6 +12,7 @@ All notable changes to `carve-grammars` are documented here.
 - A document saves after the heading of a reference link was renamed or deleted. The link keeps the address it had: `[Head][]` is written as `[Head](#Head)`. (#1161, #1165, markup-carve/carve#8296)
 - A link written as `[name][]` or `[name]` saves after its text was changed, as `[new text][name]`. It used to throw. (#1172)
 - A reference link whose name holds a footnote, edited after its heading changed, points at the heading the document shows, also one from an included file. It could point at a heading of an unused footnote or at a new heading of the same name. (#1173)
+- A reference link to nothing whose name holds a footnote, such as `[foo [^n]][]`, saves after its text was changed, as `[new text[^n]][]`. It still shows as text. It used to throw. (#1173)
 - An image written as `![name][]` or `![name]` saves after its alt text was changed, as `![new text][name]`. It used to throw. (#1170)
 - An address that a host sets on a reference link with `updateAttributes` is saved as an inline link. (#1161)
 - An image saves when its alt text got line feeds, as from a host's dialog. They stay, without the spaces around them, and become spaces above a caption and in a table cell or block title. It used to throw for an image on a line of its own, in a figure or in a cell. (#1166, #1167, #1169, #1171, markup-carve/carve#8301)

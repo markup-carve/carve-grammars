@@ -675,6 +675,20 @@ function nameReferences(engine, tree, diagnostics, options) {
     const blocks = new Set(diagnostics.map(({ path }) => nodeAt(tree, /^\/children\/\d+/.exec(String(path ?? ''))?.[0] ?? '')));
     const renamed = [...blocks].flatMap((block) => ['link', 'image'].flatMap((type) => nodesOf(type, [block])))
         .filter((node) => ['collapsed', 'shortcut'].includes(node.refForm) && !named(node) && refused(node));
+    // A reference to nothing shows as its text; with a name the full form cannot hold, the text becomes its name.
+    const collapse = (node) => {
+        const notes = (tree.children ?? []).filter(({ type }) => type === 'footnote');
+        let key;
+        try {
+            const [line] = engine.write({ ...tree, children: [{ type: 'paragraph', children: node.children }, ...notes] }, options).split('\n\n');
+            key = linksOf(engine.parse(`[${line}][]\n`, options?.parse).children ?? [])[0]?.key;
+        } catch {
+            return false;
+        }
+        if (typeof key !== 'string') return false;
+        Object.assign(node, { key, refForm: 'collapsed' });
+        return !refused(node);
+    };
     let changed = false;
     for (const node of renamed) {
         const { key, namespace, refForm } = node;
@@ -694,6 +708,9 @@ function nameReferences(engine, tree, diagnostics, options) {
                 continue;
             }
             node[address] = href;
+        } else if (node.type === 'link' && collapse(node)) {
+            changed = true;
+            continue;
         }
         // Something else is at fault.
         Object.assign(node, { key, namespace, refForm });
