@@ -690,6 +690,11 @@ check('%% one\n\n```=html\ntwo\n```\n', ({ view, editor }) => {
     editor.setEditable(true);
     undo();
 }, '%% one!\n\n```=html\ntwo\n```\n');
+// Content the host wants checked is refused beside a figure as elsewhere.
+check(figure, ({ positions, commands }) => {
+    commands.setNodeSelection(positions('image')[0]);
+    if (commands.insertContent('<unknown>keep</unknown>', { errorOnInvalidContent: true })) throw Error('invalid content was inserted');
+});
 // A symbol a transaction puts into the line itself is refused.
 check(figure, ({ positions, view }) => {
     view.dispatch(view.state.tr.insert(positions('image')[0] + 1, view.state.schema.nodeFromJSON(symbol)));
@@ -721,8 +726,10 @@ for (const source of ['---\ntitle: T\n---\n\nVisible\n', '%% note\n\n- Visible\n
     opened.destroy();
 }
 for (const source of ['---\ntitle: T\n---\n', '%% note\n']) {
-    const opened = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+    let updates = 0;
+    const opened = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }), onUpdate: () => { updates++; } });
     await new Promise(resolve => opened.on('create', () => setTimeout(resolve)));
+    if (updates) throw Error('loading a document reports an update');
     opened.view.dispatch(opened.state.tr.insertText('Hello'));
     const saved = serializeToCarve(opened.getJSON(), { engine });
     if (saved !== source + '\nHello\n') throw Error(`the first text in a document of hidden blocks: ${saved}`);

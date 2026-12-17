@@ -96,7 +96,7 @@ export function sourceField({ node, editor, getPos }, label) {
         entered = true;
     });
     // The editor can turn read-only while the field has the focus.
-    const sync = () => render();
+    const sync = () => { if (field.readOnly === editor.isEditable) render(); };
     editor.on('update', sync);
     field.addEventListener('input', () => {
         commit(field.value);

@@ -54,10 +54,12 @@ const withinBlock = ({ $from, $to }) => $from.sameParent($to) && $from.parent.is
 
 const stock = extensions.Commands.config.addCommands();
 
-/** The content a command inserts, when it is all inline. */
-function inlines(value, { schema, options }) {
+/** The content a command inserts, when it is all inline. Invalid content is left to the command, which refuses it. */
+function inlines(value, { schema, options }, { parseOptions, errorOnInvalidContent = options.enableContentCheck } = {}) {
     try {
-        const content = Fragment.from(createNodeFromContent(value, schema, { parseOptions: { preserveWhitespace: 'full', ...options.parseOptions } }));
+        const content = Fragment.from(createNodeFromContent(value, schema, {
+            parseOptions: { preserveWhitespace: 'full', ...(parseOptions ?? options.parseOptions) }, errorOnInvalidContent,
+        }));
         return schema.nodes.paragraph.validContent(content) ? content : null;
     } catch {
         return null;
@@ -142,7 +144,7 @@ export const CarveBlockCommands = Extension.create({
             joinForward: joining('joinForward', 1),
             insertContentAt: (position, value, options) => (props) => {
                 const content = migrateProseMirrorJson(value);
-                const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor);
+                const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor, options);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
                 if (!outside) return stock.insertContentAt(position, content, options)(props);
                 const paragraph = { type: 'paragraph', attrs: outside.attrs ?? {}, content: inline.append(outside.rest).toJSON() };

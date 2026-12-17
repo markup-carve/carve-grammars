@@ -84,7 +84,7 @@ export const CarveAttributes = Extension.create({
     },
     onCreate() {
         const { state, view } = this.editor;
-        if (sourceSelected(state)) view.dispatch(state.tr.setMeta('carveLoaded', true).setMeta('addToHistory', false));
+        if (sourceSelected(state)) view.dispatch(state.tr.setMeta('carveLoaded', true).setMeta('addToHistory', false).setMeta('preventUpdate', true));
     },
     addProseMirrorPlugins: () => [new Plugin({ appendTransaction: leaveSource })],
     addCommands() {
