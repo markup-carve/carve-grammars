@@ -13,6 +13,9 @@ All notable changes to `carve-grammars` are documented here.
 
 - A link or image whose address holds a space, a tab or a line feed saves from the Tiptap kit. The whitespace is removed at the edges and percent-encoded elsewhere, as the HTML import does. It used to throw.
 - Text with Windows line endings (CRLF) saves from the Tiptap kit like text with line feeds. It used to throw, or to leave a carriage return in code and table cells. (#1164)
+- A paragraph with a reference link to a heading saves after an edit when `serializeToCarve` gets the loaded `source`. It used to throw. (#1161)
+- A document saves after the heading of a reference link was renamed or deleted. The link keeps the address it had: `[Head][]` is written as `[Head](#Head)`. (#1161, markup-carve/carve#8296)
+- An address that a host sets on a reference link with `updateAttributes` is saved as an inline link. (#1161)
 - A block inserted with the caret in a figure's image line or caption goes beside the figure. Since 0.2.6 nothing was inserted. (#1143)
 
 ### Improvements
