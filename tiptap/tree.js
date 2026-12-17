@@ -359,14 +359,16 @@ export function treeToProseMirror(tree, options = {}) {
     if ((tree.children ?? []).length > 0) {
         for (const [index, node] of content.entries()) {
             // A host node keeps its place only when its schema has the `carve` attribute.
-            if (!state.mapping.nodes.has(node.type) || state.mapping.nodes.get(node.type).carve === true) node.attrs = { ...node.attrs, carve: { ...node.attrs?.carve, $index: index } };
+            if (!state.mapping.nodes.has(node.type) || state.mapping.nodes.get(node.type).carve === true) {
+                // The parser dropped the CR of each line ending, so one that is left before a line feed is content.
+                const literalCr = withoutCrLf(node, state.mapping) !== node;
+                node.attrs = { ...node.attrs, carve: { ...node.attrs?.carve, $index: index, ...(literalCr ? { $literalCr: true } : {}) } };
+            }
         }
     }
-    // The parser dropped the CR of each line ending, so one that is left before a line feed is content.
-    const literalCr = content.some((node) => withoutCrLf(node, state.mapping) !== node);
     return {
         type: 'doc',
-        attrs: { carve: carveAttr({ ...fields(tree, ['children']), ...(literalCr ? { $literalCr: true } : {}) }) },
+        attrs: { carve: carveAttr(fields(tree, ['children'])) },
         content,
     };
 }
@@ -823,7 +825,7 @@ export function proseMirrorToTree(doc, options = {}) {
  */
 export function proseMirrorToTreeWithOrigins(given, options = {}) {
     if (given?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
-    const doc = carveOf(given).$literalCr === true ? given : withoutCrLf(given, mappingOf(options.mapping));
+    const doc = withoutCrLf(given, mappingOf(options.mapping));
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
     const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
     const children = [];
@@ -1081,7 +1083,7 @@ function saveBlockOf(pm, ctx, ptr) {
             return node;
         }
         case 'carveBlock': {
-            const { $index: _index, $explicitHeader, $defined, $formats, ...node } = carve;
+            const { $index: _index, $literalCr: _literalCr, $explicitHeader, $defined, $formats, ...node } = carve;
             const saved = clean(node);
             restoreHeld(saved, $defined, ctx);
             if ($explicitHeader && saved.type === 'table') ctx.explicit?.add(saved);
@@ -1725,6 +1727,7 @@ const withLf = (text) => text.replaceAll('\r\n', '\n');
  * (C2-B-010). A lone CR is text. An address (`destination`) and the attributes of a host's own node stay as they are.
  */
 function withoutCrLf(pm, mapping) {
+    if (carveOf(pm).$literalCr === true) return pm;
     let out = pm;
     if (typeof pm?.text === 'string' && pm.text.includes('\r\n')) out = { ...out, text: withLf(pm.text) };
     if (pm?.attrs && !mapping.nodes.has(pm.type)) {

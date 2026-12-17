@@ -54,6 +54,9 @@ for (const source of ['```\na\r\r\nb\n```\n\nx\n', '`a\r\r\nb`\n\nx\n']) {
     // Without the source it is not dropped in silence either.
     if (source.startsWith('```')) assert.throws(() => save(json), /loss report/)
     else assert.strictEqual(save(json), '`a\r b`\n\nx\n')
+    // A CRLF in another block is a line ending.
+    json.content[1].content[0].text = 'x\r\ny'
+    assert(save(json, { source }).endsWith('\n\nx\ny\n'))
 }
 
 // What a save did not read is reported as it stands in the document.
