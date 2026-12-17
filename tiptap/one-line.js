@@ -157,7 +157,7 @@ function holdsCells({ content, openStart, openEnd }) {
         openEnd--;
         role = content.firstChild?.type.spec.tableRole;
     }
-    return Boolean(role);
+    return ['row', 'cell', 'header_cell'].includes(role);
 }
 
 export function transformPasted(slice, view) {
@@ -213,27 +213,30 @@ export function pasteIntoCells(view, slice) {
     return true;
 }
 
+/** Whether readers see nothing of a copied node: a hidden block, an empty paragraph, or a wrapper around such blocks. */
+function unseen(node) {
+    if (hidden.has(node.type.name)) return true;
+    if (node.type.name === 'paragraph') return !node.content.size;
+    let around = false;
+    node.descendants((child) => { around ||= hidden.has(child.type.name); });
+    return around && node.content.content.every(unseen);
+}
+
+// A private-use character, which stands in for a hidden block until it is cut out with its separator.
+const CUT = '\uE000carve\uE000';
+
 /** The plain text of a copy without the comments, raw blocks and frontmatter in it, or null when it holds nothing else. */
-export function copiedText(slice, { schema, options }) {
-    let found = false;
-    const visible = (fragment) => {
-        const out = [];
-        fragment.forEach((node) => {
-            if (hidden.has(node.type.name)) found = true;
-            else out.push(node.isLeaf ? node : node.copy(visible(node.content)));
-        });
-        return Fragment.from(out);
-    };
-    const content = visible(slice.content);
-    let shown = false;
-    content.descendants((node) => { shown ||= node.isLeaf; });
-    if (!found || !shown) return null;
-    const { blockSeparator } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
-    const text = getTextBetween(schema.topNodeType.create(null, content), { from: 0, to: content.size }, {
-        ...(blockSeparator === undefined ? {} : { blockSeparator }), textSerializers: getTextSerializersFromSchema(schema),
-    });
+export function copiedText(slice, { state: { doc, selection, schema }, options }) {
+    if (slice.content.content.every(unseen)) return null;
+    const { blockSeparator = '\n\n' } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
+    const textSerializers = { ...getTextSerializersFromSchema(schema) };
+    for (const name of hidden) textSerializers[name] = () => CUT;
+    const text = [...selection.ranges].sort((a, b) => a.$from.pos - b.$from.pos)
+        .map(({ $from, $to }) => getTextBetween(doc, { from: $from.pos, to: $to.pos }, { blockSeparator, textSerializers }))
+        .join(blockSeparator);
+    if (!text.includes(CUT)) return null;
     // An empty result would hand over to Tiptap's serializer, which takes the hidden text along.
-    return text || ' ';
+    return text.replaceAll(blockSeparator + CUT, '').replaceAll(CUT + blockSeparator, '').replaceAll(CUT, '') || ' ';
 }
 
 export function pasteLine(view, slice) {

@@ -1022,6 +1022,21 @@ check('---\ntitle: T\n---\n\nOne\n\n%% secret\n\n- a\n\n  %% inner\n\n  b\n\n```
     if (!html.includes('secret')) throw Error('the comment is gone from the copy');
     if (copy(positions('carveComment')[0])[1] !== 'secret') throw Error('a comment copied alone has no text');
 });
+for (const source of ['| | |\n\n%% secret\n', '```\n```\n\n%% secret\n']) {
+    check(source, ({ view, copy }) => {
+        if (copy(0, view.state.doc.content.size)[1].includes('secret')) throw Error('the comment is in the text');
+    });
+}
+check('- One\n\n  %% secret\n\n  Two\n', ({ copy, positions }) => {
+    const text = copy(positions('text', 'One')[0] + 1, positions('text', 'Two')[0] + 2)[1];
+    if (text !== 'ne\n\nTw') throw Error(JSON.stringify(text));
+});
+check('> | a |\n>\n> Text\n\n|= A |= B |\n', ({ copy, commands, paste, positions }) => {
+    const clipboard = copy(positions('text', 'a')[0], positions('text', 'Text')[0] + 4);
+    const [anchorCell, headCell] = positions('tableHeader');
+    commands.setCellSelection({ anchorCell, headCell });
+    paste(...clipboard);
+}, '> | a |\n>\n> Text\n\n|= a Text |= a Text |\n');
 check('![a](a.png)\n\n%% secret\n', ({ view, copy }) => {
     if (copy(0, view.state.doc.content.size)[1].includes('secret')) throw Error('the comment is in the text');
 });
