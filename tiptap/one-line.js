@@ -138,6 +138,11 @@ function asPasted(content) {
             const { role, ...carve } = node.attrs.carve;
             node = node.type.create({ ...node.attrs, carve: Object.keys(carve).length ? carve : null }, node.content, node.marks);
         }
+        // The alignment a short row's missing cell waits with is its column's, which is another one now.
+        if (node.attrs.carve?.$pad && node.attrs.carve.align && node.content.content.every(({ content }) => !content.size)) {
+            const { align, ...carve } = node.attrs.carve;
+            node = node.type.create({ ...node.attrs, carve }, node.content, node.marks);
+        }
         if (!node.isLeaf) nodes.push(node.copy(asPasted(node.content)));
         else if (!node.attrs.carve?.$inline) nodes.push(node);
         else {
@@ -149,7 +154,7 @@ function asPasted(content) {
 }
 
 /** Whether a slice holds whole cells. Text copied out of a cell comes with the table around it, open down to the text. */
-function holdsCells({ content, openStart, openEnd }) {
+export function holdsCells({ content, openStart, openEnd }) {
     let role = content.firstChild?.type.spec.tableRole;
     while (content.childCount === 1 && ((openStart > 0 && openEnd > 0) || role === 'table')) {
         content = content.firstChild.content;
@@ -225,7 +230,7 @@ export function pasteIntoCells(view, slice) {
     return true;
 }
 
-const isHidden = (node) => hidden.has(node.type.name) || (node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment');
+export const isHidden = (node) => hidden.has(node.type.name) || (node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment');
 
 // Nodes never change, and reading selected cells asks about the same table once per cell.
 const perNode = (test) => {

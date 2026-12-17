@@ -37,9 +37,11 @@ function headRows(table) {
 class Columns {
     constructor(table) {
         const map = TableMap.get(table);
+        this.data = ['csv', 'tsv'].includes(table.attrs.carve?.$data) && !table.content.content.some((row) => row.content.content.some((cell) => cell.attrs.carve?.align));
         this.columns = Array.from({ length: map.width }, (_, index) => ({
             fields: table.attrs.carve?.columns?.[index] ?? { type: 'table_column' },
             cells: [],
+            padding: [],
         }));
         const heads = headRows(table);
         table.forEach((row, rowOffset, y) => {
@@ -48,7 +50,10 @@ class Columns {
                 const at = rowOffset + 1 + offset;
                 while (x < map.width && map.map[y * map.width + x] !== at) x++;
                 if (x === map.width) return;
-                if (cell.attrs.carve?.$pad && !cell.textContent) return;
+                if (cell.attrs.carve?.$pad && !cell.textContent) {
+                    this.columns[x].padding.push({ cell, at, align: cell.attrs.carve.align });
+                    return;
+                }
                 const head = heads[y];
                 const column = this.columns[x];
                 const align = cell.attrs.carve?.align;
@@ -87,11 +92,24 @@ class Columns {
 
     align(tr, start, index, value) {
         const column = this.columns[index];
+        // The cells of a CSV or TSV table have no marks: with one, the table would be written with pipes.
+        if (this.data) {
+            // A declaration is a prefix, so the columns before this one need an alignment too.
+            for (const [at, item] of this.columns.entries()) {
+                const align = at === index && (value !== 'left' || item.fields.align) ? value : item.fields.align ?? (at < index && value !== 'left' ? 'left' : undefined);
+                if (align) item.fields = { ...item.fields, align, resolvedAlign: align };
+            }
+            writeColumns(tr, start, this.columns.map((item) => item.fields));
+            if (this.columns.some((item) => item.fields.align)) dropUnreadAligns(tr, start);
+            return;
+        }
         const header = column.cells.find((entry) => entry.head);
         const marker = value === 'left' ? undefined : value;
         for (const entry of column.cells) {
             setMarker(tr, start, entry, header && header !== entry ? undefined : marker);
         }
+        // For the text a cell of a short row gets later. An empty one is saved without it.
+        for (const entry of column.padding) setMarker(tr, start, entry, header ? undefined : marker);
         const fields = { ...column.fields };
         if (fields.align !== undefined) fields.align = value;
         if (header && marker) fields.resolvedAlign = marker;
@@ -107,6 +125,18 @@ function setMarker(tr, start, { cell, at, align }, value) {
     if (value) carve.align = value;
     else delete carve.align;
     tr.setNodeMarkup(start + at, null, { ...cell.attrs, carve });
+}
+
+/** An `aligns` the engine could not read stands as an ordinary attribute, beside which a new one has no place. */
+function dropUnreadAligns(tr, start) {
+    const { attrs } = tr.doc.nodeAt(start - 1);
+    const { keyValues, ...rest } = attrs.carve.attrs ?? {};
+    if (!keyValues?.some(([key]) => key.toLowerCase() === 'aligns')) return;
+    const { attrs: _attrs, ...carve } = attrs.carve;
+    const kept = keyValues.filter(([key]) => key.toLowerCase() !== 'aligns');
+    if (kept.length) rest.keyValues = kept;
+    if (Object.keys(rest).length) carve.attrs = rest;
+    tr.setNodeMarkup(start - 1, null, { ...attrs, carve });
 }
 
 function writeColumns(tr, start, columns) {
