@@ -253,17 +253,16 @@ export function copiedText(slice, { state: { selection, schema }, options }) {
     const { openStart, openEnd } = slice;
     // Text copied from inside one block has the blocks around it open on both sides. They are not copied themselves.
     let copied = slice.content;
-    for (let depth = 0; depth < Math.min(openStart, openEnd) && copied.childCount === 1; depth++) copied = copied.firstChild.content;
+    let around = 0;
+    for (; around < Math.min(openStart, openEnd) && copied.childCount === 1; around++) copied = copied.firstChild.content;
     // A selection can end at the start of a block, or begin at the end of one, with nothing of it copied.
     const blocks = [...copied.content];
-    // An empty code block is copied, one that has content in the document is not.
-    const untouched = ({ parent }) => function empty(node) {
-        if (node.isLeaf || node.type.spec.tableRole) return false;
-        if (node.type.spec.code && (node.type !== parent.type || !parent.content.size)) return false;
-        return node.content.content.every(empty);
+    const untouched = (node, open, { parent }) => {
+        for (; open > 1 && node.childCount === 1; open--) node = node.firstChild;
+        return open === 1 && node.isTextblock && !node.content.size && parent.content.size > 0;
     };
-    if (openEnd && blocks.length > 1 && untouched(selection.$to)(blocks.at(-1))) blocks.pop();
-    if (openStart && blocks.length > 1 && untouched(selection.$from)(blocks[0])) blocks.shift();
+    if (blocks.length > 1 && untouched(blocks.at(-1), openEnd - around, selection.$to)) blocks.pop();
+    if (blocks.length > 1 && untouched(blocks[0], openStart - around, selection.$from)) blocks.shift();
     if (!blocks.some(holdsHidden) || blocks.every(unseen)) return null;
     const { blockSeparator = '\n\n' } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
     const serializers = getTextSerializersFromSchema(schema);

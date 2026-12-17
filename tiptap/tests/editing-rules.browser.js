@@ -1061,6 +1061,10 @@ check('```\nHi\n```\n\n%% secret\n\n```\nHo\n```\n', ({ copy, positions }) => {
         if (text.trim() !== 'secret') throw Error(JSON.stringify(text));
     }
 });
+check('%% secret\n\n> ```\n> ```\n>\n> ```\n> Ho\n> ```\n', ({ copy, positions }) => {
+    const text = copy(positions('carveComment')[0] + 1, positions('text', 'Ho')[0])[1];
+    if (text.includes('secret')) throw Error(JSON.stringify(text));
+});
 // Other code can ask for the text of a slice that is not selected.
 check('One\n\n%% secret\n\nTwo\n', ({ view }) => {
     const { text } = view.serializeForClipboard(view.state.doc.slice(0, view.state.doc.content.size));
