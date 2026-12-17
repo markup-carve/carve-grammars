@@ -324,31 +324,38 @@ const HIDDEN = ['comment', 'raw_block', 'frontmatter'].map((type) => `pre[data-c
 export function copySerializer(editor) {
     // By content, since a host's plugin can serialize other content, or the same, on the way.
     const noted = new WeakMap();
+    let last = [];
     const serializer = {
         serializeFragment(fragment, ...rest) {
             // Content that a host changed after the note has no open sides here.
-            const hide = noted.get(fragment) ?? !fragment.content.every(unseen);
+            const same = noted.get(fragment) ?? last.find(({ content }) => content.eq(fragment))?.hide;
+            const hide = same ?? !fragment.content.every(unseen);
+            // A host can pass an element that holds an earlier copy.
+            const earlier = new Set(rest[1]?.querySelectorAll('*'));
             const { schema, view } = editor;
             const host = view.someProp('clipboardSerializer', (other) => (other === serializer ? undefined : other));
             const dom = (host ?? DOMSerializer.fromSchema(schema)).serializeFragment(fragment, ...rest);
             if (!hide) return dom;
             for (const block of dom.querySelectorAll(HIDDEN)) {
+                if (earlier.has(block)) continue;
                 block.setAttribute('data-carve-value', htmlText(block));
                 block.textContent = '';
                 block.style.display = 'none';
             }
             // An inline comment has its text in `data-carve` already.
             for (const inline of dom.querySelectorAll('span[data-carve-type="inline"][data-carve]')) {
-                if (readCarve(inline)?.type === 'comment') inline.textContent = '';
+                if (!earlier.has(inline) && readCarve(inline)?.type === 'comment') inline.textContent = '';
             }
             return dom;
         },
     };
     const noteCopy = (slice, { selection }) => {
         const hide = !copiedBlocks(slice, selection).every(unseen);
+        last = [];
         // The view leaves out blocks around the copy that are open on both sides.
         for (let { content } = slice; ; content = content.firstChild.content) {
             noted.set(content, hide);
+            last.push({ content, hide });
             if (content.childCount !== 1) return;
         }
     };

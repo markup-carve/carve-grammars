@@ -1031,6 +1031,20 @@ for (const change of [false, true]) {
         if (/>secret</.test(html) || !html.includes('Text')) throw Error(html);
     });
 }
+// A copied comment shows also when a plugin rebuilds the copy, which touches the blocks around it.
+check('One\n\n%% secret\n\n= Two\n', ({ editor, commands, positions, copy }) => {
+    editor.registerPlugin(new Plugin({ props: { transformCopied: (slice) => new Slice(Fragment.from([...slice.content.content]), slice.openStart, slice.openEnd) } }));
+    const copied = copy(positions('text', 'One')[0] + 3, positions('text', 'Two')[0]);
+    if (!copied.every((part) => /secret/.test(part.replace(/data-carve-value="[^"]*"/g, '')))) throw Error(`copied ${copied}`);
+}, 'One\n\n%% secret\n\n= Two\n');
+// A serializer can add to an element that holds an earlier copy.
+check('%% secret\n\nText\n', ({ view }) => {
+    const target = document.createElement('div');
+    const serializer = view.someProp('clipboardSerializer');
+    for (let time = 0; time < 2; time++) serializer.serializeFragment(view.state.doc.content, { document }, target);
+    const values = [...target.querySelectorAll('[data-carve-value]')].map((element) => element.getAttribute('data-carve-value'));
+    if (values.length !== 2 || values.some((value) => value !== 'secret')) throw Error(JSON.stringify(values));
+});
 // On its own it is what was meant to be copied.
 check('%% secret\n\nText\n', ({ commands, copy }) => {
     commands.setNodeSelection(0);
