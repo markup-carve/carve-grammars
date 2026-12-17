@@ -527,7 +527,13 @@ export function serializeToCarve(doc, options = {}) {
 function serializeTree(tree, origins, engine, options) {
     if (typeof options.source !== 'string') return writeSpellable(engine, tree, options);
     requireEngine(engine, ['parse']);
-    const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
+    const same = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
+    // The engine compares a reference by its key, so a new address from a host's own mark is compared here.
+    const equal = (node, other) => {
+        if (!same(node, other)) return false;
+        const old = linksOf([other]);
+        return linksOf([node]).every((link, at) => link.key === undefined || options.loaded.has(link) || link.href === old[at]?.href);
+    };
     const host = overriding(engine, { treesEqual: equal });
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
     const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
