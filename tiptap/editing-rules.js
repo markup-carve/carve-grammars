@@ -332,6 +332,9 @@ function sameAddress(one, other) {
     }
 }
 
+/** Bold or italic without an id, classes or other attributes. */
+const plainMark = ({ type, attrs }) => ['bold', 'italic'].includes(type.name) && !attrs.carve?.attrs;
+
 /** An address pasted over selected text links that text. Tiptap's own handler for it comes after the rules for a cell, caption or title. */
 function pasteLink(editor, view, event, slice) {
     const { selection, selection: { from, to }, doc, schema, tr } = view.state;
@@ -339,7 +342,7 @@ function pasteLink(editor, view, event, slice) {
     // Only over plain, bold or italic text: a link does not fit everything else (a footnote), or would split it (an id, another link).
     let plain = true;
     doc.nodesBetween(from, to, (node) => {
-        if (node.isInline) plain &&= node.isText && node.marks.every(({ type, attrs }) => ['bold', 'italic'].includes(type.name) && !attrs.carve?.attrs);
+        if (node.isInline) plain &&= node.isText && node.marks.every(plainMark);
     });
     if (!plain) return false;
     // Tiptap reads lines as one text.
@@ -353,7 +356,7 @@ function pasteLink(editor, view, event, slice) {
     const href = pastedAddress(editor, view, event, slice);
     // A copied link can lead elsewhere than its text says, and a footnote is more than an address. Plain text comes with the bold or italic of the selection.
     const { link } = schema.marks;
-    if (!content.content.every(({ marks }) => marks.every(({ type, attrs }) => ['bold', 'italic'].includes(type.name) || (type === link && sameAddress(attrs.href, href))))) return false;
+    if (!content.content.every(({ marks }) => marks.every((mark) => plainMark(mark) || (mark.type === link && !mark.attrs.carve?.attrs && sameAddress(mark.attrs.href, href))))) return false;
     if (!href || !stock.setMark(link, { href })({ editor, view, state: view.state, tr, dispatch: () => undefined })) return false;
     view.dispatch(tr);
     return true;

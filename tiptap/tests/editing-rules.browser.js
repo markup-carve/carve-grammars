@@ -1290,11 +1290,13 @@ check('| *a word b* | c |\n', ({ positions, commands, paste }) => {
 for (const [source, length, saved] of [
     ['[https://example.com/](https://other.example.org/)', 20, '[https://example.com/](https://other.example.org/)'],
     ['[https://example.com/doc](https://example.com/doc/)', 23, '[https://example.com/doc](https://example.com/doc/)'],
+    ['*https://example.com/*{.ref}', 20, '*https://example.com/*{.ref}'],
+    ['[https://example.com/](https://example.com/){.ref}', 20, '[https://example.com/](https://example.com/){.ref}'],
     ['^[https://example.com/]', 20, '^[https://example.com/]'],
     ['[https://example.com](https://example.com/)', 19, null],
 ]) {
     check(`| word | c |\n\n${source}\n`, ({ positions, select, copy, paste }) => {
-        const from = positions('text', source.match(/\[(.*?)\]/)[1])[0];
+        const from = positions('text', source.match(/https:[^\]*]*/)[0])[0];
         const [html, text] = copy(from, from + length);
         select('word', true);
         paste(html, text);
