@@ -480,24 +480,37 @@ function namedHeadings(engine, tree, lost, options, parse) {
 }
 
 /**
+ * Points the links of `renamed`, which became inline with their new text, at the place their heading has in `source`.
+ * Returns whether one changed. One that a host gave an address of its own keeps that.
+ */
+function readdress(engine, source, { renamed, parse, loaded }, original) {
+    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
+    // A footnote in a name would bring back the headings of a note that nothing else refers to.
+    const named = [...renamed].filter(([link, { key, href }]) => !key.includes('[^') && (loaded.has(link) || before.has(`${key}\n${href}`)));
+    if (named.length === 0 || typeof engine.parse !== 'function') return false;
+    let read;
+    try {
+        read = engine.parse(source + named.map(([, { key }]) => `\n[${key}][]\n`).join(''), parse);
+    } catch {
+        return false;
+    }
+    const addresses = new Map(linksOf([read]).map(({ key, href }) => [key, href]));
+    const moved = named.filter(([link, { key }]) => addresses.get(key) !== undefined && destination(addresses.get(key), link) !== link.href);
+    for (const [link, { key }] of moved) link.href = destination(addresses.get(key), link);
+    return moved.length > 0;
+}
+
+/**
  * `engine.write(tree)`, with the references whose heading an edit took away. One whose key still names a heading
  * stays. Another becomes an inline link to the address it had. Repairs `tree` in place.
  * Only a parser tells the two apart.
  */
-function writeSpellable(given, tree, { write: options, parse, loaded }, original) {
-    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
-    const renamed = new Map();
+function writeSpellable(given, tree, settings, original) {
+    const { write: options, parse, loaded, renamed } = settings;
     const engine = overriding(given, { renamed });
     const write = () => {
         const source = writeLineFeeds(engine, tree, options);
-        // A link that became inline with its new text goes where its heading is now, unless it got an address of its own.
-        const named = [...renamed].filter(([link, { key, href }]) => loaded.has(link) || before.has(`${key}\n${href}`));
-        if (named.length === 0 || typeof given.parse !== 'function') return source;
-        const read = given.parse(source + named.map(([, { key }]) => `\n[${key}][]\n`).join(''), parse);
-        const addresses = new Map(linksOf([read]).map(({ key, href }) => [key, href]));
-        const moved = named.filter(([, { key, href }]) => addresses.get(key) !== undefined && addresses.get(key) !== href);
-        for (const [link, { key }] of moved) link.href = destination(addresses.get(key), link);
-        return moved.length ? writeLineFeeds(engine, tree, options) : source;
+        return readdress(given, source, settings, original) ? writeLineFeeds(engine, tree, options) : source;
     };
     let error;
     try {
@@ -520,6 +533,7 @@ function writeSpellable(given, tree, { write: options, parse, loaded }, original
         for (const [link, href] of lost) link.href = href;
         throw error;
     }
+    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
     const inlined = new Map();
     for (const [link, href] of lost) {
         // The writer derives the address of a heading by rules of its own, so the reference goes without one.
@@ -741,7 +755,7 @@ export function serializeToCarve(doc, options = {}) {
     // The reference links whose address is the one they were loaded with.
     const loaded = new WeakSet();
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats, loaded });
-    const settings = { ...options, loaded };
+    const settings = { ...options, loaded, renamed: new Map() };
     tightenLists(tree);
     const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {
@@ -827,7 +841,8 @@ function serializeTree(tree, origins, engine, options) {
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
-            const kept = unrepaired() ?? spliced();
+            let kept = unrepaired() ?? spliced();
+            if (kept !== null && readdress(engine, kept, options, original)) kept = spliced();
             if (kept !== null && equal(tree, engine.parse(kept, options.parse))) return kept;
         } catch {
             throw error;

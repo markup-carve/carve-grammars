@@ -198,16 +198,35 @@ for (const [source, address] of [
     link.marks = link.marks.filter(({ type }) => type === 'link')
     assert.ok(serializeToCarve(json, { engine }).endsWith('x [new](#c-d) y\n'))
 }
-// A link that becomes inline goes where its heading is now.
-{
-    const source = '= rt [b]\n\nx [rt [b]][] y\n'
+// A link that becomes inline goes where its heading is now, also beside a block that only the loaded source can spell.
+for (const other of ['', '\n| a | b |\n+ | c\\ |\n+ | d |\n']) {
+    const source = `= rt [b]\n\nx [rt [b]][] y\n${other}`
     const json = carveToProseMirror(source, { engine })
     json.content[1].content[1].text = 'rst [b]'
     json.content.unshift({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'rt b' }] })
-    for (const options of [{ engine }, { engine, source }]) {
+    for (const options of other ? [{ engine, source }] : [{ engine }, { engine, source }]) {
         const saved = serializeToCarve(json, options)
         assert.match(saved, /\[rst \[b\\?\]\]\(#rt-b-2\)/, saved)
+        // A parser that refuses the question does not stop the save.
+        const parse = (text, ...rest) => {
+            if (text.endsWith('][]\n')) throw Error('too long')
+            return engine.parse(text, ...rest)
+        }
+        assert.match(serializeToCarve(json, { ...options, engine: { ...engine, parse } }), /\(#rt-b\)/)
     }
+}
+// A heading in a footnote that nothing refers to any more is no target.
+{
+    const source = '{#original}\n= rt\n\nx [rt [^n]][] y\n\n[^n]: {#other}\n  # rt\n'
+    const json = carveToProseMirror(source, { engine })
+    const at = json.content.findIndex(({ type }) => type === 'paragraph')
+    const link = json.content[at].content.find(({ marks }) => marks?.some(({ type }) => type === 'link'))
+    if (link?.marks.find(({ type }) => type === 'link').attrs.href === '#original') {
+        json.content[at].content = json.content[at].content.filter((node) => node === link || !node.marks?.some(({ type }) => type === 'link'))
+        link.text = 'edited'
+        json.content.splice(json.content.findIndex(({ type }) => type === 'heading'), 1)
+        assert.ok(!serializeToCarve(json, { engine }).includes('(#other)'))
+    } else assert.fail('the name does not refer to the heading')
 }
 // A no-break space is no space to a name.
 {
