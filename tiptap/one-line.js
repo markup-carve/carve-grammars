@@ -149,7 +149,7 @@ function asPasted(content) {
 }
 
 /** Whether a slice holds whole cells. Text copied out of a cell comes with the table around it, open down to the text. */
-function holdsCells({ content, openStart, openEnd }) {
+export function holdsCells({ content, openStart, openEnd }) {
     let role = content.firstChild?.type.spec.tableRole;
     while (content.childCount === 1 && ((openStart > 0 && openEnd > 0) || role === 'table')) {
         content = content.firstChild.content;

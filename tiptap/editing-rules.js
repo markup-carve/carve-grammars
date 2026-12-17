@@ -1,10 +1,10 @@
 import { Extension, isiOS, isMacOS } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import * as View from '@tiptap/pm/view';
-import { isAllowedUri } from '@tiptap/extension-link';
+import * as LinkModule from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, copiedText, isHidden, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
+import { enterLine, lineDepth, copiedText, holdsCells, isHidden, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
@@ -303,18 +303,20 @@ export const CarvePasteFallback = Extension.create({
     addProseMirrorPlugins: () => [new Plugin({ props: { handlePaste: (view, event, slice) => pasteToFigure(view, slice) }, appendTransaction: collapseAtFigure })],
 });
 
-/** Whether the host lets a link have the pasted address, which the handler itself does not ask. */
-function allowedAddress(editor, text) {
-    const { isAllowedUri: allows, protocols, defaultProtocol = 'http' } = editor.extensionManager.extensions.find(({ name }) => name === 'link')?.options ?? {};
+/** Whether the host lets a link have the address that `tr` sets, which the paste handler itself does not ask. */
+function allowedLink(editor, tr) {
+    const { isAllowedUri: allows, protocols, defaultProtocol } = editor.extensionManager.extensions.find(({ name }) => name === 'link')?.options ?? {};
+    // Older versions of Tiptap 2 have neither the option nor its default.
+    const standard = Reflect.get(LinkModule, 'isAllowedUri');
     if (!allows) return true;
-    const address = /^[a-z][a-z\d+.-]*:/i.test(text) ? text : `${/^[^/]+@/.test(text) ? 'mailto:' : `${defaultProtocol}://`}${text}`;
-    return Boolean(allows(address, { defaultValidate: (url) => Boolean(isAllowedUri(url, protocols)), protocols, defaultProtocol }));
+    return tr.steps.every(({ mark }) => mark?.type.name !== 'link'
+        || allows(mark.attrs.href, { defaultValidate: (url) => !standard || Boolean(standard(url, protocols)), protocols, defaultProtocol }));
 }
 
 /** An address pasted over selected text links that text. Tiptap's own handler for it comes after the rules for a cell, caption or title. */
 function pasteLink(editor, view, event, slice) {
     const { selection, plugins } = view.state;
-    if (!(selection instanceof TextSelection) || selection.empty || !lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
+    if (!(selection instanceof TextSelection) || selection.empty || holdsCells(slice) || !lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
     // That handler reads lines as one text.
     let { content } = slice;
     for (let depth = 0; content.childCount === 1 && !content.firstChild.isLeaf; depth++) {
@@ -323,9 +325,21 @@ function pasteLink(editor, view, event, slice) {
         content = content.firstChild.content;
     }
     if (!content.childCount || !content.content.every((node) => node.isText)) return false;
-    if (!allowedAddress(editor, content.textBetween(0, content.size))) return false;
     const plugin = plugins.find(({ key }) => key.startsWith('handlePasteLink$'));
-    return Boolean(plugin?.props.handlePaste?.call(plugin, view, event, slice));
+    let handled = false;
+    let failure = null;
+    // An error inside would leave the editor capturing.
+    const tr = editor.captureTransaction(() => {
+        try {
+            handled = Boolean(plugin?.props.handlePaste?.call(plugin, view, event, slice));
+        } catch (error) {
+            failure = error;
+        }
+    });
+    if (failure) throw failure;
+    if (!handled || !tr || !allowedLink(editor, tr)) return false;
+    view.dispatch(tr);
+    return true;
 }
 
 export const CarveEditingRules = Extension.create({

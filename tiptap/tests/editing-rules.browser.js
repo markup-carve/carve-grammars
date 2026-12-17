@@ -1215,6 +1215,14 @@ check('| word | c |\n', ({ select, paste }) => {
     select('word', true);
     paste('', 'https://example.com/');
 }, '| https://example.com/ | c |\n', { link: { isAllowedUri: (url) => url.startsWith('https://docs.example.org/') } });
+check('| word | c |\n', ({ select, paste }) => {
+    select('word', true);
+    paste('', 'example.com:8080/a');
+}, '| [word](https://example.com:8080/a) | c |\n', { link: { defaultProtocol: 'https', isAllowedUri: (url) => new URL(url).protocol === 'https:' } });
+check('| word | c |\n', ({ select, paste }) => {
+    select('word', true);
+    paste('', 'https://two words');
+}, '| [https://two](https://two) words | c |\n', { link: { isAllowedUri: (url) => Boolean(new URL(url)) } });
 check('| word | c |\n\n%% https://example.com/\n', ({ positions, select, copy, paste }) => {
     const [html, text] = copy(positions('carveComment')[0]);
     select('word', true);
