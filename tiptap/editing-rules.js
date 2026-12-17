@@ -53,9 +53,9 @@ function atoms(doc, from = 0, to = doc.content.size) {
     return count;
 }
 
-function hasInline(content) {
+function hasContent(content) {
     let found = false;
-    content.descendants((node) => { found ||= node.isInline; return !found; });
+    content.descendants((node) => { found ||= node.isInline || node.isLeaf; return !found; });
     return found;
 }
 
@@ -98,7 +98,7 @@ function losesAtomsToCode(tr, state, start, end) {
         const covers = (step instanceof ReplaceStep || step instanceof ReplaceAroundStep) && step.from <= from && step.to >= to;
         // A deletion of some selected blocks, the rest going in other steps. It may fill in the
         // empty caption a figure needs.
-        const cuts = step instanceof ReplaceStep && step.from < to && step.to > from && !hasInline(step.slice.content);
+        const cuts = step instanceof ReplaceStep && step.from < to && step.to > from && !hasContent(step.slice.content);
         if (!converted && from < to && (covers || cuts)) deleted += atoms(tr.docs[index], Math.max(from, step.from), Math.min(to, step.to));
         const map = tr.mapping.maps[index];
         from = map.map(from, 1);
@@ -288,6 +288,20 @@ export const CarveEditRepairs = Extension.create({
     ],
 });
 
+// A command that presses a key keeps its steps but not its selection, which would still reach to the figure.
+function collapseAtFigure(transactions, old, state) {
+    const filled = ({ selection, doc }) => hasContent(doc.slice(selection.from, selection.to).content);
+    if (!transactions.some((tr) => tr.docChanged) || !endsAtFigure(old.selection) || !endsAtFigure(state.selection)) return null;
+    return filled(old) && !filled(state) ? state.tr.setSelection(TextSelection.create(state.doc, state.selection.from)) : null;
+}
+
+// After every other paste handler: a link pasted over text, or code from an editor, has its own.
+export const CarvePasteFallback = Extension.create({
+    name: 'carvePasteFallback',
+    priority: 1,
+    addProseMirrorPlugins: () => [new Plugin({ props: { handlePaste: (view, event, slice) => pasteToFigure(view, slice) }, appendTransaction: collapseAtFigure })],
+});
+
 export const CarveEditingRules = Extension.create({
     name: 'carveEditingRules',
     priority: 1100,
@@ -362,7 +376,7 @@ export const CarveEditingRules = Extension.create({
                 },
                 handlePaste(view, event, slice) {
                     return pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
-                        || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice) || pasteToFigure(view, slice);
+                        || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice);
                 },
                 handleDOMEvents: { cut: cutToFigure },
                 handleTextInput(view, from, to, text) {

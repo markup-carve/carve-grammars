@@ -231,6 +231,24 @@ assert.ok(behind.view.someProp('handleTextInput', (f) => f(behind.view, images[0
 assert.equal(serializeToCarve(behind.getJSON(), { engine }), `Start\n\n![a](a.png)X\n\n${figure}`)
 behind.destroy()
 
+// Tiptap's own paste handlers come first: a link goes on the text, code keeps its language.
+const linked = mount('First\n\n' + figure)
+placeBeforeFigure(linked, 'First')
+linked.view.pasteText('https://example.com')
+assert.equal(serializeToCarve(linked.getJSON(), { engine }), 'Fi[rst](https://example.com)\n\n' + figure)
+linked.destroy()
+
+// A command that presses a key leaves the caret, not a selection up to the figure.
+for (const key of ['Enter', 'Backspace', 'Delete']) {
+    const editor = mount('First\n\n' + figure)
+    placeBeforeFigure(editor, 'First')
+    press(key)(editor)
+    assert.ok(editor.state.selection.empty, key)
+    editor.commands.insertContent('X')
+    assert.equal(serializeToCarve(editor.getJSON(), { engine }), 'FiX\n\n' + figure, key)
+    editor.destroy()
+}
+
 // Selected blocks, wrappers and images between go with the selection, and one undo brings all back.
 for (const [first, offset, saved] of [
     ['First\n\nbetween\n\n', 5, 'First\n\n'],
