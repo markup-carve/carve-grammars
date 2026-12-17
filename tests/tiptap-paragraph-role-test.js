@@ -73,6 +73,8 @@ assert.equal(save(doc(image('x', 'a \r\n\n\tb'))), '![a\nb](x)\n')
 // A caption needs the role, also above a block image.
 const underCaption = (child) => doc({ type: 'carveCaptioned', content: [child, { type: 'carveCaption', content: [paragraph(text('C'))] }] })
 assert.equal(save(underCaption(image('x', 'a\nb'))), '![a b](x)\n^ C\n')
+// Blank text beside an image goes when the image is on one line again.
+assert.equal(save(doc(paragraph(image('x', 'a\n| q |\nb'), text(' ')))), '![a | q | b](x)\n')
 // An escaped space stays.
 assert.equal(save(load('![a\\ \nb](x)\n')), '![a\\ \nb](x)\n')
 
