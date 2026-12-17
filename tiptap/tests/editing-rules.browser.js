@@ -1197,3 +1197,12 @@ check('| A | B |\n| a |\n', ({ select, commands }) => {
     select('B');
     commands.alignColumn('right');
 }, '| A |{>} B |\n| a |\n');
+check('{table aligns=bad .x}\n```csv\nA,B\n```\n', ({ select, commands }) => {
+    select('A');
+    commands.alignColumn('right');
+}, '{.x table aligns=right}\n```csv\nA,B\n```\n');
+// Two lines are no address.
+check('| word | c |\n', ({ select, paste }) => {
+    select('word', true);
+    paste('', 'https://example.com/\nmore');
+}, '| [https://example.com/](https://example.com/) more | c |\n');

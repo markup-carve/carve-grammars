@@ -306,6 +306,10 @@ export const CarvePasteFallback = Extension.create({
 function pasteLink(view, event, slice) {
     const { selection, plugins } = view.state;
     if (!(selection instanceof TextSelection) || selection.empty || !lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
+    // That handler reads lines as one text.
+    let { content } = slice;
+    while (content.childCount === 1 && !content.firstChild.isLeaf) content = content.firstChild.content;
+    if (!content.childCount || !content.content.every((node) => node.isText)) return false;
     const plugin = plugins.find(({ key }) => key.startsWith('handlePasteLink$'));
     return Boolean(plugin?.props.handlePaste?.call(plugin, view, event, slice));
 }

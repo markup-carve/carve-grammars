@@ -100,6 +100,7 @@ class Columns {
                 if (align) item.fields = { ...item.fields, align, resolvedAlign: align };
             }
             writeColumns(tr, start, this.columns.map((item) => item.fields));
+            dropUnreadAligns(tr, start);
             return;
         }
         const header = column.cells.find((entry) => entry.head);
@@ -124,6 +125,18 @@ function setMarker(tr, start, { cell, at, align }, value) {
     if (value) carve.align = value;
     else delete carve.align;
     tr.setNodeMarkup(start + at, null, { ...cell.attrs, carve });
+}
+
+/** An `aligns` the engine could not read stands as an ordinary attribute, beside which a new one has no place. */
+function dropUnreadAligns(tr, start) {
+    const { attrs } = tr.doc.nodeAt(start - 1);
+    const { keyValues, ...rest } = attrs.carve.attrs ?? {};
+    if (!keyValues?.some(([key]) => key === 'aligns')) return;
+    const { attrs: _attrs, ...carve } = attrs.carve;
+    const kept = keyValues.filter(([key]) => key !== 'aligns');
+    if (kept.length) rest.keyValues = kept;
+    if (Object.keys(rest).length) carve.attrs = rest;
+    tr.setNodeMarkup(start - 1, null, { ...attrs, carve });
 }
 
 function writeColumns(tr, start, columns) {
