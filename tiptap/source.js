@@ -524,23 +524,20 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
     }
 }
 
-/** Those of `images`, by pointer, that the writer refuses for their alt text: it can name one for a text beside it. */
-function altsAtFault(engine, tree, images, options) {
-    const copy = structuredClone(tree);
-    const flatten = (node) => {
-        if (node === null || typeof node !== 'object') return;
-        if (typeof node.value === 'string' && node.value.includes('\n')) node.value = node.value.replace(LINE_FEEDS, ' ');
-        Object.values(node).forEach(flatten);
-    };
-    flatten(copy);
-    try {
-        engine.write(copy, options);
-        return [];
-    } catch (error) {
-        const refused = new Set(Array.isArray(error?.diagnostics) ? error.diagnostics.map(({ path }) => path) : []);
-        const named = [...images].filter(([pointer]) => refused.has(pointer));
-        return (named.length ? named : [...images]).map(([, image]) => image);
-    }
+/** `alt` as the writer can spell it between text, with as many of its line feeds as it can keep. */
+function writableAlt(engine, { astVersion }, alt, options) {
+    const spelled = [alt, alt.replace(LINE_FEEDS, '\n')].find((value) => {
+        const image = { type: 'image', src: 'a', alt: value };
+        const children = [{ type: 'text', value: 'x ' }, image, { type: 'text', value: ' y' }];
+        try {
+            engine.write({ type: 'document', astVersion, children: [{ type: 'paragraph', children }] }, options);
+            return true;
+        } catch (error) {
+            if (!Array.isArray(error?.diagnostics)) throw error;
+            return false;
+        }
+    });
+    return spelled ?? alt.replace(LINE_FEEDS, ' ');
 }
 
 /**
@@ -553,23 +550,22 @@ function writeAlts(engine, tree, options) {
         try {
             return engine.write(tree, options);
         } catch (error) {
-            const refused = new Set();
-            const suspects = new Map();
+            const alts = new Map();
             for (const { path } of Array.isArray(error?.diagnostics) ? error.diagnostics : []) {
                 const [, pointer, field] = /^(.*?)(\/alt|\/role)?$/.exec(String(path ?? ''));
                 const node = nodeAt(tree, pointer);
                 // A paragraph has its role from the image in it.
                 for (const image of field === '/role' ? node?.children ?? [] : [node]) {
                     if (image?.type !== 'image' || !image.alt?.includes('\n')) continue;
-                    if (field) refused.add(image);
-                    else suspects.set(pointer, image);
+                    // Named without a field, an image can be refused for what is beside it, so its text is tried alone.
+                    const alt = writableAlt(engine, tree, image.alt, options);
+                    if (alt !== image.alt) alts.set(image, alt);
+                    else if (field) alts.set(image, alt.replace(LINE_FEEDS, ' '));
                 }
             }
-            if (suspects.size) for (const image of altsAtFault(engine, tree, suspects, options)) refused.add(image);
-            // Ends, since an alt text changes twice at most.
-            if (refused.size === 0) throw error;
-            const spaced = [...refused].filter(({ alt }) => alt.replace(LINE_FEEDS, '\n') !== alt);
-            for (const image of spaced.length ? spaced : refused) image.alt = image.alt.replace(LINE_FEEDS, spaced.length ? '\n' : ' ');
+            // Ends, since an alt text loses line feeds or whitespace each time.
+            if (alts.size === 0) throw error;
+            for (const [image, alt] of alts) image.alt = alt;
         }
     }
 }
