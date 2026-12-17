@@ -427,7 +427,7 @@ function writeWritable(engine, tree, options) {
     } catch {
         const children = tree.children.filter((child) => {
             try {
-                engine.write({ ...tree, children: [child] }, options);
+                writeInScope(engine, tree, { ...tree, children: [child] }, options);
                 return true;
             } catch {
                 return false;
@@ -572,7 +572,7 @@ function serializeTree(tree, origins, engine, options) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
             const kept = splice(tree, origins, original, openers, options.source, host, options.write);
-            if (kept !== null && equal(engine.parse(kept, options.parse), tree)) return kept;
+            if (kept !== null && equal(tree, engine.parse(kept, options.parse))) return kept;
         } catch {
             throw error;
         }

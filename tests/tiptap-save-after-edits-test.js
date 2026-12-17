@@ -129,6 +129,14 @@ const all = (command, ...args) => (editor) => {
         json.content.shift()
         json.content[0].content[0].text = 'y '
         assert.strictEqual(serializeToCarve(json, { engine, source }), `y [Head](#Head)\n\n${table}`)
+        // A paragraph with a definition elsewhere still tells what its headings are.
+        const defined = `{#a}\n# Head\n\nx [t][Head] [r][]\n\n[r]: /u\n\n${table}`
+        const other = JSON.parse(JSON.stringify(carveToProseMirror(defined, { engine })).replace('"id":"a"', '"id":"b"'))
+        assert.strictEqual(serializeToCarve(other, { engine, source: defined }).replace('= Head', '# Head'), defined.replace('#a', '#b'))
+        // A reference without an address gets one when a heading takes its name.
+        const open = `# Old\n\nx [Head][]\n\n${table}`
+        const named = JSON.parse(JSON.stringify(carveToProseMirror(open, { engine })).replace('"text":"Old"', '"text":"Head"'))
+        assert.strictEqual(serializeToCarve(named, { engine, source: open }).replace('= Head', '# Head'), open.replace('Old', 'Head'))
     }
     // Without a parser nothing tells whether the heading is still there.
     const editor = open('{#a}\n# Head\n\nx [t][Head] end\n')
