@@ -13,6 +13,22 @@ const SOURCES = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
 /** The block's text. Tiptap 2 lets a host store another type there. */
 export const sourceText = ({ attrs: { value } }) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n') : '');
 
+/** `text` as a text field has it, where each CR ends a line. */
+const asLines = (text) => text.replace(/\r\n?/g, '\n');
+
+/** The stored text after an edit in the field. A CR that the field does not have stays where the edit does not reach. */
+function withEdit(stored, value) {
+    if (typeof stored !== 'string' || !stored.includes('\r')) return value;
+    const old = stored.match(/\r\n|[^]/g);
+    const text = asLines(value);
+    const shorter = Math.min(old.length, text.length);
+    let start = 0;
+    while (start < shorter && asLines(old[start]) === text[start]) start++;
+    let end = 0;
+    while (end < shorter - start && asLines(old.at(-1 - end)) === text.at(-1 - end)) end++;
+    return old.slice(0, start).join('') + text.slice(start, text.length - end) + old.slice(old.length - end).join('');
+}
+
 /** Whether a comment, raw block or frontmatter is selected as a whole. */
 export const sourceSelected = ({ selection }) => selection instanceof NodeSelection && SOURCES.has(selection.node.type.name);
 
@@ -148,8 +164,9 @@ export function sourceField({ node, editor, getPos }, label) {
         const pos = typeof getPos === 'function' ? getPos() : undefined;
         return typeof pos === 'number' ? pos : null;
     };
-    const commit = (value, separate = entered) => {
+    const commit = (text, separate = entered) => {
         const pos = position();
+        const value = withEdit(current.attrs.value, text);
         if (!editor.isEditable || pos === null || value === current.attrs.value) return;
         // As a replacement, not an attribute step, so the history joins what is typed in one go.
         const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, value });
@@ -162,7 +179,7 @@ export function sourceField({ node, editor, getPos }, label) {
     };
     const render = (updated = current) => {
         current = updated;
-        const value = sourceText(current);
+        const value = asLines(sourceText(current));
         // Setting the value moves the caret, so only a change from outside sets it.
         if (field.value !== value) {
             const { value: old, selectionEnd: caret } = field;

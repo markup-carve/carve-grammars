@@ -848,6 +848,15 @@ for (const value of ['<p>New</p>', { type: 'paragraph', content: [{ type: 'text'
         }, saved);
     }
 }
+// Text over a figure's image or the end of its line and the start of the caption leaves the caret behind the text.
+for (const [start, saved] of [[0, 'XYZ|ap\n\nBody\n'], [1, '![a](a.png)\n^ XYZ|ap\n\nBody\n']]) {
+    check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
+        const range = { from: positions('image')[0] + start, to: positions('text', 'Cap')[0] + 1 };
+        commands.setTextSelection(range);
+        commands.insertContentAt(range, 'XYZ', { updateSelection: false });
+        commands.insertContent('|');
+    }, saved);
+}
 // A selected figure that the range only reaches up to stays selected.
 check('![a](a.png)\n^ Cap\n\n![b](b.png)\n^ Two\n', ({ view, positions, commands }) => {
     const [from, to] = positions('image');

@@ -224,7 +224,18 @@ export const CarveBlockCommands = Extension.create({
                     return true;
                 }
                 if (inline && !outside && !props.tr.docChanged && position.from < position.to) props.tr.setMeta('carveRange', position);
-                if (!outside) return stock.insertContentAt(position, content, options)(props);
+                if (!outside) {
+                    const { tr, tr: { selection, steps: { length: earlier } } } = props;
+                    const done = stock.insertContentAt(position, content, options)(props);
+                    // Text over the image and a part of the caption: a selection in what it replaced ends behind it.
+                    if (done && inline && options?.updateSelection === false && tr.steps.length > earlier && selection instanceof TextSelection
+                        && !selection.empty && selection.from < position.to && selection.to > position.from) {
+                        const moved = tr.mapping.slice(earlier);
+                        const place = (pos) => tr.doc.resolve(moved.map(pos >= position.from && pos < position.to ? position.to : pos));
+                        tr.setSelection(TextSelection.between(place(selection.anchor), place(selection.head)));
+                    }
+                    return done;
+                }
                 if (!props.dispatch) return true;
                 const { tr } = props;
                 const { selection, steps: { length: earlier } } = tr;

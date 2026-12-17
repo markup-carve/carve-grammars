@@ -56,6 +56,17 @@ const all = (command, ...args) => (editor) => {
     editor.destroy()
 }
 
+// A carriage return that is text stays when the field changes something else. A text field shows none.
+{
+    const editor = open('```=html\na\r\r\nb\r\r\nb\n```\n')
+    const stored = () => editor.getJSON().content[0].attrs.value
+    const [before, field] = [stored(), editor.view.dom.querySelector('textarea.carve-source')]
+    assert.ok(before.includes('a\r\nb\r\nb') && !field.value.includes('\r'))
+    write(editor, field.value.replace('b', 'xy'))
+    assert.strictEqual(stored(), before.replace('b', 'xy'))
+    editor.destroy()
+}
+
 // The editor's blur command also takes the focus from a field.
 {
     const editor = open('%% one\n\nText\n')
