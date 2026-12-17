@@ -83,21 +83,48 @@ function inEditor(view, target) {
     return false;
 }
 
+// The last focus or blur each editor told its host.
+const told = new WeakMap();
+
 // Tiptap tells the host about each focus of the text. A move between the text and a field is none to it.
 function quietFocus(editor, tr) {
     for (const name of ['focus', 'blur']) {
         const event = tr.getMeta(name)?.event;
-        if (event?.target !== editor.view.dom || !event.relatedTarget || !inEditor(editor.view, event.relatedTarget)) continue;
-        tr.setMeta(name, undefined);
-        editor.isFocused = true;
+        if (!event) continue;
+        const inside = event.target === editor.view.dom && event.relatedTarget && inEditor(editor.view, event.relatedTarget);
+        if (inside || told.get(editor) === name) {
+            tr.setMeta(name, undefined);
+            editor.isFocused = inside || name === 'focus';
+        } else told.set(editor, name);
     }
     return true;
 }
 
+/**
+ * Takes over the caret a click set in the text. The view reads it a moment later, and until then a key would act on the
+ * block whose field had the focus.
+ */
+function readCaret(view) {
+    const { selection, doc, tr } = view.state;
+    if (!sourceSelected(view.state)) return false;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = (view.root.getSelection ? view.root : view.dom.ownerDocument).getSelection() ?? {};
+    if (!anchorNode || !view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return false;
+    const [anchor, head] = [view.posAtDOM(anchorNode, anchorOffset), view.posAtDOM(focusNode, focusOffset)];
+    if ([anchor, head].some((at) => at >= selection.from && at <= selection.to)) return false;
+    view.dispatch(tr.setSelection(TextSelection.between(doc.resolve(anchor), doc.resolve(head))));
+    return false;
+}
+
 export const CarveFieldFocus = Extension.create({
     name: 'carveFieldFocus',
+    // Before the handlers of keys and input.
+    priority: 1200,
     addProseMirrorPlugins() {
-        return [new Plugin({ filterTransaction: (tr) => quietFocus(this.editor, tr) })];
+        const read = (view, event) => event.target === view.dom && readCaret(view);
+        return [new Plugin({
+            filterTransaction: (tr) => quietFocus(this.editor, tr),
+            props: { handleDOMEvents: { keydown: read, beforeinput: read, compositionstart: read, paste: read, cut: read, copy: read } },
+        })];
     },
 });
 
@@ -105,6 +132,7 @@ export function sourceField({ node, editor, getPos }, label) {
     let current = node;
     let entered = false;
     let edited = false;
+    let composition = null;
     const field = document.createElement('textarea');
     field.className = 'carve-source';
     field.spellcheck = false;
@@ -125,6 +153,8 @@ export function sourceField({ node, editor, getPos }, label) {
         if (!editor.isEditable || pos === null || value === current.attrs.value) return;
         // As a replacement, not an attribute step, so the history joins what is typed in one go.
         const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, value });
+        // The history keeps the steps of one composition together, however long they take.
+        if (composition) tr.setMeta('composition', composition);
         // Two fields next to each other are two undo steps.
         editor.view.dispatch(separate ? closeHistory(tr) : tr);
         entered = false;
@@ -156,6 +186,9 @@ export function sourceField({ node, editor, getPos }, label) {
     const report = (name, event) => {
         const focused = name === 'focus';
         if (editor.isDestroyed || editor.isFocused === focused) return;
+        // The focus can be back by now, as when an undo takes the field away.
+        const { dom, root } = editor.view;
+        if (!focused && dom.ownerDocument.hasFocus() && inEditor(editor.view, root.activeElement)) return;
         editor.isFocused = focused;
         editor.view.dispatch(editor.state.tr.setMeta(name, { event }).setMeta('addToHistory', false));
     };
@@ -207,6 +240,12 @@ export function sourceField({ node, editor, getPos }, label) {
         if (!(selection instanceof NodeSelection && selection.from === position()) && !focusSource(editor)) editor.view.focus();
         return true;
     };
+    field.addEventListener('compositionstart', () => { composition = Symbol('composition'); });
+    // Some browsers send the last input behind this event.
+    field.addEventListener('compositionend', () => {
+        const ended = composition;
+        setTimeout(() => { if (composition === ended) composition = null; });
+    });
     const historyOf = (event) => ({ historyUndo: 'undo', historyRedo: 'redo' })[event.inputType];
     field.addEventListener('beforeinput', (event) => {
         if (historyOf(event) && event.cancelable && travel(historyOf(event))) event.preventDefault();

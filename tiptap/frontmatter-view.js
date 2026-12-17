@@ -1,4 +1,4 @@
-import { controlEvent, sourceField } from './source-view.js';
+import { controlEvent, sourceField, sourceText } from './source-view.js';
 
 /*
  * Quick fields above the frontmatter text: one input per configured key, read from and written to the
@@ -212,7 +212,7 @@ export function frontmatterView(fields, labels) {
         text.watch(dom);
 
         const render = () => {
-            const source = current.attrs.value;
+            const source = sourceText(current);
             const title = frontmatterField(source, 'title', format()) || labels.untitled;
             const lang = frontmatterField(source, 'lang', format());
             toggle.textContent = `${labels.frontmatter} · ${title}${lang ? ` · ${lang}` : ''}`;
@@ -237,7 +237,7 @@ export function frontmatterView(fields, labels) {
                     input.reportValidity?.();
                     return;
                 }
-                text.commit(setFrontmatterField(current.attrs.value, key, input.value, format()), true);
+                text.commit(setFrontmatterField(sourceText(current), key, input.value, format()), true);
             });
         }
         render();

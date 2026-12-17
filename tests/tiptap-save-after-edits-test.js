@@ -43,6 +43,45 @@ const all = (command, ...args) => (editor) => {
     editor.commands[command](...args)
 }
 
+// A key pressed right after a click in the text acts there, not on the block whose field had the focus.
+{
+    const editor = open('%% one\n\nText\n')
+    editor.view.dom.querySelector('textarea.carve-source').focus()
+    await null
+    editor.view.dom.focus()
+    const text = [...editor.view.dom.querySelectorAll('p')].at(-1).firstChild
+    document.getSelection().setBaseAndExtent(text, 4, text, 4)
+    editor.view.dom.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'F5', bubbles: true }))
+    assert.ok(editor.state.selection.empty && editor.state.selection.$from.parentOffset === 4, String(editor.state.selection.from))
+    editor.destroy()
+}
+
+// The steps of one composition in a field are one undo step.
+{
+    const editor = open('%% one\n\nText\n')
+    const field = editor.view.dom.querySelector('textarea.carve-source')
+    field.focus()
+    await null
+    const { now } = Date
+    field.dispatchEvent(new window.Event('compositionstart'))
+    for (const [at, value] of ['onen', 'oneni', 'one你'].entries()) {
+        Date.now = () => now() + 5000 * (at + 1)
+        write(editor, value)
+    }
+    Date.now = now
+    field.dispatchEvent(new window.Event('compositionend'))
+    editor.commands.undo()
+    assert.strictEqual(field.value, 'one')
+    editor.destroy()
+}
+
+// Tiptap 2 does not check stored attributes.
+for (const value of [null, 5]) {
+    const json = { type: 'doc', content: [{ type: 'carveFrontmatter', attrs: { carve: { format: 'toml' }, value } }, { type: 'paragraph' }] }
+    const editor = new Editor({ element: document.createElement('div'), extensions: [CarveKit.configure({ carveFrontmatter: { fields: [{ key: 'title' }] } })], content: json })
+    editor.destroy()
+}
+
 // The field of a block takes the selection and the host's focus events along, and an undo its caret.
 for (const editingRules of [true, false]) {
     const editor = open('%% one\n\n%% two\n\nText\n', { editingRules })
