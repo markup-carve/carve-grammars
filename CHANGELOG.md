@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-17
+
+Editing around figures and tables in the Tiptap kit no longer damages the block next to the selection.
+
 ### Fixes
 
 - Text typed into a cell behind the end of a short table row stays in its column in the Tiptap kit. With an empty cell before it, it used to move to the left on save. (#1154)
@@ -12,6 +16,8 @@ All notable changes to `carve-grammars` are documented here.
 - An image or display formula with a braced comment on the line behind it saves from the Tiptap kit. It used to throw. (#1157)
 - An edit over a selection that ends right before a figure leaves that figure whole. Enter, Backspace, typing, cutting or pasting moved its image into the text before and left the caption as a paragraph. (#1158)
 - Enter over a selection of thousands of blocks is fast again. In 0.2.7 it took almost 2 seconds for 5,000 paragraphs. (#1158)
+
+**Full Changelog**: https://github.com/markup-carve/carve-grammars/compare/v0.2.7...v0.2.8
 
 ## [0.2.7] - 2026-12-17
 
