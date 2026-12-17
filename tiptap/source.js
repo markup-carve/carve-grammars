@@ -437,8 +437,19 @@ function writable(engine, tree, child, options) {
     }
 }
 
-/** The text of `node` as a name reads it, without its formatting. */
-const plainText = (node) => (typeof node?.value === 'string' ? node.value : (node?.children ?? []).map(plainText).join(''));
+/** The place of each heading that `blocks` show, by address; a note's by its key, which stays when notes move. */
+function headingPlaces(blocks) {
+    const places = new Map();
+    const visit = (node, path) => {
+        if (Array.isArray(node)) return node.forEach((child, at) => visit(child, `${path}/${child?.type === 'footnote' ? `^${child.key}` : at}`));
+        if (node === null || typeof node !== 'object') return;
+        const address = node.type === 'heading' ? `#${node.attrs?.id ?? node.generatedId}` : null;
+        if (address !== null && !places.has(address)) places.set(address, path);
+        for (const [key, value] of Object.entries(node)) if (key !== 'attrs' && value !== null && typeof value === 'object') visit(value, `${path}/${key}`);
+    };
+    visit(withoutUnusedNotes(blocks), '');
+    return places;
+}
 
 /** `blocks` without the footnotes and snippets that nothing refers to, whose headings are no targets. */
 function withoutUnusedNotes(blocks) {
@@ -498,24 +509,26 @@ function readdress(engine, source, { renamed, parse, loaded }, original) {
     // heading another name finds, so each such name is read on its own.
     const noted = [...new Set(named.map(([, { key }]) => key).filter((key) => key.includes('[^')))];
     const groups = [[...new Set(named.map(([, { key }]) => key).filter((key) => !key.includes('[^')))], ...noted.map((key) => [key])];
-    // The headings the saved document shows, included ones too, by address.
-    const headings = (blocks) => new Map(nodesOf('heading', withoutUnusedNotes(blocks), [], true).reverse()
-        .map((node) => [`#${node.attrs?.id ?? node.generatedId}`, plainText(node)]));
+    // The address of each heading in the saved document, by its place.
+    const saved = () => new Map([...headingPlaces(engine.parse(source, parse).children ?? [])].map(([address, place]) => [place, address]));
     const addresses = new Map();
     let shown = null;
     for (const group of groups.filter(({ length }) => length > 0)) {
         let blocks;
         try {
-            if (group[0].includes('[^')) shown ??= headings(engine.parse(source, parse).children ?? []);
+            if (group[0].includes('[^')) shown ??= saved();
             blocks = engine.parse(source + group.map((key) => `\n[${key}][]\n`).join(''), parse).children ?? [];
         } catch {
             return false;
         }
         const probes = blocks.slice(-group.length);
         if (probes.some(({ type }) => type !== 'paragraph')) return false;
-        // A probe can give a heading another address; the one found must be the same heading in the saved document.
-        const found = group[0].includes('[^') ? headings(blocks.slice(0, -group.length)) : null;
-        for (const { key, href } of linksOf(probes)) if (found === null || (found.has(href) && found.get(href) === shown.get(href))) addresses.set(key, href);
+        // A probe can give a heading another address: the one found takes the address it has in the saved document.
+        const found = group[0].includes('[^') ? headingPlaces(blocks.slice(0, -group.length)) : null;
+        for (const { key, href } of linksOf(probes)) {
+            const address = found === null ? href : shown.get(found.get(href));
+            if (address !== undefined) addresses.set(key, address);
+        }
     }
     const moved = named.filter(([link, { key }]) => addresses.get(key) !== undefined && destination(addresses.get(key), link) !== link.href);
     for (const [link, { key }] of moved) link.href = destination(addresses.get(key), link);
