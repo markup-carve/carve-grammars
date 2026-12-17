@@ -523,13 +523,31 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
     }
 }
 
+/** Whether the writer still refuses the image at `pointer` when no other text has a line feed: it can name one for what is beside it. */
+function altRefused(engine, tree, pointer, options) {
+    const copy = structuredClone(tree);
+    const image = nodeAt(copy, pointer);
+    const flatten = (node) => {
+        if (node === null || typeof node !== 'object' || node === image) return;
+        for (const key of ['value', 'alt']) if (typeof node[key] === 'string') node[key] = node[key].replace(LINE_FEEDS, ' ');
+        Object.values(node).forEach(flatten);
+    };
+    flatten(copy);
+    try {
+        engine.write(copy, options);
+        return false;
+    } catch (error) {
+        return Array.isArray(error?.diagnostics) && error.diagnostics.some(({ path }) => path === pointer);
+    }
+}
+
 /**
  * `engine.write(tree)`, with the line feeds in the alt texts it refuses read again: without the whitespace around them
  * where that is enough, else as a space, as for an image on a line of its own or in a cell. Only images change, since
  * the writer can name the whole document for one of them. Repairs `tree` in place.
  */
 function writeAlts(engine, tree, options) {
-    for (const feed of ['\n', ' ']) {
+    for (;;) {
         try {
             return engine.write(tree, options);
         } catch (error) {
@@ -537,18 +555,19 @@ function writeAlts(engine, tree, options) {
             for (const { path } of Array.isArray(error?.diagnostics) ? error.diagnostics : []) {
                 const [, pointer, field] = /^(.*?)(\/alt|\/role)?$/.exec(String(path ?? ''));
                 const node = nodeAt(tree, pointer);
-                // A paragraph has its role from the image in it. An image named without a field can be refused for what is beside it.
+                // A paragraph has its role from the image in it.
                 for (const image of field === '/role' ? node?.children ?? [] : [node]) {
                     if (image?.type !== 'image' || !image.alt?.includes('\n')) continue;
-                    const alt = image.alt.replace(LINE_FEEDS, field ? feed : '\n');
-                    if (alt !== image.alt || field) images.set(image, alt);
+                    if (!field && !altRefused(engine, tree, pointer, options)) continue;
+                    const stripped = image.alt.replace(LINE_FEEDS, '\n');
+                    images.set(image, stripped === image.alt ? image.alt.replace(LINE_FEEDS, ' ') : stripped);
                 }
             }
+            // Ends, since an alt text changes twice at most.
             if (images.size === 0) throw error;
             for (const [image, alt] of images) image.alt = alt;
         }
     }
-    return engine.write(tree, options);
 }
 
 /**
