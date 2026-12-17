@@ -21,6 +21,27 @@ export function figureDepth($pos) {
 /** A figure's media line outside its figure, where it is a paragraph. Other blocks stay as they are. */
 export const asParagraph = node => node.type.name === 'carveMedia' ? node.type.schema.nodes.paragraph.create(node.attrs, node.content) : node;
 
+/** Whether a media line holds an inline node that is no comment, such as a symbol. */
+export function holdsOther(line) {
+    let other = false;
+    line.forEach(child => { other ||= child.type.name === 'carveInline' && !comment(child); });
+    return other;
+}
+
+/** Where inline content goes that a command inserts into a media line which cannot hold it: beside or over the figure. */
+export function outsideFigure(doc, position, content) {
+    const { from, to } = typeof position === 'number' ? { from: position, to: position } : position;
+    const $from = doc.resolve(from);
+    const depth = figureDepth($from);
+    if (!depth || to > $from.end() || !content.childCount) return null;
+    let fits = true;
+    content.forEach(child => { fits &&= media(child) || comment(child) || child.type.name === 'carveSoftBreak'; });
+    if (fits || !content.firstChild.isInline || content.firstChild.type.name === 'hardBreak') return null;
+    if (from < to) return $from.parentOffset === 0 ? { from: $from.before(depth), to: $from.after(depth) } : null;
+    const at = $from.parentOffset ? $from.after(depth) : $from.before(depth);
+    return { from: at, to: at };
+}
+
 export function besideFigure(view, text) {
     const { selection, schema, tr } = view.state;
     const { $from } = selection;

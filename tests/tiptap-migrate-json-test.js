@@ -44,6 +44,12 @@ for (const source of sources) {
     editor.commands.setContent('<p>x</p>')
     editor.commands.setContent(stored)
     assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), source)
+    editor.commands.setCarveContent(stored)
+    editor.state.doc.check()
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), source)
+    // A ProseMirror fragment is taken as it is.
+    editor.commands.setContent(editor.state.doc.content)
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), source)
     // The HTML 0.2.7 wrote has no media line of its own either.
     const html = editor.getHTML()
     editor.commands.setContent(html.replaceAll(/<p data-carve-type="media" class="carve-media"/g, '<p'))
@@ -52,6 +58,15 @@ for (const source of sources) {
 }
 
 for (const value of [null, undefined, '<p>x</p>', 3, [], {}]) assert.deepStrictEqual(migrateProseMirrorJson(value), value)
+const note = { type: 'carveComment', attrs: { value: 'note' }, content: [] }
+assert.deepStrictEqual(migrateProseMirrorJson(note), note)
+{
+    const editor = new Editor({ extensions: [CarveKit], content: '<p>x</p>' })
+    editor.commands.insertContent({ type: 'carveComment', content: [{ type: 'text', text: 'note' }] })
+    editor.state.doc.check()
+    assert.match(serializeToCarve(editor.getJSON(), { engine }), /^%% note$/m)
+    editor.destroy()
+}
 // A paragraph that is no media line stays one.
 const other = { type: 'carveCaptioned', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }, { type: 'carveCaption' }] }
 assert.deepStrictEqual(migrateProseMirrorJson(other), other)

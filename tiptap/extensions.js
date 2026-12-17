@@ -84,14 +84,14 @@ export const CarveAttributes = Extension.create({
     },
     onCreate() {
         const { state, view } = this.editor;
-        if (sourceSelected(state)) view.dispatch(leaveSource(state.tr).setMeta('addToHistory', false));
+        if (sourceSelected(state)) view.dispatch(state.tr.setMeta('carveLoaded', true).setMeta('addToHistory', false));
     },
+    addProseMirrorPlugins: () => [new Plugin({ appendTransaction: leaveSource })],
     addCommands() {
         return {
             setContent: (content, ...rest) => (props) => {
-                const done = stock.setContent(migrateProseMirrorJson(content), ...rest)(props);
-                if (done && props.dispatch) leaveSource(props.tr);
-                return done;
+                if (props.dispatch) props.tr.setMeta('carveLoaded', true);
+                return stock.setContent(migrateProseMirrorJson(content), ...rest)(props);
             },
             // Tiptap 2 clears every mark; Tiptap 3 honors clearable: false. Keep tree metadata in both.
             unsetAllMarks: (options = {}) => ({ tr, dispatch, editor }) => {
@@ -107,10 +107,10 @@ export const CarveAttributes = Extension.create({
             // `setContent` keeps the attributes of the current doc node, which hold the document's own fields.
             // Built on the transaction, since Tiptap 2 and 3 disagree on `setContent`'s second argument.
             setCarveContent: (content, options = {}) => ({ tr, dispatch, editor }) => {
-                const doc = editor.schema.nodeFromJSON(content);
+                const doc = editor.schema.nodeFromJSON(migrateProseMirrorJson(content));
                 if (dispatch) {
                     tr.replaceWith(0, tr.doc.content.size, doc.content).setDocAttribute('carve', doc.attrs.carve ?? null);
-                    tr.setMeta('carveSetContent', true);
+                    tr.setMeta('carveSetContent', true).setMeta('carveLoaded', true);
                     // Tiptap clears a document that was fully selected and has no text, also one just loaded.
                     tr.setMeta('preventClearDocument', true);
                     if (options.emitUpdate === false) tr.setMeta('preventUpdate', true);

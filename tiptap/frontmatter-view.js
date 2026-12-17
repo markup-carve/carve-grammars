@@ -251,6 +251,7 @@ export function frontmatterView(fields, labels) {
             },
             stopEvent: (event) => event.target === text.field || chrome.contains(event.target),
             ignoreMutation: () => true,
+            destroy: text.destroy,
         };
     };
 }

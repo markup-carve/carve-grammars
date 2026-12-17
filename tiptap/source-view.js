@@ -1,3 +1,4 @@
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, Selection } from '@tiptap/pm/state';
 
 /*
@@ -11,12 +12,28 @@ const SOURCES = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
 export const sourceSelected = ({ selection }) => selection instanceof NodeSelection && SOURCES.has(selection.node.type.name);
 
 /**
- * A document that starts with such a block is selected there when it loads, and the first letter typed or pasted would
- * replace the block. Moves the selection to the first text, if there is one.
+ * A document that starts with such a block is selected there when it loads, and what is typed or pasted first would hit
+ * the block. Moves the selection to the first text, or behind the block while there is none. Runs again after Tiptap
+ * has appended its trailing paragraph.
  */
-export function leaveSource(tr) {
-    const text = sourceSelected(tr) && Selection.findFrom(tr.doc.resolve(tr.selection.to), 1, true);
-    return text ? tr.setSelection(text) : tr;
+export function leaveSource(transactions, old, state) {
+    const loaded = transactions.some((tr) => tr.getMeta('carveLoaded') || tr.getMeta('appendedTransaction')?.getMeta('carveLoaded'));
+    const { selection } = state;
+    if (!loaded || !(sourceSelected(state) || selection instanceof GapCursor)) return null;
+    const text = Selection.findFrom(state.doc.resolve(selection.to), 1, true);
+    if (!text && selection instanceof GapCursor) return null;
+    return state.tr.setSelection(text ?? new GapCursor(state.doc.resolve(selection.to))).setMeta('addToHistory', false);
+}
+
+/** Pastes behind a selected block instead of over it. */
+export function pasteBehindSource(view, slice) {
+    const { state } = view;
+    if (!sourceSelected(state) || !slice.size) return false;
+    const { to } = state.selection;
+    const tr = state.tr.replaceRange(to, to, slice);
+    const end = tr.mapping.map(to);
+    view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(end), -1)).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+    return true;
 }
 
 /** Puts the caret into the field of the selected block. */
@@ -70,7 +87,13 @@ export function sourceField({ node, editor, getPos }, label) {
         view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
     };
     field.addEventListener('focus', () => { field.readOnly = !editor.isEditable; });
-    field.addEventListener('input', () => commit(field.value));
+    // The editor can turn read-only while the field has the focus.
+    const sync = () => render();
+    editor.on('update', sync);
+    field.addEventListener('input', () => {
+        commit(field.value);
+        render();
+    });
     field.addEventListener('keydown', (event) => {
         if (event.isComposing) return;
         const { selectionStart: start, selectionEnd: end, value } = field;
@@ -88,7 +111,7 @@ export function sourceField({ node, editor, getPos }, label) {
         event.preventDefault();
     });
     render();
-    return { field, commit, render };
+    return { field, commit, render, destroy: () => editor.off('update', sync) };
 }
 
 /** The NodeView of a comment or raw block: its `<pre>` with the field in it. */
@@ -100,7 +123,7 @@ export function sourceView(className, label) {
             if (value !== null && value !== undefined) dom.setAttribute(name, String(value));
         }
         dom.className = [className, HTMLAttributes?.class].filter(Boolean).join(' ');
-        const { field, render } = sourceField(props, label);
+        const { field, render, destroy } = sourceField(props, label);
         dom.appendChild(field);
         return {
             dom,
@@ -111,6 +134,7 @@ export function sourceView(className, label) {
             },
             stopEvent: (event) => event.target === field,
             ignoreMutation: () => true,
+            destroy,
         };
     };
 }

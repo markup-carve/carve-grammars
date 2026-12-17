@@ -138,7 +138,7 @@ export function proseMirrorPointer(pointers: Record<string, string>, path: strin
 export function carveToProseMirror(source: string, options: CarveLoadOptions): JSONContent;
 /**
  * Editor JSON stored by carve-grammars 0.2.7 or earlier in the current shape. Current JSON comes back as it is. The kit
- * calls it for an editor's `content` and for `setContent`.
+ * calls it for an editor's `content` and for the commands that set or insert content.
  */
 export function migrateProseMirrorJson<T>(json: T): T;
 /** Throws the engine's `CarveWriteError` when the writer cannot spell the edited tree. */

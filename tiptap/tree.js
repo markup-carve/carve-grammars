@@ -1177,6 +1177,8 @@ function saveSource(pm, type, ctx) {
             ctx.whole.add(node);
             return node;
         }
+        // One the host inserted names no form.
+        node.form ??= 'line';
         if (node.form !== 'block' && node.value.includes('\n')) node.form = 'block';
         else if (node.form === 'line') node.value = node.value.replace(/[ \t]+$/, '');
         // It stood behind a list when it was loaded.

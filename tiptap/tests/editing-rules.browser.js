@@ -40,7 +40,7 @@ function check(source, edit, expected = source, options = {}) {
         view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
     }
     try {
-        edit({ commands, view, positions, select, key, paste, copy });
+        edit({ editor, commands, view, positions, select, key, paste, copy });
         const saved = serializeToCarve(editor.getJSON(), { engine, source });
         const again = serializeToCarve(carveToProseMirror(saved, { engine }), { engine, source: saved });
         if (saved !== expected || again !== saved) throw Error(JSON.stringify({ source, expected, saved, again }));
@@ -610,6 +610,42 @@ check('%% note\n\nVisible\n', ({ commands, view }) => {
     commands.setNodeSelection(0);
     if (!view.someProp('handleTextInput', handler => handler(view, 0, 1, 'x'))) throw Error('a letter replaced the block');
 });
+check('%% note\n\nVisible\n', ({ commands, paste }) => {
+    commands.setNodeSelection(0);
+    paste('', 'Hello');
+}, '%% note\n\nHello\n\nVisible\n');
+// Inline content a command inserts into a figure's line stands beside the figure, or over it when the image is selected.
+const symbol = { type: 'carveInline', attrs: { carve: { type: 'symbol', name: 'smile' } } };
+for (const [offset, content, expected] of [[1, 'New', figure + '\nNew\n'], [0, 'New', 'New\n\n' + figure], [1, symbol, figure + '\n:smile:\n']]) {
+    check(figure, ({ positions, commands }) => {
+        commands.setTextSelection(positions('image')[0] + offset);
+        commands.insertContent(content);
+    }, expected);
+}
+check(figure, ({ positions, commands }) => {
+    commands.setNodeSelection(positions('image')[0]);
+    commands.insertContent('New');
+}, 'New\n');
+// A symbol a transaction puts into the line itself is refused.
+check(figure, ({ positions, view }) => {
+    view.dispatch(view.state.tr.insert(positions('image')[0] + 1, view.state.schema.nodeFromJSON(symbol)));
+});
+check(figure + '\nEnd\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection(positions('image')[0] + 1);
+    paste('abc<p>paragraph</p>');
+}, figure + '\nabc\n\nparagraph\n\nEnd\n');
+// The field follows the editor's editable state while it has the focus.
+check('%% note\n\nVisible\n', ({ view, editor }) => {
+    const field = view.dom.querySelector('textarea.carve-source');
+    field.focus();
+    editor.setEditable(false);
+    if (!field.readOnly) throw Error('the field is still editable');
+    field.value = 'lost';
+    field.dispatchEvent(new window.Event('input', { bubbles: true }));
+    if (field.value !== 'note') throw Error('the field shows text the document does not have');
+    editor.setEditable(true);
+    if (field.readOnly) throw Error('the field stays read-only');
+});
 // A document that starts with such a block opens with the cursor in the first text.
 for (const source of ['---\ntitle: T\n---\n\nVisible\n', '%% note\n\n- Visible\n']) {
     const opened = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
@@ -618,6 +654,14 @@ for (const source of ['---\ntitle: T\n---\n\nVisible\n', '%% note\n\n- Visible\n
     if (!starts()) throw Error('the document opens with a hidden block selected');
     opened.commands.setContent(carveToProseMirror(source, { engine }));
     if (!starts()) throw Error('setContent selects a hidden block');
+    opened.destroy();
+}
+for (const source of ['---\ntitle: T\n---\n', '%% note\n']) {
+    const opened = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+    await new Promise(resolve => opened.on('create', () => setTimeout(resolve)));
+    opened.view.dispatch(opened.state.tr.insertText('Hello'));
+    const saved = serializeToCarve(opened.getJSON(), { engine });
+    if (saved !== source + '\nHello\n') throw Error(`the first text in a document of hidden blocks: ${saved}`);
     opened.destroy();
 }
 // The text is written in a field of its own, where Escape selects the block and the arrow keys leave it.

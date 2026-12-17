@@ -95,7 +95,7 @@ Typing and pasting use the Carve 0.2 spellings. `*x*` makes bold text and `/x/` 
 
 `setLink` without a selection inserts the destination as linked text. `alignColumn('left' | 'center' | 'right')` aligns the table column at the cursor, and new rows and columns keep the alignment.
 
-A comment, a raw block and frontmatter show their text in a field of its own (`textarea.carve-source`), so no edit of the text around one can reach into it. Enter on the selected block goes into the field, Escape selects the block again, and the arrow keys leave the field at its ends. Undo and redo in the field are the editor's. Backspace or Delete beside such a block selects it first, and a second press deletes it. Typing over a selected one does nothing. The text is the node's `value`:
+A comment, a raw block and frontmatter show their text in a field of its own (`textarea.carve-source`), so no edit of the text around one can reach into it. Enter on the selected block goes into the field, Escape selects the block again, and the arrow keys leave the field at its ends. Undo and redo in the field are the editor's. Backspace or Delete beside such a block selects it first, and a second press deletes it. Typing over a selected one does nothing, and a paste goes behind it. The text is the node's `value`:
 
 ```js
 editor.commands.insertContent({ type: 'carveComment', attrs: { value: 'Check this date' } })
@@ -155,7 +155,7 @@ Use `carveFrontmatter.fields` for field labels and placeholders.
 
 Editor JSON changed in two places. The text of comments, raw blocks and frontmatter was their content and is now their `value`, and the image or display formula of a figure stood in a `paragraph` and now stands in a `carveMedia`. Carve source and the document tree are the same as before.
 
-The kit converts old JSON given as an editor's `content` or to `setContent`, and `proseMirrorToTree` and `serializeToCarve` read both shapes. Call `migrateProseMirrorJson` for JSON that goes elsewhere, such as `insertContent` or a collaborative document:
+The kit converts old JSON given as an editor's `content` or to `setContent`, `setCarveContent` and `insertContent`, and `proseMirrorToTree` and `serializeToCarve` read both shapes. Call `migrateProseMirrorJson` for JSON that goes elsewhere, such as a collaborative document:
 
 ```js
 import { migrateProseMirrorJson } from '@markup-carve/carve-grammars/tiptap'

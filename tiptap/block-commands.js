@@ -1,8 +1,11 @@
-import { Extension, extensions, getNodeType } from '@tiptap/core';
+import { createNodeFromContent, Extension, extensions, getNodeType } from '@tiptap/core';
 import { EditorState } from '@tiptap/pm/state';
 import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
+import { figureDepth, outsideFigure } from './figure-edits.js';
+import { migrateProseMirrorJson } from './migrate.js';
+import { Fragment } from '@tiptap/pm/model';
 
 /** Blocks whose text readers do not see. Commands pass over them. */
 const DATA = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock']);
@@ -50,6 +53,16 @@ const matches = (node, type, attributes) => node.type === type && Object.entries
 const withinBlock = ({ $from, $to }) => $from.sameParent($to) && $from.parent.isTextblock;
 
 const stock = extensions.Commands.config.addCommands();
+
+/** The content a command inserts, when it is all inline. */
+function inlines(value, { schema, options }) {
+    try {
+        const content = Fragment.from(createNodeFromContent(value, schema, { parseOptions: { preserveWhitespace: 'full', ...options.parseOptions } }));
+        return schema.nodes.paragraph.validContent(content) ? content : null;
+    } catch {
+        return null;
+    }
+}
 
 /** Whether the caret's block, which is not empty, stands right before or behind a data block or a block the kit keeps whole. */
 function besideData({ selection: { empty, $from } }, side) {
@@ -127,6 +140,13 @@ export const CarveBlockCommands = Extension.create({
         return {
             joinBackward: joining('joinBackward', -1),
             joinForward: joining('joinForward', 1),
+            insertContentAt: (position, value, options) => (props) => {
+                const content = migrateProseMirrorJson(value);
+                const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor);
+                const outside = inline && outsideFigure(props.tr.doc, position, inline);
+                return outside ? stock.insertContentAt(outside, { type: 'paragraph', content: inline.toJSON() }, options)(props)
+                    : stock.insertContentAt(position, content, options)(props);
+            },
             clearNodes: () => (props) => {
                 if (!rules) return stock.clearNodes()(props);
                 if (props.dispatch) clearBlocks(props.tr);

@@ -4,11 +4,11 @@ import * as History from '@tiptap/pm/history';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
-import { asParagraph, besideFigure, figureDepth, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
+import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
-import { sourceSelected } from './source-view.js';
+import { pasteBehindSource, sourceSelected } from './source-view.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
@@ -106,7 +106,7 @@ function clipboardParser(schema) {
         parseSlice(dom, options) {
             const slice = parser.parseSlice(dom, options);
             const { content } = slice;
-            return options?.context && figureDepth(options.context) && content.childCount > 1 && content.firstChild.isInline
+            return options?.context && figureDepth(options.context) && content.childCount > 1 && schema.nodes.paragraph.validContent(content)
                 ? new Slice(Fragment.from(schema.nodes.paragraph.create(null, content)), 1, 1) : slice;
         },
     });
@@ -127,7 +127,7 @@ function allowed(tr, state) {
     let valid = true;
     tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
         const previous = tr.before.nodeAt(back.map(pos));
-        if (!validLine(node, previous)) valid = false;
+        if (!validLine(node, previous) || (node.type.name === 'carveMedia' && holdsOther(node))) valid = false;
         if (node.type.name === 'carveFigureGroup' && !isPaste(tr) && nestedGroup(tr.doc.resolve(pos))) valid = false;
         return valid && !node.isTextblock;
     });
@@ -227,7 +227,7 @@ export const CarveEditingRules = Extension.create({
                     };
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
-                handlePaste: (view, event, slice) => (view.state.selection instanceof CellSelection && !slice.size) || pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
+                handlePaste: (view, event, slice) => pasteBehindSource(view, slice) || (view.state.selection instanceof CellSelection && !slice.size) || pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
                 // A figure's line holds no text, so what the browser writes there would be dropped. It goes beside the
                 // figure before that: letters as they come, an input method into an empty paragraph.
                 handleDOMEvents: {
