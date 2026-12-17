@@ -99,4 +99,10 @@ assert.deepStrictEqual(migrateProseMirrorJson(other), other)
     assert.match(serializeToCarve(editor.getJSON(), { engine }), /^%% note$/m)
     editor.destroy()
 }
+
+// Malformed content stays, for Tiptap to report.
+for (const content of [[{ type: 'text' }], [null], 'x']) {
+    const broken = { type: 'carveComment', content }
+    assert.deepStrictEqual(migrateProseMirrorJson(broken).content, content)
+}
 console.log('old editor JSON loads')

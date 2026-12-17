@@ -1,7 +1,7 @@
-import { Editor } from '@tiptap/core';
+import { Editor, Extension } from '@tiptap/core';
 import * as engine from '@markup-carve/carve';
-import { DOMParser as ModelParser, Slice } from '@tiptap/pm/model';
-import { NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { DOMParser as ModelParser, Fragment, Slice } from '@tiptap/pm/model';
+import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { ReplaceAroundStep } from '@tiptap/pm/transform';
 import { CarveKit, carveToProseMirror, serializeToCarve } from '../index.js';
@@ -1330,6 +1330,34 @@ check('%% note\n\n' + figure + '\nText\n', ({ view, commands, positions }) => {
     commands.insertContentAt({ from: positions('image')[0], to: positions('text', 'Text')[0] + 1 }, 'Z', { updateSelection: false });
     if (view.state.selection.node?.type.name !== 'carveComment') throw Error('the comment is no longer selected');
 }, '%% note\n\nZext\n');
+check(figure + '\nText\n', ({ view, commands, positions }) => {
+    const image = positions('image')[0];
+    commands.setNodeSelection(image);
+    commands.insertContentAt({ from: image + 1, to: positions('text', 'Text')[0] + 1 }, 'Z', { updateSelection: false });
+    if (view.state.selection.node?.type.name !== 'image') throw Error('the image is no longer selected');
+}, '![a](a.png)\n\nZext\n');
+{
+    const errors = [];
+    const reporting = new Editor({ extensions: [CarveKit], content: carveToProseMirror(figure + '\nText\n', { engine }), emitContentError: true, onContentError: ({ error }) => errors.push(error) });
+    let to;
+    reporting.state.doc.descendants((node, pos) => { if (node.text === 'Text') to = pos + 1; });
+    reporting.commands.insertContentAt({ from: 2, to }, '<unknown>keep</unknown>');
+    if (errors.length !== 1) throw Error(`${errors.length} reports of invalid content`);
+    // As in the stock command, text in unknown tags goes in with them.
+    if (!reporting.state.doc.textContent.includes('</unknown>ext')) throw Error(`inserted ${reporting.state.doc}`);
+    reporting.destroy();
+}
+// A host's own clipboard parser stays in charge.
+{
+    const host = Extension.create({ name: 'hostParser', addProseMirrorPlugins: () => [new Plugin({ props: { clipboardParser: {
+        parseSlice: () => new Slice(Fragment.from(hosted.schema.text('Host')), 0, 0),
+    } } })] });
+    const hosted = new Editor({ extensions: [CarveKit, host], content: '<p>a</p>' });
+    hosted.commands.setTextSelection(2);
+    hosted.view.pasteHTML('<p>b</p>');
+    if (hosted.state.doc.textContent !== 'aHost') throw Error(`pasted ${hosted.state.doc}`);
+    hosted.destroy();
+}
 check('---\na: b\n---\n\n%% note\n\nText\n', ({ commands, positions }) => {
     const at = positions('carveComment')[0];
     commands.setNodeSelection(at);

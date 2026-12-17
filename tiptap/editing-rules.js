@@ -119,15 +119,17 @@ function losesAtomsToCode(tr, state, start, end) {
 // ProseMirror fits each pasted piece to the caret's context. In a figure the second piece of a line would become
 // its caption, so a pasted line arrives there as one paragraph.
 function clipboardParser(editor) {
-    return {
+    const own = {
         parseSlice(dom, options) {
-            const { schema } = editor;
-            const slice = (editor.view.someProp('domParser') ?? DOMParser.fromSchema(schema)).parseSlice(dom, options);
+            const { schema, view } = editor;
+            const parser = view.someProp('clipboardParser', (other) => (other === own ? undefined : other)) ?? view.someProp('domParser') ?? DOMParser.fromSchema(schema);
+            const slice = parser.parseSlice(dom, options);
             const { content } = slice;
             return options?.context && figureDepth(options.context) && content.childCount > 1 && schema.nodes.paragraph.validContent(content)
                 ? new Slice(Fragment.from(schema.nodes.paragraph.create(null, content)), 1, 1) : slice;
         },
     };
+    return own;
 }
 
 function allowed(tr, state) {

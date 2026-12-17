@@ -90,8 +90,13 @@ function insertAcross({ state, tr, dispatch }, { from, to }, content, inline, { 
             const moved = tr.mapping.slice(earlier);
             // The rest of the last block is written anew, so a caret in it counts from the block's end.
             // What was replaced has no place of its own any more. The caret goes behind the new content.
-            const place = (pos) => (pos >= from && pos <= $to.end() ? moved.map($to.after()) - 1 - ($to.end() - Math.max(pos, to)) : moved.map(pos));
-            if (selection instanceof NodeSelection && selection.from >= to && selection.from < $to.end()) tr.setSelection(NodeSelection.create(tr.doc, place(selection.from)));
+            // The image or formula that stays is written anew as well, as a paragraph.
+            const kept = (pos) => pos >= $from.start() && pos < from;
+            const place = (pos) => {
+                if (kept(pos)) return moved.map($from.before(figureDepth($from)), -1) + 1 + pos - $from.start();
+                return pos >= from && pos <= $to.end() ? moved.map($to.after()) - 1 - ($to.end() - Math.max(pos, to)) : moved.map(pos);
+            };
+            if (selection instanceof NodeSelection && (kept(selection.from) || (selection.from >= to && selection.from < $to.end()))) tr.setSelection(NodeSelection.create(tr.doc, place(selection.from)));
             else if (!(selection instanceof TextSelection)) tr.setSelection(selection.map(tr.doc, moved));
             else tr.setSelection(TextSelection.between(tr.doc.resolve(place(selection.anchor)), tr.doc.resolve(place(selection.head))));
         },
@@ -185,7 +190,12 @@ export const CarveBlockCommands = Extension.create({
                 const position = over ? behindSource(props.tr) : given;
                 const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor, options);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
-                if (inline?.size && insertAcross(props, position, content, inline, options)) return true;
+                const { state: { doc } } = props;
+                if (inline?.size && insertAcross(props, position, content, inline, options)) {
+                    // The stock command, run on a copy, reports content the schema does not know.
+                    if (props.dispatch && props.editor.options.emitContentError) stock.insertContentAt(position, content, options)({ ...props, tr: EditorState.create({ doc }).tr });
+                    return true;
+                }
                 if (!outside) return stock.insertContentAt(position, content, options)(props);
                 if (!props.dispatch) return true;
                 props.tr.replaceWith(outside.from, outside.to, props.state.schema.nodes.paragraph.create(outside.attrs, outside.rest));
