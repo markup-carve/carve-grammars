@@ -297,7 +297,14 @@ export function copiedText(slice, { state: { selection, schema }, options }) {
     return ranges.map(read).join(blockSeparator) || ' ';
 }
 
-const HIDDEN = ['comment', 'raw_block', 'frontmatter'].map((type) => `pre[data-carve-type="${type}"]`).join();
+/** The text of a block's HTML, where a `<br>` is a line feed. */
+export function htmlText(element) {
+    const copy = element.cloneNode(true);
+    for (const line of copy.querySelectorAll('br')) line.replaceWith('\n');
+    return copy.textContent;
+}
+
+const HIDDEN = ['comment', 'raw_block', 'frontmatter'].map((type) => `[data-carve-type="${type}"]`).join();
 
 /**
  * Serializes a copy. The text readers do not see goes along as data, so that a mail program does not show it, unless
@@ -312,12 +319,12 @@ export function copySerializer(editor) {
             const dom = (host ?? DOMSerializer.fromSchema(schema)).serializeFragment(fragment, ...rest);
             if (!hide) return dom;
             for (const block of dom.querySelectorAll(HIDDEN)) {
-                block.setAttribute('data-carve-value', block.textContent);
+                block.setAttribute('data-carve-value', htmlText(block));
                 block.textContent = '';
                 block.style.display = 'none';
             }
             // An inline comment has its text in `data-carve` already.
-            for (const inline of dom.querySelectorAll('span[data-carve-type="inline"][data-carve]')) {
+            for (const inline of dom.querySelectorAll('[data-carve-type="inline"][data-carve]')) {
                 if (JSON.parse(inline.getAttribute('data-carve'))?.type === 'comment') inline.textContent = '';
             }
             return dom;

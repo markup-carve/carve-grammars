@@ -1,6 +1,7 @@
 import { CarveDecorations } from './editor-decorations.js';
 import { withLinkInsertion } from './link-command.js';
 import { withTableCommands } from './table-commands.js';
+import { htmlText } from './one-line.js';
 import { Extension, extensions, Mark, Node } from '@tiptap/core';
 import { DOMSerializer } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
@@ -201,13 +202,6 @@ function textblockNode(name, treeType, { group = 'block', tag = 'p' } = {}) {
         parseHTML: () => [{ tag: `${tag}[data-carve-type="${treeType}"]`, preserveWhitespace: 'full', priority: OWN }],
         renderHTML: ({ HTMLAttributes }) => [tag, { ...HTMLAttributes, 'data-carve-type': treeType }, 0],
     });
-}
-
-/** The text of a block's HTML, where a `<br>` is a line feed. */
-function htmlText(element) {
-    const copy = element.cloneNode(true);
-    for (const line of copy.querySelectorAll('br')) line.replaceWith('\n');
-    return copy.textContent;
 }
 
 /** A block that readers do not see. Its text is an attribute, edited in a field (see source-view.js). */

@@ -976,6 +976,24 @@ check('One {% inline %}\n\n%% secret\n', ({ editor, commands, copy }) => {
     const [html] = copy();
     if (!html.includes('id="host"') || />(secret|inline)</.test(html)) throw Error(html);
 });
+// Also with other elements, and a tag at the end of a line.
+check('---\ntitle: T\nname: N\n---\n\nOne {% inline %}\n', ({ editor, commands, copy }) => {
+    const plain = DOMSerializer.fromSchema(editor.schema);
+    const clipboardSerializer = { serializeFragment(...args) {
+        const dom = plain.serializeFragment(...args);
+        for (const element of dom.querySelectorAll('[data-carve-type]')) {
+            const other = document.createElement(element.matches('pre') ? 'div' : 'i');
+            for (const { name, value } of element.attributes) other.setAttribute(name, value);
+            element.textContent.split('\n').forEach((line, index) => other.append(...(index ? [document.createElement('br')] : []), line));
+            element.replaceWith(other);
+        }
+        return dom;
+    } };
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer } }));
+    commands.selectAll();
+    const [html] = copy();
+    if (!/data-carve-value="title: T\nname: N\n?"/.test(html) || /inline<|>title/.test(html)) throw Error(html);
+});
 // On its own it is what was meant to be copied.
 check('%% secret\n\nText\n', ({ commands, copy }) => {
     commands.setNodeSelection(0);
