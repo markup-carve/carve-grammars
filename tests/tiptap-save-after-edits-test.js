@@ -106,6 +106,30 @@ const all = (command, ...args) => (editor) => {
             assert.strictEqual(serializeToCarve(json, options).replace(/^=/gm, '#'), '# Head\n\nx [t](/new) end\n')
         }
     }
+    // A host's mark can leave out the address of a reference, which follows from its key.
+    {
+        const mapping = { marks: { ref: {
+            fromTree: (node) => (node.type === 'link' ? { type: 'ref', attrs: { key: node.key } } : null),
+            toTree: (mark) => ({ type: 'link', key: mark.attrs.key, namespace: 'link', refForm: 'full' }),
+        } } }
+        const source = '\n\n# Head\n\nx [t][Head] end\n\n\n'
+        assert.strictEqual(serializeToCarve(carveToProseMirror(source, { engine, mapping }), { engine, mapping, source }), source)
+    }
+    // An emptied address is none, for a reference without a definition too.
+    {
+        const json = JSON.parse(JSON.stringify(carveToProseMirror('x [k][]\n', { engine })).replace('"href":null', '"href":""'))
+        assert.ok(JSON.stringify(json).includes('"href":""'))
+        assert.strictEqual(serializeToCarve(json, { engine }), 'x [k][]\n')
+    }
+    // Another block that only the loaded source can spell does not keep the address from being saved.
+    {
+        const table = '| a | b |\n+ | c\\ |\n+ | d |\n'
+        const source = `# Head\n\nx [Head][]\n\n${table}`
+        const json = carveToProseMirror(source, { engine })
+        json.content.shift()
+        json.content[0].content[0].text = 'y '
+        assert.strictEqual(serializeToCarve(json, { engine, source }), `y [Head](#Head)\n\n${table}`)
+    }
     // Without a parser nothing tells whether the heading is still there.
     const editor = open('{#a}\n# Head\n\nx [t][Head] end\n')
     newId(editor)

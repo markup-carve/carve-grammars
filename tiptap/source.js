@@ -420,6 +420,23 @@ function linksOf(nodes, found = []) {
     return found;
 }
 
+/** The source of `tree`, without the top-level blocks that have no spelling. */
+function writeWritable(engine, tree, options) {
+    try {
+        return writeLineFeeds(engine, tree, options);
+    } catch {
+        const children = tree.children.filter((child) => {
+            try {
+                engine.write({ ...tree, children: [child] }, options);
+                return true;
+            } catch {
+                return false;
+            }
+        });
+        return engine.write({ ...tree, children }, options);
+    }
+}
+
 /**
  * `engine.write(tree)`, with the references whose heading an edit took away. One whose key still names a heading gets
  * the address of that heading. Another becomes an inline link to the address it had. Repairs `tree` in place.
@@ -441,8 +458,13 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
     if (lost.size === 0 || typeof engine.parse !== 'function') throw error;
     for (const link of lost.keys()) delete link.href;
     const addresses = new Map();
-    for (const { key, href } of linksOf([engine.parse(writeLineFeeds(engine, tree, options), parse)])) {
-        if (key !== undefined && href !== undefined) addresses.set(key, href);
+    try {
+        for (const { key, href } of linksOf([engine.parse(writeWritable(engine, tree, options), parse)])) {
+            if (key !== undefined && href !== undefined) addresses.set(key, href);
+        }
+    } catch {
+        for (const [link, href] of lost) link.href = href;
+        throw error;
     }
     const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
     for (const [link, href] of lost) {
@@ -532,7 +554,7 @@ function serializeTree(tree, origins, engine, options) {
     const equal = (node, other) => {
         if (!same(node, other)) return false;
         const old = linksOf([other]);
-        return linksOf([node]).every((link, at) => link.key === undefined || options.loaded.has(link) || link.href === old[at]?.href);
+        return linksOf([node]).every((link, at) => link.key === undefined || link.href === undefined || options.loaded.has(link) || link.href === old[at]?.href);
     };
     const host = overriding(engine, { treesEqual: equal });
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;

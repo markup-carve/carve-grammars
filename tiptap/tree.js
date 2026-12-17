@@ -1837,7 +1837,8 @@ function markNode(mark, ctx) {
         // JSON from an older version of the kit has no `$address`.
         const address = mark.attrs.carve.$address;
         // Tiptap empties an address whose scheme it does not allow.
-        if (address && !node.href) node.href = address;
+        if (address === null && !node.href) delete node.href;
+        else if (address !== undefined && !node.href) node.href = address;
         if (address === (node.href ?? null)) ctx.loaded?.add(node);
         else if (address !== undefined) {
             for (const key of ['key', 'namespace', 'refForm']) delete node[key];
