@@ -302,6 +302,14 @@ export const CarvePasteFallback = Extension.create({
     addProseMirrorPlugins: () => [new Plugin({ props: { handlePaste: (view, event, slice) => pasteToFigure(view, slice) }, appendTransaction: collapseAtFigure })],
 });
 
+/** An address pasted over selected text links that text. Tiptap's own handler for it comes after the rules for a cell, caption or title. */
+function pasteLink(view, event, slice) {
+    const { selection, plugins } = view.state;
+    if (!(selection instanceof TextSelection) || selection.empty || !lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
+    const plugin = plugins.find(({ key }) => key.startsWith('handlePasteLink$'));
+    return Boolean(plugin?.props.handlePaste?.call(plugin, view, event, slice));
+}
+
 export const CarveEditingRules = Extension.create({
     name: 'carveEditingRules',
     priority: 1100,
@@ -375,7 +383,7 @@ export const CarveEditingRules = Extension.create({
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
                 handlePaste(view, event, slice) {
-                    return pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
+                    return pasteLink(view, event, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
                         || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice);
                 },
                 handleDOMEvents: { cut: cutToFigure },

@@ -1167,3 +1167,33 @@ check(figures, ({ positions, commands, view }) => {
     commands.undo();
     commands.undo();
 });
+
+// An address pasted over selected text links it, in a cell, caption, title or term as in a paragraph.
+for (const [source, expected] of [
+    ['| a word b | c |\n', '| a [word](https://example.com/) b | c |\n'],
+    ['![a](a.png)\n^ a word b\n', '![a](a.png)\n^ a [word](https://example.com/) b\n'],
+    ['::: note "a word"\nB\n:::\n', '::: note "a [word](https://example.com/)"\nB\n:::\n'],
+]) {
+    for (const html of ['', '<a href="https://example.com/">https://example.com/</a>']) {
+        check(source, ({ positions, commands, paste }) => {
+            const from = positions('text', source.includes('note') ? 'a word' : 'a word b')[0] + 2;
+            commands.setTextSelection({ from, to: from + 4 });
+            paste(html, 'https://example.com/');
+        }, expected);
+    }
+}
+// A CSV or TSV table stays one when a column is aligned, with the spaces and line feeds of its cells.
+check('{table}\n```csv\nA,B\na1,"b\nc"\n```\n', ({ select, commands }) => {
+    select('B');
+    commands.alignColumn('right');
+}, '{table aligns=left,right}\n```csv\nA,B\na1,"b\nc"\n```\n');
+// A cell a short row lacks takes the alignment of its column with its first text.
+check('| A | B |\n| a |\n', ({ positions, commands }) => {
+    commands.setTextSelection(positions('tableCell')[3] + 2);
+    commands.alignColumn('right');
+    commands.insertContent('z');
+}, '| A |{>} B |\n| a |{>} z |\n');
+check('| A | B |\n| a |\n', ({ select, commands }) => {
+    select('B');
+    commands.alignColumn('right');
+}, '| A |{>} B |\n| a |\n');

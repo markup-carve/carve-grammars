@@ -93,7 +93,7 @@ Typing and pasting use the Carve 0.2 spellings. `*x*` makes bold text and `/x/` 
 
 `toggleBulletList`, `toggleOrderedList` and `toggleTaskList` keep the document's structure. Over a selection that mixes lists with other blocks, each list converts in place with its nested lists, each paragraph becomes an item, and headings, code blocks and quotes stay where they are and split the list. When every list in the selection already has the target type, the toggle unwraps them one level. Inside a list of another type, the toggle converts that list instead of nesting a new one.
 
-`setLink` without a selection inserts the destination as linked text. `alignColumn('left' | 'center' | 'right')` aligns the table column at the cursor, and new rows and columns keep the alignment.
+`setLink` without a selection inserts the destination as linked text. `alignColumn('left' | 'center' | 'right')` aligns the table column at the cursor, and new rows and columns keep the alignment. A CSV or TSV table gets `aligns` and stays one.
 
 The kit refuses edits that Carve cannot hold, such as a line break in a table cell, a caption, a block title or a definition term, and it keeps attributes, ids and task states when lists and quotes are lifted, joined or split. `CarveKit.configure({ editingRules: false })` turns these rules off, along with `alignColumn` and the live labels; the host then has to keep the document writable itself.
 
