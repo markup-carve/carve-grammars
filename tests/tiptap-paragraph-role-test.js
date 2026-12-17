@@ -67,6 +67,19 @@ for (const loaded of [
     tree(undefined, { type: 'math', display: true, value: 'x' }),
 ]) assert.deepEqual(proseMirrorToTree(treeToProseMirror(loaded)).children, loaded.children)
 
+// The rest of such a paragraph is tidied like any other.
+const replaced = treeToProseMirror(tree('image', node, { type: 'soft_break' }, { type: 'comment', form: 'braced', value: 'c' }))
+replaced.content[0].content.splice(2, 1, { type: 'text', text: ' more' })
+assert.equal(save(replaced), '![a](x)\nmore\n')
+
+// A caption needs the role, also in JSON saved by an earlier version.
+const captioned = tree('image', node, { type: 'soft_break' }, { type: 'comment', form: 'braced', value: 'c' })
+captioned.children[0].caption = { type: 'caption', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'C' }] }] }
+const figure = treeToProseMirror(captioned)
+assert.deepEqual(proseMirrorToTree(figure).children, captioned.children)
+delete figure.content[0].content[0].attrs.carve.$anyForm
+assert.deepEqual(proseMirrorToTree(figure).children, captioned.children)
+
 // A host's own image node keeps the same roles.
 const mapping = {
     nodes: {
