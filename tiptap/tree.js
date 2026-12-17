@@ -1112,7 +1112,7 @@ function saveBlockOf(pm, ctx, ptr) {
         case 'carveLineBlock': return { type: 'line_block', ...treeFields(carve), children: saveBlocks(pm.content ?? [], ctx, ptr).flatMap((line) => (ctx.fed || (hasInnerBreak(line) && !ctx.whole.has(line)) ? splitLine(line, ctx) : [line])) };
         case 'table': return saveTable(pm, ctx, ptr);
         // A block image, as Tiptap's Image extension makes by default, is an image paragraph (C2-A-136, C2-H-020).
-        case 'image': return withRole({ type: 'paragraph', role: 'image', children: [saveLeaf(pm, ctx, ptr)] }, false);
+        case 'image': return withRole({ type: 'paragraph', role: 'image', children: [saveLeaf(pm, ctx, ptr)] }, false, false, ctx.figureLine === pm);
         default: throw new TypeError(`proseMirrorToTree: no Carve node for the ProseMirror node "${pm.type}"`);
     }
 }

@@ -70,6 +70,9 @@ for (const [role, child] of [['image', { ...node, alt: 'a\nb' }], ['math', { typ
     assert.deepEqual(proseMirrorToTree(treeToProseMirror(tree(role, child))).children, tree(undefined, child).children)
 }
 assert.equal(save(doc(image('x', 'a \r\n\n\tb'))), '![a\nb](x)\n')
+// A caption needs the role, also above a block image.
+const underCaption = (child) => doc({ type: 'carveCaptioned', content: [child, { type: 'carveCaption', content: [paragraph(text('C'))] }] })
+assert.equal(save(underCaption(image('x', 'a\nb'))), '![a b](x)\n^ C\n')
 // An escaped space stays.
 assert.equal(save(load('![a\\ \nb](x)\n')), '![a\\ \nb](x)\n')
 

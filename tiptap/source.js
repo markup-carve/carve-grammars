@@ -385,9 +385,10 @@ const SCOPED_DEFINITIONS = new Set(['abbreviation_def', 'link_reference_definiti
 function writeInScope(engine, tree, document, options) {
     try {
         return engine.write(document, options);
-    } catch {
+    } catch (error) {
         // The writer checks the address of a reference against its heading, which stands in another run.
         const addresses = linksOf(document.children).filter((link) => link.key !== undefined).map((link) => [link, link.href]);
+        if (addresses.length === 0 && !(tree.children ?? []).some((node) => SCOPED_DEFINITIONS.has(node.type))) throw error;
         for (const [link] of addresses) delete link.href;
         try {
             return writeWithDefinitions(engine, tree, document, options);
@@ -526,37 +527,33 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
 
 const spaced = (alt) => alt.replace(LINE_FEEDS, ' ');
 
-/** The images with a line feed in their alt text, by the paragraph or heading they are in, or by its parent elsewhere. */
+const LINES = new Set(['paragraph', 'heading', 'title']);
+
+/** The images with a line feed in their alt text, by the paragraph, heading or title they are in, or by its parent elsewhere. */
 function fedImages(node, found = new Map(), block = null) {
     if (node === null || typeof node !== 'object') return found;
     if (node.type === 'image' && node.alt?.includes('\n')) found.set(block, [...found.get(block) ?? [], node]);
-    if (node.type !== undefined && (node.type === 'paragraph' || node.type === 'heading' || !['paragraph', 'heading'].includes(block?.type))) block = node;
-    Object.values(node).forEach((child) => fedImages(child, found, block));
+    if (node.type !== undefined && (LINES.has(node.type) || !LINES.has(block?.type))) block = node;
+    for (const [key, child] of Object.entries(node)) fedImages(child, found, key === 'title' && Array.isArray(child) ? { type: 'title', children: child } : block);
     return found;
 }
 
-/** Whether the writer can spell a block of its own with these `children`, without the line feeds of other text in them. */
-function writableBlock(engine, { astVersion }, { type, level }, children, options) {
+/** Whether the writer can spell a block of its own with these `children`; with `alone`, without the line feeds of other text in them. */
+function writableBlock(engine, tree, { type, level }, children, options, alone = true) {
     const copy = (node) => {
         if (Array.isArray(node)) return node.map(copy);
         if (node === null || typeof node !== 'object') return node;
         if (node.type === 'image') return { type: 'image', src: 'a', alt: node.alt };
-        return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, key === 'value' && typeof value === 'string' ? spaced(value) : copy(value)]));
+        return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, alone && key === 'value' && typeof value === 'string' ? spaced(value) : copy(value)]));
     };
     const block = type === 'heading' ? { type, level, children: copy(children) } : withRole({ type: 'paragraph', children: copy(children) }, false);
-    try {
-        engine.write({ type: 'document', astVersion, children: [block] }, options);
-        return true;
-    } catch (error) {
-        if (!Array.isArray(error?.diagnostics)) throw error;
-        return false;
-    }
+    return writable(engine, tree, block, options);
 }
 
 /** Gives the `images` of a block alt texts that the writer can spell there, with as many of their line feeds as it can keep. */
 function repairAlts(engine, tree, block, images, options) {
-    const fits = () => writableBlock(engine, tree, block, block.children ?? images, options);
-    if (fits()) return;
+    const fits = (alone) => writableBlock(engine, tree, block, block.children ?? images, options, alone);
+    if (fits(false) || fits()) return;
     const between = (alt) => writableBlock(engine, tree, {}, [{ type: 'text', value: 'x ' }, { type: 'image', alt }, { type: 'text', value: ' y' }], options);
     for (const image of images) image.alt = [image.alt, image.alt.replace(LINE_FEEDS, '\n')].find(between) ?? spaced(image.alt);
     if (fits()) return;
@@ -598,10 +595,11 @@ function writeAlts(engine, tree, options) {
             const fed = fedImages(tree);
             const alts = new Map([...fed.values()].flat().map((image) => [image, image.alt]));
             for (const { path } of error.diagnostics) {
-                const [, pointer, field] = /^(.*?)(\/alt|\/role)?$/.exec(String(path ?? ''));
+                const [, pointer, field] = /^(.*?)(\/alt|\/role|\/title)?$/.exec(String(path ?? ''));
                 const node = nodeAt(tree, pointer);
                 // A paragraph has its role from the image in it.
-                if (field) for (const image of field === '/role' ? node?.children ?? [] : [node]) if (alts.has(image)) {
+                const named = { '/alt': [node], '/role': node?.children, '/title': nodesOf('image', [node?.title ?? null]) }[field] ?? [];
+                for (const image of named) if (alts.has(image)) {
                     const stripped = image.alt.replace(LINE_FEEDS, '\n');
                     image.alt = stripped === image.alt ? spaced(image.alt) : stripped;
                 }
