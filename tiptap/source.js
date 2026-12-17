@@ -424,8 +424,8 @@ function nodesOf(type, nodes, found = []) {
 }
 const linksOf = (nodes) => nodesOf('link', nodes);
 
-/** A paragraph with `node` inside a line. */
-const between = (node) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x ' }, node, { type: 'text', value: ' y' }] });
+/** A paragraph with `node` inside a line. A word beside it could be an abbreviation of the document. */
+const between = (node) => ({ type: 'paragraph', children: [{ type: 'text', value: ', ' }, node, { type: 'text', value: ' ,' }] });
 
 /** Whether the top-level `child` of `tree` has a spelling. */
 function writable(engine, tree, child, options) {
@@ -459,36 +459,45 @@ function withoutIds(node) {
     return Object.fromEntries(Object.entries(node.type === undefined ? node : rest).map(([key, value]) => [key, withoutIds(value)]));
 }
 
-/** The ids that the author gave to nodes in `nodes` other than headings and what is in them. */
-function authoredIds(nodes, found = new Set()) {
-    for (const node of nodes) {
-        if (node === null || typeof node !== 'object' || node.type === 'heading') continue;
-        if (node.type !== undefined && typeof node.attrs?.id === 'string') found.add(node.attrs.id);
-        authoredIds(Object.values(node), found);
-    }
-    return found;
-}
-
 /**
- * The addresses of the headings that `lost` references and `keys` still name, by key. Asked of a document with only the headings, included files and
+ * The keys of `lost` references that still name a heading. Asked of a document with only the headings, included files and
  * definitions of `tree`, since other blocks may have no spelling.
  */
-function namedHeadings(engine, tree, lost, options, parse, keys = []) {
+function namedHeadings(engine, tree, lost, options, parse) {
     const blocks = withoutUnusedNotes(tree.children);
     const targets = ['heading', 'include'].flatMap((type) => nodesOf(type, blocks)).map(({ caption: _caption, ...node }) => node);
     const definitions = tree.children.filter((node) => SCOPED_DEFINITIONS.has(node.type));
-    // A heading gets another address where its own is taken.
-    const taken = [...authoredIds(tree.children)].map((id) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x' }], attrs: { id } }));
     // A lost link can stand in a heading too, and an id only once.
     const references = lost.map((link) => ({ type: 'paragraph', children: [withoutIds(link)] }));
-    const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...taken, ...definitions, ...references] }, options);
+    const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...definitions, ...references] }, options);
     let source;
     try {
         source = write(targets);
     } catch {
         source = write(targets.filter((node) => writable(engine, tree, node, options)));
     }
-    return new Map(linksOf([engine.parse(source + keys.map((key) => `\n[${key}][]\n`).join(''), parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key, href }) => [key, href]));
+    return new Set(linksOf([engine.parse(source, parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key }) => key));
+}
+
+/**
+ * Points the links of `renamed`, which became inline with their new text, at the place their heading has in `source`.
+ * Returns whether one changed. One that a host gave an address of its own keeps that.
+ */
+function readdress(engine, source, { renamed, parse, loaded }, original) {
+    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
+    // A footnote in a name would bring back the headings of a note that nothing else refers to.
+    const named = [...renamed].filter(([link, { key, href }]) => !key.includes('[^') && (loaded.has(link) || before.has(`${key}\n${href}`)));
+    if (named.length === 0 || typeof engine.parse !== 'function') return false;
+    let read;
+    try {
+        read = engine.parse(source + named.map(([, { key }]) => `\n[${key}][]\n`).join(''), parse);
+    } catch {
+        return false;
+    }
+    const addresses = new Map(linksOf([read]).map(({ key, href }) => [key, href]));
+    const moved = named.filter(([link, { key }]) => addresses.get(key) !== undefined && destination(addresses.get(key), link) !== link.href);
+    for (const [link, { key }] of moved) link.href = destination(addresses.get(key), link);
+    return moved.length > 0;
 }
 
 /**
@@ -496,22 +505,16 @@ function namedHeadings(engine, tree, lost, options, parse, keys = []) {
  * stays. Another becomes an inline link to the address it had. Repairs `tree` in place.
  * Only a parser tells the two apart.
  */
-function writeSpellable(given, tree, { write: options, parse, loaded }, original) {
-    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
-    // The addresses that the headings of the `links` that became inline have now. One with an address of its own keeps that.
-    const engine = overriding(given, { headingAddresses(links) {
-        const kept = [...links].filter(([link, { key, href }]) => loaded.has(link) || before.has(`${key}\n${href}`));
-        if (kept.length === 0 || typeof given.parse !== 'function') return [];
-        try {
-            const named = namedHeadings(given, tree, [], options, parse, kept.map(([, { key }]) => key));
-            return kept.filter(([, { key }]) => named.has(key)).map(([link, { key }]) => [link, named.get(key)]);
-        } catch {
-            return [];
-        }
-    } });
+function writeSpellable(given, tree, settings, original) {
+    const { write: options, parse, loaded, renamed } = settings;
+    const engine = overriding(given, { renamed });
+    const write = () => {
+        const source = writeLineFeeds(engine, tree, options);
+        return readdress(given, source, settings, original) ? writeLineFeeds(engine, tree, options) : source;
+    };
     let error;
     try {
-        return writeLineFeeds(engine, tree, options);
+        return write();
     } catch (refused) {
         error = refused;
     }
@@ -530,6 +533,7 @@ function writeSpellable(given, tree, { write: options, parse, loaded }, original
         for (const [link, href] of lost) link.href = href;
         throw error;
     }
+    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
     const inlined = new Map();
     for (const [link, href] of lost) {
         // The writer derives the address of a heading by rules of its own, so the reference goes without one.
@@ -540,7 +544,7 @@ function writeSpellable(given, tree, { write: options, parse, loaded }, original
         link.href = destination(href, link);
     }
     try {
-        return writeLineFeeds(engine, tree, options);
+        return write();
     } catch (refused) {
         // A block that only the loaded source can spell has to stay as it is there, with its reference.
         for (const child of inlined.size ? tree.children : []) {
@@ -628,7 +632,6 @@ function nameReferences(engine, tree, diagnostics, options) {
     const blocks = new Set(diagnostics.map(({ path }) => nodeAt(tree, /^\/children\/\d+/.exec(String(path ?? ''))?.[0] ?? '')));
     const renamed = [...blocks].flatMap((block) => ['link', 'image'].flatMap((type) => nodesOf(type, [block])))
         .filter((node) => ['collapsed', 'shortcut'].includes(node.refForm) && !named(node) && refused(node));
-    const inlined = new Map();
     let changed = false;
     for (const node of renamed) {
         const { key, namespace, refForm } = node;
@@ -644,7 +647,7 @@ function nameReferences(engine, tree, diagnostics, options) {
             node[address] = destination(href, node);
             if (!refused(node)) {
                 changed = true;
-                if (node.type === 'link') inlined.set(node, { key, namespace, href });
+                if (node.type === 'link') engine.renamed?.set(node, { key, href });
                 continue;
             }
             node[address] = href;
@@ -652,7 +655,6 @@ function nameReferences(engine, tree, diagnostics, options) {
         // Something else is at fault.
         Object.assign(node, { key, namespace, refForm });
     }
-    for (const [link, href] of engine.headingAddresses?.(inlined) ?? []) link.href = destination(href, link);
     return changed;
 }
 
@@ -753,7 +755,7 @@ export function serializeToCarve(doc, options = {}) {
     // The reference links whose address is the one they were loaded with.
     const loaded = new WeakSet();
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats, loaded });
-    const settings = { ...options, loaded };
+    const settings = { ...options, loaded, renamed: new Map() };
     tightenLists(tree);
     const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {
@@ -839,7 +841,8 @@ function serializeTree(tree, origins, engine, options) {
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
-            const kept = unrepaired() ?? spliced();
+            let kept = unrepaired() ?? spliced();
+            if (kept !== null && readdress(engine, kept, options, original)) kept = spliced();
             if (kept !== null && equal(tree, engine.parse(kept, options.parse))) return kept;
         } catch {
             throw error;

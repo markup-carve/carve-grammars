@@ -407,16 +407,58 @@ for (const taken of ['{#rt-b}\nOther', 'An [other]{#rt-b} one']) {
     json.content[1].content[1].text = 'rst [b]'
     for (const options of [{ engine }, { engine, source }]) assert.match(serializeToCarve(json, options), /\(#rt-b-2\)/)
 }
-// A link that becomes inline goes where its heading is now.
+// The id of an include is not taken, and one in an unused footnote is.
+for (const [source, address] of [
+    ['= rt [b]\n\nx [rt [b]][] y\n\n{#rt-b}\n{{ inc.crv }}\n', 'rt-b'],
+    ['= rt [b]\n\nx [rt [b]][] y\n\n[^n]: {#rt-b}\n  # Hello\n', 'rt-b-2'],
+]) {
+    const json = carveToProseMirror(source, { engine })
+    json.content[1].content[1].text = 'rst [b]'
+    for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes(`](#${address})`), source)
+}
+// An abbreviation does not stand in the way of a link that lost its heading.
 {
-    const source = '= rt [b]\n\nx [rt [b]][] y\n'
+    const source = '= Head\n\nSee [Head][]\n\n{#zz}\nOther\n\n*[x]: abbr\n'
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].content[0].text = 'New'
+    for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes('[Head](#Head)'))
+}
+{
+    const json = carveToProseMirror('= `c [d]`\n\n*[x]: one\n*[y]: two\n\nx [`c [d]`][] y\n', { engine })
+    const link = json.content.at(-1).content.find(({ marks }) => marks?.some(({ type }) => type === 'link'))
+    link.text = 'new'
+    link.marks = link.marks.filter(({ type }) => type === 'link')
+    assert.ok(serializeToCarve(json, { engine }).endsWith('x [new](#c-d) y\n'))
+}
+// A link that becomes inline goes where its heading is now, also beside a block that only the loaded source can spell.
+for (const other of ['', '\n| a | b |\n+ | c\\ |\n+ | d |\n']) {
+    const source = `= rt [b]\n\nx [rt [b]][] y\n${other}`
     const json = carveToProseMirror(source, { engine })
     json.content[1].content[1].text = 'rst [b]'
     json.content.unshift({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'rt b' }] })
-    for (const options of [{ engine }, { engine, source }]) {
+    for (const options of other ? [{ engine, source }] : [{ engine }, { engine, source }]) {
         const saved = serializeToCarve(json, options)
         assert.match(saved, /\[rst \[b\\?\]\]\(#rt-b-2\)/, saved)
+        // A parser that refuses the question does not stop the save.
+        const parse = (text, ...rest) => {
+            if (text.endsWith('][]\n')) throw Error('too long')
+            return engine.parse(text, ...rest)
+        }
+        assert.match(serializeToCarve(json, { ...options, engine: { ...engine, parse } }), /\(#rt-b\)/)
     }
+}
+// A heading in a footnote that nothing refers to any more is no target.
+{
+    const source = '{#original}\n= rt\n\nx [rt [^n]][] y\n\n[^n]: {#other}\n  # rt\n'
+    const json = carveToProseMirror(source, { engine })
+    const at = json.content.findIndex(({ type }) => type === 'paragraph')
+    const link = json.content[at].content.find(({ marks }) => marks?.some(({ type }) => type === 'link'))
+    if (link?.marks.find(({ type }) => type === 'link').attrs.href === '#original') {
+        json.content[at].content = json.content[at].content.filter((node) => node === link || !node.marks?.some(({ type }) => type === 'link'))
+        link.text = 'edited'
+        json.content.splice(json.content.findIndex(({ type }) => type === 'heading'), 1)
+        assert.ok(!serializeToCarve(json, { engine }).includes('(#other)'))
+    } else assert.fail('the name does not refer to the heading')
 }
 // A no-break space is no space to a name.
 {
