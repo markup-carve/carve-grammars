@@ -528,7 +528,7 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
  * CR, which is content (C2-B-010), into a line feed (C2-H-195 row 1). Code first loses the spaces and
  * tabs around it, as a code span reads its line ends; where that has no spelling either (C2-W-016),
  * and in a cell's text that no data table can spell, it reads as a space, as the importer reads a
- * cell. Repairs `tree` in place.
+ * cell. So does one in the alt text of an image on a line of its own. Repairs `tree` in place.
  */
 function writeLineFeeds(engine, tree, options) {
     for (const round of [0, 1]) {
@@ -548,10 +548,18 @@ function writeLineFeeds(engine, tree, options) {
                     ['line', 'line_block', 'text', 'code'].includes(nodeAt(tree, pointer)?.type);
                 if (nearby.size === 0 && (lineLoss || valueLoss)) lineFedInLineBlock(tree, pointer, nearby);
                 for (const node of nearby) refused.add(node);
+                // An image in a cell, or the one that gives its paragraph the role.
+                const holder = nodeAt(tree, pointer.replace(/\/(?:alt|role)$/, ''));
+                for (const image of holder === undefined ? [] : [holder, ...holder.children ?? []]) {
+                    if (/\/(?:alt|role)$/.test(pointer) && image.type === 'image' && image.alt?.includes('\n')) refused.add(image);
+                }
             }
             if (refused.size === 0) throw error;
         }
-        for (const node of refused) node.value = node.value.replace(LINE_FEEDS, round === 0 && node.type === 'code' ? '\n' : ' ');
+        for (const node of refused) {
+            const key = node.type === 'image' ? 'alt' : 'value';
+            node[key] = node[key].replace(LINE_FEEDS, round === 0 && node.type === 'code' ? '\n' : ' ');
+        }
     }
     return engine.write(tree, options);
 }
