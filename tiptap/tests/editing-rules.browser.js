@@ -1040,6 +1040,15 @@ for (const change of [(node) => node, (node) => (node.type.name === 'heading' ? 
         if (!copied.every((part) => /secret/.test(part.replace(/data-carve-value="[^"]*"/g, '')))) throw Error(`copied ${copied}`);
     });
 }
+// Its serializer can be the one of another editor with the kit, which hid the text already.
+check('%% secret\n\nText\n', ({ editor, commands, copy }) => {
+    const other = new Editor({ extensions: [CarveKit], content: editor.getJSON() });
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer: other.view.someProp('clipboardSerializer') } }));
+    commands.selectAll();
+    const [html] = copy();
+    other.destroy();
+    if (/>secret</.test(html) || !html.includes('data-carve-value="secret"')) throw Error(html);
+});
 // The host's serializer can write with the one it found.
 check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
     const found = view.someProp('clipboardSerializer');
