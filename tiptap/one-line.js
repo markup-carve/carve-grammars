@@ -139,7 +139,7 @@ function asPasted(content) {
             node = node.type.create({ ...node.attrs, carve: Object.keys(carve).length ? carve : null }, node.content, node.marks);
         }
         // The alignment a short row's missing cell waits with is its column's, which is another one now.
-        if (node.attrs.carve?.$pad && node.attrs.carve.align && !node.textContent) {
+        if (node.attrs.carve?.$pad && node.attrs.carve.align && node.content.content.every(({ content }) => !content.size)) {
             const { align, ...carve } = node.attrs.carve;
             node = node.type.create({ ...node.attrs, carve }, node.content, node.marks);
         }

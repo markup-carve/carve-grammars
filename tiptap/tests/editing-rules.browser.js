@@ -1281,6 +1281,19 @@ check('| header | marker |\n| x |\n\n{table}\n```csv\nA,B\na1,b1\na2,"b\nc"\n```
     commands.setTextSelection(positions('tableCell')[5] + 2);
     commands.insertContent('z');
 }, '| header |{>} marker |\n| x |\n\n{table}\n```csv\nA,B\nx,z\na2,"b\nc"\n```\n');
+// A link to another place than its text says goes in as it is, and so does a footnote.
+for (const [source, length, saved] of [
+    ['[https://example.com/](https://other.example.org/)', 20, '[https://example.com/](https://other.example.org/)'],
+    ['^[https://example.com/]', 20, '^[https://example.com/]'],
+    ['[https://example.com](https://example.com/)', 19, null],
+]) {
+    check(`| word | c |\n\n${source}\n`, ({ positions, select, copy, paste }) => {
+        const from = positions('text', source.match(/\[(.*?)\]/)[1])[0];
+        const [html, text] = copy(from, from + length);
+        select('word', true);
+        paste(html, text);
+    }, `| ${saved ?? '[word](https://example.com)'} | c |\n\n${source}\n`);
+}
 // Two lines are no address.
 check('| word | c |\n', ({ select, paste }) => {
     select('word', true);
