@@ -93,6 +93,11 @@ for (const source of ['%%%\na\n\nb\n%%%\n', '```=html\na\nb\n```\n', '---\na: 1\
     const json = carveToProseMirror(source, { engine })
     json.content[0].attrs.value = json.content[0].attrs.value.replace(/\n/g, '\r\n')
     assert.strictEqual(serializeToCarve(json, { engine }), source)
+    // A carriage return of the text itself stays.
+    const literal = source.replace('\nb', '\r\r\nb').replace('\n\r', '\r')
+    const kept = carveToProseMirror(literal, { engine })
+    assert.ok(kept.content[0].attrs.value.includes('\r\n'), JSON.stringify(literal))
+    assert.deepStrictEqual(proseMirrorToTree(kept).children[0].value, engine.parse(literal).children[0].value)
 }
 
 // Tiptap 2 does not check stored attributes.

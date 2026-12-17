@@ -12,6 +12,7 @@ All notable changes to `carve-grammars` are documented here.
 ### Fixes
 
 - A link or image whose address holds a space, a tab or a line feed saves from the Tiptap kit. The whitespace is removed at the edges and percent-encoded elsewhere, as the HTML import does. It used to throw.
+- Text with Windows line endings (CRLF) saves from the Tiptap kit like text with line feeds. It used to throw, or to leave a carriage return in code and table cells. (#1164)
 - A block inserted with the caret in a figure's image line or caption goes beside the figure. Since 0.2.6 nothing was inserted. (#1143)
 
 ### Improvements

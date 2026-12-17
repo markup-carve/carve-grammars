@@ -376,6 +376,7 @@ export function treeToProseMirror(tree, options = {}) {
             if (!state.mapping.nodes.has(node.type) || state.mapping.nodes.get(node.type).carve === true) node.attrs = { ...node.attrs, carve: { ...node.attrs?.carve, $index: index } };
         }
     }
+    for (const node of content) noteLiteralCr(node, state.mapping);
     return {
         type: 'doc',
         attrs: { carve: carveAttr(fields(tree, ['children'])) },
@@ -831,8 +832,9 @@ export function proseMirrorToTree(doc, options = {}) {
  * (`undefined` for a block the editor added); by tree path, the JSON pointer of the ProseMirror
  * node or mark each tree node came from (`pointers`); and the attributes the save did not read.
  */
-export function proseMirrorToTreeWithOrigins(doc, options = {}) {
-    if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
+export function proseMirrorToTreeWithOrigins(given, options = {}) {
+    if (given?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
+    const doc = withoutCrLf(given, mappingOf(options.mapping));
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
     const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
     const children = [];
@@ -854,7 +856,7 @@ export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     const tree = { type: 'document', ...treeFields(carveOf(doc)), astVersion: '3.0', children: freeComments(children, ctx) };
     detachReferences(tree, ctx);
     ctx.from.set(tree, '');
-    return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(doc, ctx.mapping) };
+    return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(given, ctx.mapping) };
 }
 
 /** A link or abbreviation whose definition an edit removed keeps its destination or text (C2-A-077, C2-A-079). */
@@ -1093,7 +1095,7 @@ function saveBlockOf(pm, ctx, ptr) {
             return node;
         }
         case 'carveBlock': {
-            const { $index: _index, $explicitHeader, $defined, $formats, ...node } = carve;
+            const { $index: _index, $literalCr: _literalCr, $explicitHeader, $defined, $formats, ...node } = carve;
             const saved = clean(node);
             restoreHeld(saved, $defined, ctx);
             if ($explicitHeader && saved.type === 'table') ctx.explicit?.add(saved);
@@ -1181,7 +1183,7 @@ function splitLine(line, ctx) {
 /** Frontmatter and raw blocks end with a line feed; a comment of more than one line is a block comment. */
 function saveSource(pm, type, ctx) {
     // JSON of 0.2.7 and earlier, and of an engine that still writes it, has the text as content.
-    const node = { type, ...treeFields(carveOf(pm), type), value: (typeof pm.attrs?.value === 'string' ? pm.attrs.value : textOf(pm)).replace(/\r\n/g, '\n') };
+    const node = { type, ...treeFields(carveOf(pm), type), value: typeof pm.attrs?.value === 'string' ? pm.attrs.value : textOf(pm) };
     if (type === 'comment') {
         if (carveOf(pm).$loose === true) {
             ctx.whole.add(node);
@@ -1733,6 +1735,45 @@ function openingDepths(fresh, openCount, mapping) {
     }
 }
 
+const withLf = (text) => text.replaceAll('\r\n', '\n');
+
+/**
+ * `pm` without the CR of each CRLF in its text, also where a mark parts the two: that CR belongs to the line ending
+ * (C2-B-010). A lone CR is text. An address (`destination`) and the attributes of a host's own node stay as they are.
+ */
+function withoutCrLf(pm, mapping) {
+    const literal = carveOf(pm).$literalCr === true;
+    let out = pm;
+    if (typeof pm?.text === 'string' && pm.text.includes('\r\n')) out = { ...out, text: withLf(pm.text) };
+    if (pm?.attrs && !literal && !mapping.nodes.has(pm.type)) {
+        for (const [name, value] of Object.entries(pm.attrs)) {
+            if (typeof value !== 'string' || name === 'src' || name === 'href' || !value.includes('\r\n')) continue;
+            if (out.attrs === pm.attrs) out = { ...out, attrs: { ...pm.attrs } };
+            out.attrs[name] = withLf(value);
+        }
+    }
+    if (!Array.isArray(pm?.content)) return out;
+    const content = pm.content.map((child, at) => {
+        if (literal && child?.type === 'text') return child;
+        const next = pm.content[at + 1];
+        const parted = child?.type === 'text' && child.text?.endsWith('\r') && next?.type === 'text' && next.text?.startsWith('\n');
+        return withoutCrLf(parted ? { ...child, text: child.text.slice(0, -1) } : child, mapping);
+    });
+    return content.some((child, at) => child !== pm.content[at]) ? { ...out, content } : out;
+}
+
+/**
+ * Notes a literal CR before a line feed on the loaded node that holds the text, so a save keeps it. The parser dropped
+ * the CR of each line ending, so one that is left there is content. A host's node needs the `carve` attribute for it.
+ */
+function noteLiteralCr(pm, mapping) {
+    if (pm.type === 'text') return;
+    for (const child of pm.content ?? []) noteLiteralCr(child, mapping);
+    if (mapping.nodes.has(pm.type) && mapping.nodes.get(pm.type).carve !== true) return;
+    const own = { ...pm, content: (pm.content ?? []).filter((child) => child.type === 'text') };
+    if (withoutCrLf(own, mapping) !== own) pm.attrs = { ...pm.attrs, carve: { ...carveOf(pm), $literalCr: true } };
+}
+
 /** Whitespace around a line feed in text, which one soft break replaces. */
 const LINE_FEED = /[ \t]*\n[ \t\n]*/;
 
@@ -1745,6 +1786,7 @@ function withLineFeeds(content, ctx) {
     if (!content.some((pm) => pm?.type === 'text' && pm.text?.includes('\n'))) return null;
     const out = [];
     for (const [at, pm] of content.entries()) {
+        if (pm?.text === '') continue;
         // Code keeps its line feeds; so does a cell's plain text, which the writer spells as a data table (C2-B-180).
         const marks = pm?.marks ?? [];
         if (pm?.type !== 'text' || !pm.text?.includes('\n') || marks.some((mark) => mark.type === 'code') || (ctx.cell && marks.length === 0)) {
@@ -1784,7 +1826,8 @@ function edgeSoftBreaksDropped(entries) {
 
 function saveInlines(content, ctx, base, textblock = false) {
     const fed = withLineFeeds(content, ctx);
-    const loaded = fed ?? content.map((pm, at) => ({ pm, at }));
+    // withoutCrLf empties a text that held only the CR.
+    const loaded = (fed ?? content.map((pm, at) => ({ pm, at }))).filter(({ pm }) => pm?.text !== '');
     const entries = textblock ? edgeSoftBreaksDropped(loaded) : loaded;
     const leaves = entries.map((entry) => {
         const { pm, at } = entry;
