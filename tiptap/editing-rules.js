@@ -244,7 +244,10 @@ export const CarveEditingRules = Extension.create({
                 handleTextInput(view, from, to, text) {
                     // A letter must not replace a block whose text readers do not see.
                     if (sourceSelected(view.state)) return true;
-                    if ((from === to || view.state.selection.from === from) && besideFigure(view, text)) return true;
+                    const { selection: { $from, $to }, schema, storedMarks } = view.state;
+                    if ((from === to || $from.pos === from) && besideFigure(view, text)) return true;
+                    // Over a selection that leaves the figure, text follows the rules of a paste.
+                    if (figureDepth($from) && !$from.sameParent($to) && pasteAcrossFigure(view, new Slice(Fragment.from(schema.text(text, storedMarks)), 0, 0))) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
                     view.dispatch(view.state.tr.insertText(text, from, to));
                     return true;

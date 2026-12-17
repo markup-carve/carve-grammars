@@ -52,7 +52,9 @@ for (const source of sources) {
     assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), source)
     // The HTML 0.2.7 wrote has no media line of its own either.
     const html = editor.getHTML()
-    editor.commands.setContent(html.replaceAll(/<p data-carve-type="media" class="carve-media"/g, '<p'))
+    const legacy = html.replaceAll(' data-carve-type="media"', '')
+    assert.strictEqual(legacy !== html, JSON.stringify(current).includes('carveMedia'), source)
+    editor.commands.setContent(legacy)
     assert.strictEqual(editor.getHTML(), html, source)
     editor.destroy()
 }

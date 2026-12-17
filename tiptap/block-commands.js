@@ -1,5 +1,5 @@
 import { createNodeFromContent, Extension, extensions, getNodeType } from '@tiptap/core';
-import { EditorState } from '@tiptap/pm/state';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
@@ -144,8 +144,12 @@ export const CarveBlockCommands = Extension.create({
                 const content = migrateProseMirrorJson(value);
                 const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
-                return outside ? stock.insertContentAt(outside, { type: 'paragraph', content: inline.append(outside.rest).toJSON() }, options)(props)
-                    : stock.insertContentAt(position, content, options)(props);
+                if (!outside) return stock.insertContentAt(position, content, options)(props);
+                const paragraph = { type: 'paragraph', attrs: outside.attrs ?? {}, content: inline.append(outside.rest).toJSON() };
+                const done = stock.insertContentAt(outside, paragraph, options)(props);
+                // The caret stands behind what was inserted, not behind the comments kept.
+                if (done && props.dispatch && options?.updateSelection !== false) props.tr.setSelection(TextSelection.create(props.tr.doc, outside.from + 1 + inline.size));
+                return done;
             },
             clearNodes: () => (props) => {
                 if (!rules) return stock.clearNodes()(props);

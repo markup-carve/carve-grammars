@@ -634,12 +634,19 @@ check(figure, ({ positions, commands, view }) => {
 }, 'New\n');
 // The comment lines of a replaced image stay.
 for (const write of [({ view }, at) => view.someProp('handleTextInput', handler => handler(view, at, at + 1, 'New')), ({ commands }) => commands.insertContent('New')]) {
-    check('![a](a.png)\n%% why\n^ Cap\n', (tools) => {
+    check('{#fig .wide}\n![a](a.png)\n%% why\n^ Cap\n', (tools) => {
         const at = tools.positions('image')[0];
         tools.commands.setNodeSelection(at);
         write(tools, at);
-    }, 'New\n%% why\n');
+        tools.commands.insertContent('!');
+    }, '{#fig .wide}\nNew!\n%% why\n');
 }
+// Text typed over a selection from behind the image into the next block joins that block, not the caption.
+check(figure + '\nBody\n', ({ positions, commands, view }) => {
+    const from = positions('image')[0] + 1, to = positions('text', 'Body')[0] + 1;
+    commands.setTextSelection({ from, to });
+    view.someProp('handleTextInput', handler => handler(view, from, to, 'x'));
+}, '![a](a.png)\n\nxody\n');
 // A wrapper's id stays with a raw block changed in the same chain, and no id goes to an empty paragraph nobody saves.
 check('{#r}\n> ```=html\n> <b>x</b>\n> ```\n', ({ editor, positions }) => {
     editor.chain().setNodeSelection(positions('carveRawBlock')[0]).updateAttributes('carveRawBlock', { value: 'changed\n' }).toggleBlockquote().run();

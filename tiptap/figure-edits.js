@@ -37,9 +37,9 @@ export function outsideFigure(doc, position, content) {
     let fits = true;
     content.forEach(child => { fits &&= media(child) || comment(child) || child.type.name === 'carveSoftBreak'; });
     if (fits || !content.firstChild.isInline || content.firstChild.type.name === 'hardBreak') return null;
-    if (from < to) return $from.parentOffset === 0 ? { from: $from.before(depth), to: $from.after(depth), rest: $from.parent.content.cut(to - $from.start()) } : null;
+    if (from < to) return $from.parentOffset === 0 ? { from: $from.before(depth), to: $from.after(depth), rest: $from.parent.content.cut(to - $from.start()), attrs: $from.parent.attrs } : null;
     const at = $from.parentOffset ? $from.after(depth) : $from.before(depth);
-    return { from: at, to: at, rest: Fragment.empty };
+    return { from: at, to: at, rest: Fragment.empty, attrs: null };
 }
 
 /** Writes text beside the figure of the caret, or over what is selected in its media line. */
@@ -51,8 +51,8 @@ export function besideFigure(view, text, over = Boolean(text)) {
     const words = Fragment.from(text ? schema.text(text, view.state.storedMarks) : null);
     const paragraph = schema.nodes.paragraph.create(null, words);
     let at = $from.before(depth);
-    // Without its image or formula there is no figure; the comments of the line stay.
-    if (!empty && $from.parentOffset === 0) tr.replaceWith(at, $from.after(depth), paragraph.copy(words.append($to.parent.content.cut($to.parentOffset))));
+    // Without its image or formula there is no figure; the comments and attributes of the line stay.
+    if (!empty && $from.parentOffset === 0) tr.replaceWith(at, $from.after(depth), asParagraph($to.parent.copy(words.append($to.parent.content.cut($to.parentOffset)))));
     else {
         if (!empty) tr.delete($from.pos, $to.pos);
         if ($from.parentOffset) at = tr.mapping.map($from.after(depth));

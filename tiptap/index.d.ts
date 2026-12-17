@@ -140,7 +140,9 @@ export function carveToProseMirror(source: string, options: CarveLoadOptions): J
  * Editor JSON stored by carve-grammars 0.2.7 or earlier in the current shape. Current JSON comes back as it is. The kit
  * calls it for an editor's `content` and for the commands that set or insert content.
  */
-export function migrateProseMirrorJson<T>(json: T): T;
+export function migrateProseMirrorJson(json: JSONContent): JSONContent;
+export function migrateProseMirrorJson(json: JSONContent[]): JSONContent[];
+export function migrateProseMirrorJson(json: unknown): unknown;
 /** Throws the engine's `CarveWriteError` when the writer cannot spell the edited tree. */
 export function serializeToCarve(doc: JSONContent, options: CarveSerializeOptions): string;
 
