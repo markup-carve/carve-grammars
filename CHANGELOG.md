@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- An image or display formula with a braced comment on the line behind it saves from the Tiptap kit. It used to throw. (#1157)
+
 ## [0.2.7] - 2026-12-17
 
 The Tiptap kit works on Tiptap 2 again and keeps more content when you paste and edit around figures, quotes and lists.
