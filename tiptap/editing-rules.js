@@ -1,9 +1,8 @@
-import { CellSelection } from '@tiptap/pm/tables';
 import { Extension } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
+import { enterLine, lineDepth, copiedText, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
@@ -262,6 +261,7 @@ export const CarveEditingRules = Extension.create({
             filterTransaction: allowed,
             props: {
                 transformPasted,
+                clipboardTextSerializer: (slice) => copiedText(slice, this.editor),
                 // A copied caption number carries the number it shows now, for a paste that writes it as text.
                 transformCopied(slice, view) {
                     const numbers = displayedCaptionNumbers(view.state.doc);
@@ -278,7 +278,7 @@ export const CarveEditingRules = Extension.create({
                     };
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
-                handlePaste: (view, event, slice) => (view.state.selection instanceof CellSelection && !slice.size) || pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
+                handlePaste: (view, event, slice) => pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
                 handleTextInput(view, from, to, text) {
                     if (from === to && besideFigure(view, text)) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
