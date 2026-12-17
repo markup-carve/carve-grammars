@@ -242,6 +242,13 @@ for (const name of ['[^n]', '[^ n ]', '\\[^x [^n]']) {
     json.content.splice(1, 0, { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'rt!' }] })
     assert.ok(serializeToCarve(json, { engine, parse }).includes('[edited[^n]](#rt-2)'), serializeToCarve(json, { engine, parse }))
 }
+// Formatting in a heading does not make it another one when the notes are read in another order.
+{
+    const source = 'x [rt [^n]][] y [^m]\n\n[^m]: see [^v]\n\n[^v]: [^n]\n  # rt\n\n[^n]: {#a}\n  # `rt`\n'
+    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"rt "', '"text":"edited"').replace(/,?"attrs":\{"id":"a"\}/, ''))
+    json.content[0].content = json.content[0].content.filter(({ type, marks }) => type !== 'carveFootnoteRef' || !marks?.length)
+    for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes('[edited](#rt)'), serializeToCarve(json, options))
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })

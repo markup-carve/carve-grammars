@@ -437,6 +437,9 @@ function writable(engine, tree, child, options) {
     }
 }
 
+/** The text of `node` as a name reads it, without its formatting. */
+const plainText = (node) => (typeof node?.value === 'string' ? node.value : (node?.children ?? []).map(plainText).join(''));
+
 /** `blocks` without the footnotes and snippets that nothing refers to, whose headings are no targets. */
 function withoutUnusedNotes(blocks) {
     const [notes, snippets] = [['footnote', 'key'], ['snippet_definition', 'name']]
@@ -497,7 +500,7 @@ function readdress(engine, source, { renamed, parse, loaded }, original) {
     const groups = [[...new Set(named.map(([, { key }]) => key).filter((key) => !key.includes('[^')))], ...noted.map((key) => [key])];
     // The headings the saved document shows, included ones too, by address.
     const headings = (blocks) => new Map(nodesOf('heading', withoutUnusedNotes(blocks), [], true).reverse()
-        .map((node) => [`#${node.attrs?.id ?? node.generatedId}`, JSON.stringify(nodesOf('text', [node]).map(({ value }) => value))]));
+        .map((node) => [`#${node.attrs?.id ?? node.generatedId}`, plainText(node)]));
     const addresses = new Map();
     let shown = null;
     for (const group of groups.filter(({ length }) => length > 0)) {
