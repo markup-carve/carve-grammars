@@ -410,31 +410,35 @@ function writeWithDefinitions(engine, tree, document, options) {
     }
 }
 
-/** The nodes of `type` in `nodes` and below, without those of included files, which have definitions of their own. */
+/** The nodes of `type` in `nodes` and below, without the content of included files, which has definitions of its own. */
 function nodesOf(type, nodes, found = []) {
     for (const node of nodes) {
-        if (node === null || typeof node !== 'object' || node.type === 'include') continue;
+        if (node === null || typeof node !== 'object') continue;
         if (node.type === type) found.push(node);
-        nodesOf(type, Object.values(node).filter((value) => value !== null && typeof value === 'object'), found);
+        const { children, ...rest } = node;
+        nodesOf(type, Object.values(node.type === 'include' ? rest : node).filter((value) => value !== null && typeof value === 'object'), found);
     }
     return found;
 }
 const linksOf = (nodes) => nodesOf('link', nodes);
+
+/** Whether the top-level `child` of `tree` has a spelling. */
+function writable(engine, tree, child, options) {
+    try {
+        writeInScope(engine, tree, { ...tree, children: [child] }, options);
+        return true;
+    } catch {
+        return false;
+    }
+}
 
 /** The source of `tree`, with only the headings of the top-level blocks that have no spelling. */
 function writeWritable(engine, tree, options) {
     try {
         return writeLineFeeds(engine, tree, options);
     } catch {
-        const writable = (child) => {
-            try {
-                writeInScope(engine, tree, { ...tree, children: [child] }, options);
-                return true;
-            } catch {
-                return false;
-            }
-        };
-        const children = tree.children.flatMap((child) => (writable(child) ? [child] : nodesOf('heading', [child]).filter(writable)));
+        const fits = (child) => writable(engine, tree, child, options);
+        const children = tree.children.flatMap((child) => (fits(child) ? [child] : nodesOf('heading', [child]).filter(fits)));
         return engine.write({ ...tree, children }, options);
     }
 }
@@ -475,13 +479,25 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
         throw error;
     }
     const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
+    const inlined = new Map();
     for (const [link, href] of lost) {
         link.href = loaded.has(link) || before.has(`${link.key}\n${href}`) ? addresses.get(link.key) : undefined;
         if (link.href !== undefined) continue;
+        const { key, namespace, refForm } = link;
+        inlined.set(link, { key, namespace, refForm, href });
         for (const field of ['key', 'namespace', 'refForm']) delete link[field];
         link.href = destination(href, link);
     }
-    return writeLineFeeds(engine, tree, options);
+    try {
+        return writeLineFeeds(engine, tree, options);
+    } catch (refused) {
+        // A block that only the loaded source can spell has to stay as it is there, with its reference.
+        for (const child of inlined.size ? tree.children : []) {
+            const links = linksOf([child]).filter((link) => inlined.has(link));
+            if (links.length && !writable(engine, tree, child, options)) for (const link of links) Object.assign(link, inlined.get(link));
+        }
+        throw refused;
+    }
 }
 
 /**

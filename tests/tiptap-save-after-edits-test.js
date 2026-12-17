@@ -121,6 +121,14 @@ const all = (command, ...args) => (editor) => {
         assert.ok(JSON.stringify(json).includes('"href":""'))
         assert.strictEqual(serializeToCarve(json, { engine }), 'x [k][]\n')
     }
+    // The caption of an include is the document's own.
+    {
+        const source = '# Head\n\n{{ a.js @code:js }}\n^ cap [Head][] end\n'
+        const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('cap ', 'new '))
+        assert.strictEqual(serializeToCarve(json, { engine, source }), source.replace('cap', 'new'))
+        json.content.shift()
+        assert.strictEqual(serializeToCarve(json, { engine, source }), '{{ a.js @code:js }}\n^ new [Head](#Head) end\n')
+    }
     // An abbreviation of the document does not get in the way.
     {
         const source = '# Head\n\nSee [Head][]\n\n*[x]: abbr\n'
@@ -151,6 +159,11 @@ const all = (command, ...args) => (editor) => {
         const inside = `{#a}\n# Head\n\n${table.replace('a |', '[Head][] |')}`
         const moved = JSON.parse(JSON.stringify(carveToProseMirror(inside, { engine })).replace('"id":"a"', '"id":"b"'))
         assert.strictEqual(serializeToCarve(moved, { engine, source: inside }).replace('= Head', '# Head'), inside.replace('#a', '#b'))
+        // Without its heading it stays as written there, and is inlined elsewhere.
+        const both = `${inside}\nx [Head][]\n`
+        const gone = carveToProseMirror(both, { engine })
+        gone.content.shift()
+        assert.strictEqual(serializeToCarve(gone, { engine, source: both }), both.replace('{#a}\n# Head\n\n', '').replace('x [Head][]', 'x [Head](#a)'))
         // So does one whose other heading stands in such a block.
         const two = `{#a}\n# Head\n\nx [Head][]\n\n> {#b}\n> # Head\n>\n${table.trimEnd().replace(/^/gm, '> ')}\n`
         const rest = carveToProseMirror(two, { engine })
