@@ -47,7 +47,7 @@ function pastedMedia(slice) {
 }
 
 // A caption's text outside its figure: a caption number becomes its number.
-function plainInline(content, schema, numbers = new Map()) {
+export function plainInline(content, schema, numbers = new Map()) {
     const out = [];
     content.forEach((child) => out.push(child.type.name === 'carveInline' && child.attrs.carve?.type === 'caption_number'
         ? schema.text(String(numbers.get(child) ?? child.attrs.carve.n ?? '#'), child.marks) : child));
