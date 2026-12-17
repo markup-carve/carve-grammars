@@ -437,16 +437,19 @@ function writable(engine, tree, child, options) {
     }
 }
 
-/** `blocks` without the footnotes that nothing refers to, whose headings are no targets. */
+/** `blocks` without the footnotes and snippets that nothing refers to, whose headings are no targets. */
 function withoutUnusedNotes(blocks) {
-    // Of two notes with one key the first counts.
-    const notes = new Map(blocks.filter(({ type }) => type === 'footnote').reverse().map((note) => [note.key, note]));
-    const kept = blocks.filter(({ type }) => type !== 'footnote');
+    const [notes, snippets] = [['footnote', 'key'], ['snippet_definition', 'name']]
+        // Of two definitions with one name the first counts.
+        .map(([type, field]) => new Map(blocks.filter((block) => block.type === type).reverse().map((block) => [block[field], block])));
+    const kept = blocks.filter(({ type }) => type !== 'footnote' && type !== 'snippet_definition');
+    const use = (definitions, name) => {
+        if (definitions.has(name)) kept.push(definitions.get(name));
+        definitions.delete(name);
+    };
     for (const block of kept) {
-        for (const { key } of nodesOf('footnote_ref', [block])) {
-            if (notes.has(key)) kept.push(notes.get(key));
-            notes.delete(key);
-        }
+        for (const { key } of nodesOf('footnote_ref', [block])) use(notes, key);
+        for (const { name } of nodesOf('snippet_use', [block])) use(snippets, name);
     }
     return kept;
 }
@@ -483,21 +486,24 @@ function namedHeadings(engine, tree, lost, options, parse) {
  * Points the links of `renamed`, which became inline with their new text, at the place their heading has in `source`.
  * Returns whether one changed. One that a host gave an address of its own keeps that.
  */
-function readdress(engine, tree, source, { renamed, parse, loaded }, original) {
+function readdress(engine, source, { renamed, parse, loaded }, original) {
     const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
     if (renamed.size === 0) return false;
-    // A footnote in a name would bring back the headings of a note that nothing else refers to.
-    const notes = new Set(nodesOf('footnote_ref', withoutUnusedNotes(tree.children)).map(({ key }) => key));
-    const unused = (name) => [...name.matchAll(/\[\^([^\]]+)\]/g)].some(([, key]) => !notes.has(key));
-    const named = [...renamed].filter(([link, { key, href }]) => !unused(key) && (loaded.has(link) || before.has(`${key}\n${href}`)));
+    const named = [...renamed].filter(([link, { key, href }]) => (loaded.has(link) || before.has(`${key}\n${href}`)));
     if (named.length === 0 || typeof engine.parse !== 'function') return false;
     let read;
+    let shown = null;
     try {
+        // A footnote in a name would bring back the headings of a note that nothing else refers to.
+        if (named.some(([, { key }]) => key.includes('[^'))) {
+            const blocks = withoutUnusedNotes(engine.parse(source, parse).children ?? []);
+            shown = new Set(nodesOf('heading', blocks).map(({ attrs, generatedId }) => `#${attrs?.id ?? generatedId}`));
+        }
         read = engine.parse(source + named.map(([, { key }]) => `\n[${key}][]\n`).join(''), parse);
     } catch {
         return false;
     }
-    const addresses = new Map(linksOf([read]).map(({ key, href }) => [key, href]));
+    const addresses = new Map(linksOf([read]).filter(({ href }) => shown === null || shown.has(href)).map(({ key, href }) => [key, href]));
     const moved = named.filter(([link, { key }]) => addresses.get(key) !== undefined && destination(addresses.get(key), link) !== link.href);
     for (const [link, { key }] of moved) link.href = destination(addresses.get(key), link);
     return moved.length > 0;
@@ -513,7 +519,7 @@ function writeSpellable(given, tree, settings, original) {
     const engine = overriding(given, { renamed });
     const write = () => {
         const source = writeLineFeeds(engine, tree, options);
-        return readdress(given, tree, source, settings, original) ? writeLineFeeds(engine, tree, options) : source;
+        return readdress(given, source, settings, original) ? writeLineFeeds(engine, tree, options) : source;
     };
     let error;
     try {
@@ -845,7 +851,7 @@ function serializeTree(tree, origins, engine, options) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
             let kept = unrepaired() ?? spliced();
-            if (kept !== null && readdress(engine, tree, kept, options, original)) kept = spliced();
+            if (kept !== null && readdress(engine, kept, options, original)) kept = spliced();
             if (kept !== null && equal(tree, engine.parse(kept, options.parse))) return kept;
         } catch {
             throw error;

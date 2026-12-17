@@ -447,9 +447,9 @@ for (const other of ['', '\n| a | b |\n+ | c\\ |\n+ | d |\n']) {
         assert.match(serializeToCarve(json, { ...options, engine: { ...engine, parse } }), /\(#rt-b\)/)
     }
 }
-// A heading in a footnote that nothing refers to any more is no target.
-{
-    const source = '{#original}\n= rt\n\nx [rt [^n]][] y\n\n[^n]: {#other}\n  # rt\n'
+// A heading in a footnote that nothing refers to any more is no target, also with the note in an unused snippet.
+for (const snippet of ['', '\n{$s}: [^n]\n']) {
+    const source = `{#original}\n= rt\n\nx [rt [^n]][] y\n\n[^n]: {#other}\n  # rt\n${snippet}`
     const json = carveToProseMirror(source, { engine })
     const at = json.content.findIndex(({ type }) => type === 'paragraph')
     const link = json.content[at].content.find(({ marks }) => marks?.some(({ type }) => type === 'link'))
@@ -460,10 +460,10 @@ for (const other of ['', '\n| a | b |\n+ | c\\ |\n+ | d |\n']) {
         assert.ok(!serializeToCarve(json, { engine }).includes('(#other)'))
     } else assert.fail('the name does not refer to the heading')
 }
-// One that the text still refers to changes nothing.
-{
-    const source = '{#a}\n= rt\n\nx [rt [^n]][] y\n\n[^n]: Hey\n'
-    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"rt "', '"text":"edited"').replace('"id":"a"', '"id":"b"'))
+// One that the text still refers to changes nothing, however it is written.
+for (const name of ['[^n]', '[^ n ]', '\\[^x [^n]']) {
+    const source = `{#a}\n= rt${name.startsWith('\\') ? ' \\[^x' : ''}\n\nx [rt ${name}][] y\n\n[^n]: Hey\n`
+    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace(/"text":"rt (\[\^x )?"/, '"text":"edited"').replace('"id":"a"', '"id":"b"'))
     for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes('[edited[^n]](#b)'), serializeToCarve(json, options))
 }
 // A no-break space is no space to a name.
