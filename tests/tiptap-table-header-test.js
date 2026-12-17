@@ -65,3 +65,17 @@ const sibling = 'Other\n\n{header-rows=0}\n|   a    |\n'
 const changed = load(sibling)
 changed.content[0].content[0].text = 'carve-kit-head=2'
 assert.equal(save(changed, sibling), sibling.replace('Other', 'carve-kit-head=2'))
+
+// Text typed behind the end of a short row stays in its column.
+for (const [input, row, cell, output] of [
+    ['|= A |= B |= C |\n| X |\n', 1, 1, '|= A |= B |= C |\n| X | Z |\n'],
+    ['|= A |= B |= C |\n| X |\n', 1, 2, '|= A |= B |= C |\n| X | | Z |\n'],
+    ['|= A |= B |= C |= D |\n| X | Y |\n| ^ | b |\n', 2, 2, '|= A |= B |= C |= D |\n| X | Y |\n| ^ | b | | Z |\n'],
+    ['|= A |\n| 1 | 2 | 3 |\n', 0, 2, '{header-rows=1}\n|= A | | Z |\n| 1 | 2 | 3 |\n'],
+]) {
+    const short = load(input)
+    assert.equal(save(short, input), input)
+    short.content[0].content[row].content[cell].content = [{ type: 'paragraph', content: [{ type: 'text', text: 'Z' }] }]
+    assert.equal(save(short, input), output)
+    assert.equal(save(load(output)), output)
+}
