@@ -464,6 +464,8 @@ function loadTextblock(node, state, extra = {}) {
     // A loaded empty paragraph is content; only one the editor made is a placeholder.
     if ((node.children ?? []).length === 0 && (NEEDS_CONTENT.has(name) || Object.keys(carve).length === 0)) carve.$empty = true;
     if (isLoose(node.children ?? [], carve.$type ?? node.type, state.caption)) carve.$loose = true;
+    // No source spells this role, so only its tree tells it from a comment added in the editor.
+    if (node.role !== undefined && (node.children ?? []).some((child) => child.type === 'comment' && child.form !== 'line')) carve.$anyForm = true;
     const attrs = { carve: carveAttr(carve) };
     for (const key of owned) attrs[key] = node[key];
     const content = loadInlines(node.children ?? [], state);
@@ -820,7 +822,7 @@ export function proseMirrorToTree(doc, options = {}) {
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
+    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -853,7 +855,7 @@ function detachReferences(tree, { defined, captions }) {
         } else if ((node.href ?? node.src) !== undefined) {
             for (const key of ['key', 'namespace', 'refForm']) delete node[key];
             // On one line now, the image can be a block of its own.
-            if (node.type === 'image' && parent?.type === 'paragraph') Object.assign(parent, withRole(parent, captions.has(parent)));
+            if (node.type === 'image' && parent?.type === 'paragraph') Object.assign(parent, withRole(parent, captions.has(parent), parent.caption !== undefined));
         }
     }
 }
@@ -1065,9 +1067,12 @@ function saveBlockOf(pm, ctx, ptr) {
     switch (pm.type) {
         case 'carveCaptioned': {
             const [body, caption] = pm.content ?? [];
-            const node = saveBlock(body, ctx, `${ptr}/content/0`);
             // An empty caption the editor made (to fill the wrapper) is no caption.
             const empty = caption === undefined || (carveOf(caption).$empty !== true && (caption.content ?? []).every(isLeftEmpty));
+            const outer = ctx.figureLine;
+            ctx.figureLine = empty ? null : body;
+            const node = saveBlock(body, ctx, `${ptr}/content/0`);
+            ctx.figureLine = outer;
             if (node !== null && !empty) node.caption = saveBlock(caption, ctx, `${ptr}/content/1`);
             return node;
         }
@@ -1189,7 +1194,7 @@ function saveTextblock(pm, ctx, ptr) {
     if (carve.$loose === true) ctx.whole.add(node);
     else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved) || (ctx.cellLine === pm && ctx.dataTable), ctx.caption);
     if (node.type !== 'paragraph') return node;
-    const out = withRole(node, ctx.caption || loadedInline(saved));
+    const out = withRole(node, ctx.caption || loadedInline(saved), ctx.figureLine === pm || (carve.$anyForm === true && node.role !== undefined));
     if (ctx.caption) ctx.captions.add(out);
     return out;
 }
@@ -1423,10 +1428,10 @@ function loadedInline(saved) {
 }
 
 /** The editor edits the content, so the role follows it: one image or display math, with at most blank text beside it. */
-function withRole({ role: loaded, ...node }, inline) {
+function withRole({ role: loaded, ...node }, inline, anyForm = false) {
     // The role paragraph's source cannot hold the blank text.
     const kept = node.children.filter((child) => !isBlankText(child));
-    const only = roleTarget(kept);
+    const only = roleTarget(kept, anyForm);
     if (only === undefined) return node;
     // A loaded role stays with its shape. An image alone in a caption is inline content there. `$inline` is a loaded paragraph without one, such as a wrapped reference label (C2-B-197).
     const role = only.type === loaded || (onOneLine(only) && !inline)
@@ -1438,10 +1443,10 @@ function isBlankText(node) {
     return node.type === 'text' && /^[ \t]*$/.test(node.value) && Object.keys(node).length === 2;
 }
 
-/** The one image or display math, when only comment lines follow it (C2-A-136, C2-A-184). */
-function roleTarget([first, ...rest]) {
+/** The one image or display math, when only comment lines follow it (C2-A-136, C2-A-184). `anyForm`: also a comment that is no line, beside a loaded role or above a caption, which needs the role. */
+function roleTarget([first, ...rest], anyForm) {
     const comments = rest.length % 2 === 0 &&
-        rest.every((node, at) => node.type === (at % 2 === 0 ? 'soft_break' : 'comment'));
+        rest.every((node, at) => (at % 2 === 0 ? node.type === 'soft_break' : node.type === 'comment' && (anyForm || node.form === 'line')));
     return comments && (first?.type === 'image' || (first?.type === 'math' && first.display === true)) ? first : undefined;
 }
 
