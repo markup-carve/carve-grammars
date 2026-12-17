@@ -617,7 +617,6 @@ function writeAlts(engine, tree, options) {
             return engine.write(tree, options);
         } catch (error) {
             if (!Array.isArray(error?.diagnostics)) throw error;
-            if (nameReferences(tree, error.diagnostics)) continue;
             const fed = fedImages(tree);
             const alts = new Map([...fed.values()].flat().map((image) => [image, image.alt]));
             for (const { path } of error.diagnostics) {
@@ -640,7 +639,8 @@ function writeAlts(engine, tree, options) {
                 else Object.assign(block, { role, children });
             }
             // Ends, since an alt text loses line feeds or whitespace each time.
-            if ([...alts].every(([image, alt]) => image.alt === alt)) throw error;
+            // A reference can be refused for an alt text beside it, so it comes after those.
+            if ([...alts].every(([image, alt]) => image.alt === alt) && !nameReferences(tree, error.diagnostics)) throw error;
         }
     }
 }
