@@ -424,6 +424,9 @@ function nodesOf(type, nodes, found = []) {
 }
 const linksOf = (nodes) => nodesOf('link', nodes);
 
+/** A paragraph with `node` inside a line. */
+const between = (node) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x ' }, node, { type: 'text', value: ' y' }] });
+
 /** Whether the top-level `child` of `tree` has a spelling. */
 function writable(engine, tree, child, options) {
     try {
@@ -457,7 +460,7 @@ function withoutIds(node) {
 }
 
 /**
- * The keys of `lost` references that still name a heading. Asked of a document with only the headings, included files and
+ * The addresses of the headings that `lost` references still name, by key. Asked of a document with only the headings, included files and
  * definitions of `tree`, since other blocks may have no spelling.
  */
 function namedHeadings(engine, tree, lost, options, parse) {
@@ -473,7 +476,7 @@ function namedHeadings(engine, tree, lost, options, parse) {
     } catch {
         source = write(targets.filter((node) => writable(engine, tree, node, options)));
     }
-    return new Set(linksOf([engine.parse(source, parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key }) => key));
+    return new Map(linksOf([engine.parse(source, parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key, href }) => [key, href]));
 }
 
 /**
@@ -481,7 +484,20 @@ function namedHeadings(engine, tree, lost, options, parse) {
  * stays. Another becomes an inline link to the address it had. Repairs `tree` in place.
  * Only a parser tells the two apart.
  */
-function writeSpellable(engine, tree, { write: options, parse, loaded }, original) {
+function writeSpellable(given, tree, { write: options, parse, loaded }, original) {
+    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
+    // The addresses that the headings of the `links` that became inline have now. One with an address of its own keeps that.
+    const engine = overriding(given, { headingAddresses(links) {
+        const kept = [...links].filter(([link, { key, href }]) => loaded.has(link) || before.has(`${key}\n${href}`));
+        if (kept.length === 0 || typeof given.parse !== 'function') return [];
+        const lost = kept.map(([, { key, namespace }]) => ({ type: 'link', key, namespace, refForm: 'collapsed', children: [{ type: 'text', value: key }] }));
+        try {
+            const named = namedHeadings(given, tree, lost, options, parse);
+            return kept.filter(([, { key }]) => named.has(key)).map(([link, { key }]) => [link, named.get(key)]);
+        } catch {
+            return [];
+        }
+    } });
     let error;
     try {
         return writeLineFeeds(engine, tree, options);
@@ -503,7 +519,6 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
         for (const [link, href] of lost) link.href = href;
         throw error;
     }
-    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
     const inlined = new Map();
     for (const [link, href] of lost) {
         // The writer derives the address of a heading by rules of its own, so the reference goes without one.
@@ -564,8 +579,8 @@ function repairAlts(engine, tree, block, images, options) {
     const found = [undefined, (value) => value.replace(LINE_FEEDS, '\n'), spaced].some((way) => { others = way; return fits(); });
     images.forEach((image, at) => { image.alt = loaded[at]; });
     if (others && fits()) return;
-    const between = (alt) => writableBlock(engine, tree, {}, [{ type: 'text', value: 'x ' }, { type: 'image', alt }, { type: 'text', value: ' y' }], options);
-    for (const image of images) image.alt = [image.alt, image.alt.replace(LINE_FEEDS, '\n')].find(between) ?? spaced(image.alt);
+    const alone = (alt) => writable(engine, tree, between({ type: 'image', src: 'a', alt }), options);
+    for (const image of images) image.alt = [image.alt, image.alt.replace(LINE_FEEDS, '\n')].find(alone) ?? spaced(image.alt);
     // Something else is at fault, or the block needs the rest of the document.
     if (!found || fits()) return;
     // One only fails with what is beside it.
@@ -583,6 +598,51 @@ function repairAlts(engine, tree, block, images, options) {
         before = left.length;
         left = restore(left);
     }
+}
+
+/**
+ * Gives the `[name][]` and `[name]` references whose text is no longer the name the form that has both. A name with
+ * brackets has no spelling there, so such a reference becomes inline. Returns whether one changed.
+ */
+function nameReferences(engine, tree, diagnostics, options) {
+    const scoped = (tree.children ?? []).filter(({ type }) => SCOPED_DEFINITIONS.has(type));
+    const refused = (node) => {
+        const child = between(node);
+        // Its own definition is enough for most, and a document can have many.
+        const near = scoped.filter(({ type, key }) => type === 'abbreviation_def' || key === node.key);
+        return !writable(engine, { ...tree, children: near }, child, options) && !writable(engine, tree, child, options);
+    };
+    const named = ({ key, children }) => children?.length === 1 && children[0].type === 'text' && children[0].value === key;
+    // The writer can name the text beside a reference, so each one in the block is tried alone.
+    const blocks = new Set(diagnostics.map(({ path }) => nodeAt(tree, /^\/children\/\d+/.exec(String(path ?? ''))?.[0] ?? '')));
+    const renamed = [...blocks].flatMap((block) => ['link', 'image'].flatMap((type) => nodesOf(type, [block])))
+        .filter((node) => ['collapsed', 'shortcut'].includes(node.refForm) && !named(node) && refused(node));
+    const inlined = new Map();
+    let changed = false;
+    for (const node of renamed) {
+        const { key, namespace, refForm } = node;
+        node.refForm = 'full';
+        if (!refused(node)) {
+            changed = true;
+            continue;
+        }
+        const address = node.type === 'link' ? 'href' : 'src';
+        if (typeof node[address] === 'string') {
+            const href = node[address];
+            for (const field of ['key', 'namespace', 'refForm']) delete node[field];
+            node[address] = destination(href, node);
+            if (!refused(node)) {
+                changed = true;
+                if (node.type === 'link') inlined.set(node, { key, namespace, href });
+                continue;
+            }
+            node[address] = href;
+        }
+        // Something else is at fault.
+        Object.assign(node, { key, namespace, refForm });
+    }
+    for (const [link, href] of engine.headingAddresses?.(inlined) ?? []) link.href = destination(href, link);
+    return changed;
 }
 
 /**
@@ -619,7 +679,8 @@ function writeAlts(engine, tree, options) {
                 else Object.assign(block, { role, children });
             }
             // Ends, since an alt text loses line feeds or whitespace each time.
-            if ([...alts].every(([image, alt]) => image.alt === alt)) throw error;
+            // A reference can be refused for an alt text beside it, so it comes after those.
+            if ([...alts].every(([image, alt]) => image.alt === alt) && !nameReferences(engine, tree, error.diagnostics, options)) throw error;
         }
     }
 }

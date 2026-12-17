@@ -318,6 +318,7 @@ for (const [source, edit, saved] of [
     ['[a][] ![a](x) |\n\n[a]: https://x\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '[a][] ![a | b](x) |\n\n[a]: https://x\n'],
     ['![c\n| d](x) `x\ny` |\n\n| ![a](b) |\n', ([, second]) => { second.attrs.alt = 'a\nb' }, '![c\n| d](x) `x\ny` |\n\n| ![a b](b) |\n'],
     ['[![a](x)][] ![f](y)\n', ([, second]) => { second.attrs.alt = 'a\n\nb' }, '[![a](x)][] ![a\nb](y)\n'],
+    ['![d](x) [x [a]][] |\n', ([first]) => { first.attrs.alt = 'a\n| d' }, '![a | d](x) [x [a]][] |\n'],
     ['![a](x) `q |\nb`\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '![a | b](x) `q |\nb`\n'],
     ['![a](x) $`q |\nb`\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '![a | b](x) $`q |\nb`\n'],
     ['![a](x) ![c\n| d](b) `a\nb` | x\n', ([first]) => { first.attrs.alt = 'a\n\nb' }, '![a\nb](x) ![c\n| d](b) `a\nb` | x\n'],
@@ -362,6 +363,46 @@ for (const [source, saved] of [
     editor.commands.updateAttributes('image', { alt: 'new' })
     for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
     editor.destroy()
+}
+// The same for a link with another text, typed in the editor.
+for (const [source, saved] of [
+    ['x [rt][] y\n\n[rt]: /u\n', 'x [rst][rt] y\n\n[rt]: /u\n'],
+    ['x [rt] y\n\n[rt]: /u\n', 'x [rst][rt] y\n\n[rt]: /u\n'],
+    ['x [*rt*][] y\n\n[*rt*]: /u\n', 'x [*rst*][*rt*] y\n\n[*rt*]: /u\n'],
+    ['= rt\n\nx [rt][] y\n', '= rt\n\nx [rst][rt] y\n'],
+    ['x [rt][] y\n', 'x [rst][rt] y\n'],
+    // A name with brackets fits only where it is the text.
+    ['= rt [b]\n\nx [rt [b]][] y\n', '= rt [b]\n\nx [rst [b]](#rt-b) y\n'],
+]) {
+    const editor = open(source)
+    let start = 0
+    editor.state.doc.descendants((node, pos) => { if (node.marks.some(({ type }) => type.name === 'link')) start = pos })
+    editor.view.dispatch(editor.state.tr.insertText('s', start + 1))
+    for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
+    editor.destroy()
+}
+// Also where the writer names the text beside the link.
+{
+    const json = carveToProseMirror('x [rt] y\n\n[rt]: /u\n', { engine })
+    json.content[0].content[1].text = 'r[t'
+    assert.strictEqual(serializeToCarve(json, { engine }), 'x [r\\[t][rt] y\n\n[rt]: /u\n')
+}
+// A name with brackets that only the code in it lost stays a name.
+{
+    const json = carveToProseMirror('x [`a [b]`][] y\n', { engine })
+    json.content[0].content[1].text = 'a \n [b]'
+    assert.strictEqual(serializeToCarve(json, { engine }), 'x [`a\n[b]`][] y\n')
+}
+// A link that becomes inline goes where its heading is now.
+{
+    const source = '= rt [b]\n\nx [rt [b]][] y\n'
+    const json = carveToProseMirror(source, { engine })
+    json.content[1].content[1].text = 'rst [b]'
+    json.content.unshift({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'rt b' }] })
+    for (const options of [{ engine }, { engine, source }]) {
+        const saved = serializeToCarve(json, options)
+        assert.match(saved, /\[rst \[b\\?\]\]\(#rt-b-2\)/, saved)
+    }
 }
 // A no-break space is no space to a name.
 {
