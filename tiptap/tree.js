@@ -359,13 +359,10 @@ export function treeToProseMirror(tree, options = {}) {
     if ((tree.children ?? []).length > 0) {
         for (const [index, node] of content.entries()) {
             // A host node keeps its place only when its schema has the `carve` attribute.
-            if (!state.mapping.nodes.has(node.type) || state.mapping.nodes.get(node.type).carve === true) {
-                // The parser dropped the CR of each line ending, so one that is left before a line feed is content.
-                const literalCr = withoutCrLf(node, state.mapping) !== node;
-                node.attrs = { ...node.attrs, carve: { ...node.attrs?.carve, $index: index, ...(literalCr ? { $literalCr: true } : {}) } };
-            }
+            if (!state.mapping.nodes.has(node.type) || state.mapping.nodes.get(node.type).carve === true) node.attrs = { ...node.attrs, carve: { ...node.attrs?.carve, $index: index } };
         }
     }
+    for (const node of content) noteLiteralCr(node, state.mapping);
     return {
         type: 'doc',
         attrs: { carve: carveAttr(fields(tree, ['children'])) },
@@ -1727,10 +1724,10 @@ const withLf = (text) => text.replaceAll('\r\n', '\n');
  * (C2-B-010). A lone CR is text. An address (`destination`) and the attributes of a host's own node stay as they are.
  */
 function withoutCrLf(pm, mapping) {
-    if (carveOf(pm).$literalCr === true) return pm;
+    const literal = carveOf(pm).$literalCr === true;
     let out = pm;
     if (typeof pm?.text === 'string' && pm.text.includes('\r\n')) out = { ...out, text: withLf(pm.text) };
-    if (pm?.attrs && !mapping.nodes.has(pm.type)) {
+    if (pm?.attrs && !literal && !mapping.nodes.has(pm.type)) {
         for (const [name, value] of Object.entries(pm.attrs)) {
             if (typeof value !== 'string' || name === 'src' || name === 'href' || !value.includes('\r\n')) continue;
             if (out.attrs === pm.attrs) out = { ...out, attrs: { ...pm.attrs } };
@@ -1739,11 +1736,24 @@ function withoutCrLf(pm, mapping) {
     }
     if (!Array.isArray(pm?.content)) return out;
     const content = pm.content.map((child, at) => {
+        if (literal && child?.type === 'text') return child;
         const next = pm.content[at + 1];
         const parted = child?.type === 'text' && child.text?.endsWith('\r') && next?.type === 'text' && next.text?.startsWith('\n');
         return withoutCrLf(parted ? { ...child, text: child.text.slice(0, -1) } : child, mapping);
     });
     return content.some((child, at) => child !== pm.content[at]) ? { ...out, content } : out;
+}
+
+/**
+ * Notes a literal CR before a line feed on the loaded node that holds the text, so a save keeps it. The parser dropped
+ * the CR of each line ending, so one that is left there is content. A host's node needs the `carve` attribute for it.
+ */
+function noteLiteralCr(pm, mapping) {
+    if (pm.type === 'text') return;
+    for (const child of pm.content ?? []) noteLiteralCr(child, mapping);
+    if (mapping.nodes.has(pm.type) && mapping.nodes.get(pm.type).carve !== true) return;
+    const own = { ...pm, content: (pm.content ?? []).filter((child) => child.type === 'text') };
+    if (withoutCrLf(own, mapping) !== own) pm.attrs = { ...pm.attrs, carve: { ...carveOf(pm), $literalCr: true } };
 }
 
 /** Whitespace around a line feed in text, which one soft break replaces. */

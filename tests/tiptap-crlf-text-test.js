@@ -59,6 +59,21 @@ for (const source of ['```\na\r\r\nb\n```\n\nx\n', '`a\r\r\nb`\n\nx\n']) {
     assert(save(json, { source }).endsWith('\n\nx\ny\n'))
 }
 
+// The note stands on the node that holds the text: another item of the list is free, and a host's container needs none.
+{
+    const source = '- `a\r\r\nb`\n- x\n'
+    const loaded = carveToProseMirror(source, { engine })
+    const list = JSON.parse(JSON.stringify(loaded.doc ?? loaded).replace('"x"', '"x\\r\\ny"'))
+    assert.strictEqual(save(list), '- `a\r b`\n- x\n  y\n')
+
+    const boxes = { nodes: { box: { as: 'div', class: 'box', content: true } } }
+    const boxed = '::: box\n```\na\r\r\nb\n```\n:::\n'
+    const inBox = carveToProseMirror(boxed, { engine, mapping: boxes })
+    const json = inBox.doc ?? inBox
+    assert.strictEqual(json.content[0].type, 'box')
+    assert.strictEqual(save(json, { source: boxed, mapping: boxes }), boxed)
+}
+
 // What a save did not read is reported as it stands in the document.
 assert.deepStrictEqual(
     proseMirrorToTreeWithOrigins(doc({ type: 'paragraph', attrs: { note: 'a\r\nb' }, content: [text('x')] })).ignored.map(({ value }) => value),
