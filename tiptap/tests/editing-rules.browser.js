@@ -830,6 +830,14 @@ for (const [side, expected] of [[0, ':smile:\n\nthor\n\nBody\n'], [1, '![a](a.pn
         commands.insertContentAt({ from: positions('image')[0] + side, to: positions('text', 'Author')[0] + 2 }, symbol);
     }, expected);
 }
+// Typing over a figure and the start of the next block runs no paste rules over the rest.
+for (const side of [0, 1]) {
+    check('![a](a.png)\n^ Cap\n\nBody \\*x* tail\n', ({ view, positions, commands }) => {
+        const [from, to] = [positions('image')[0] + side, positions('text', 'Body *x* tail')[0] + 1];
+        commands.setTextSelection({ from, to });
+        view.someProp('handleTextInput', (handler) => handler(view, from, to, 'z'));
+    }, `${side ? '![a](a.png)\n\n' : ''}zody \\*x* tail\n`);
+}
 // An image's line made a paragraph first takes no text either.
 for (const command of [(chain) => chain.setParagraph(), (chain) => chain.setHeading({ level: 2 })]) {
     check('![a](a.png)\n^ Cap\n\nBody\n', ({ editor, positions, commands }) => {
