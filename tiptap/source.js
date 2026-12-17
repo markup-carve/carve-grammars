@@ -543,7 +543,7 @@ function writableBlock(engine, tree, { type, level }, children, options, others 
     const copy = (node) => {
         if (Array.isArray(node)) return node.map(copy);
         if (node === null || typeof node !== 'object') return node;
-        if (node.type === 'image') return { type: 'image', src: 'a', alt: node.alt };
+        if (node.type === 'image') return { type: 'image', src: node.src ?? 'a', alt: node.alt };
         return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, key === 'value' && typeof value === 'string' ? others(value) : copy(value)]));
     };
     const block = type === 'heading' ? { type, level, children: copy(children) } : withRole({ type: 'paragraph', children: copy(children) }, false);
@@ -563,11 +563,11 @@ function repairAlts(engine, tree, block, images, options) {
     space(images);
     const found = [undefined, (value) => value.replace(LINE_FEEDS, '\n'), spaced].some((way) => { others = way; return fits(); });
     images.forEach((image, at) => { image.alt = loaded[at]; });
-    // Something else is at fault, or the block needs the rest of the document.
-    if (!found || (others && fits())) return;
+    if (others && fits()) return;
     const between = (alt) => writableBlock(engine, tree, {}, [{ type: 'text', value: 'x ' }, { type: 'image', alt }, { type: 'text', value: ' y' }], options);
     for (const image of images) image.alt = [image.alt, image.alt.replace(LINE_FEEDS, '\n')].find(between) ?? spaced(image.alt);
-    if (fits()) return;
+    // Something else is at fault, or the block needs the rest of the document.
+    if (!found || fits()) return;
     // One only fails with what is beside it.
     const alts = new Map(images.map((image) => [image, image.alt]));
     const restore = (some) => {
