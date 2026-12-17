@@ -49,6 +49,46 @@ for (const [source, saved] of [
     editor.destroy()
 }
 
+// Only the image changes, also when the writer refuses the whole document for it.
+for (const [source, alt, saved] of [
+    ['{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![a](a.png)\n', 'one\n\ntwo', '{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![one two](a.png)\n'],
+    ['x ![a](a.png) y\n', 'one\n  two\n\nthree', 'x ![one\ntwo\nthree](a.png) y\n'],
+    // A line that would start a table, also only with the text behind the image.
+    ['x ![a](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| b', 'x ![a | b](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
+    ['x ![a](a.png) y\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| q |\nb', 'x ![a | q | b](a.png) y\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
+]) {
+    const editor = open(source)
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') editor.commands.setNodeSelection(pos) })
+    editor.commands.updateAttributes('image', { alt })
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), saved)
+    editor.destroy()
+}
+
+// Several images at once, which the writer names together.
+for (const [alt, saved] of [['a\n\nb', 'a\nb'], ['a\n| q |\nb', 'a | q | b']]) {
+    const json = carveToProseMirror('x ![a](a.png) y\n![b](b.png)\n', { engine })
+    for (const node of json.content[0].content) if (node.type === 'image') node.attrs.alt = alt
+    assert.strictEqual(serializeToCarve(json, { engine }), `x ![${saved}](a.png) y\n![${saved}](b.png)\n`)
+}
+
+// One that is only named beside another image, or while a third one is repaired, stays as it is.
+for (const [source, edit, saved] of [
+    ['x ![a](a.png) y ![c\nd](b.png) z\n', ([first]) => { first.attrs.alt = 'a\n| q |\nb' }, 'x ![a | q | b](a.png) y ![c\nd](b.png) z\n'],
+    ['`a` ![c\nd](a.png) x\n\n![b](b.png)\n', ([, second], code) => { second.attrs.alt = 'a\nb'; code.text = 'a\n\nb' }, '`a\nb` ![c\nd](a.png) x\n\n![a b](b.png)\n'],
+]) {
+    const json = carveToProseMirror(source, { engine })
+    const nodes = json.content.flatMap(({ content }) => content)
+    edit(nodes.filter(({ type }) => type === 'image'), nodes[0])
+    for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(json, options), saved)
+}
+
+// An alt text that the writer can spell stays when the code beside it needs a repair.
+{
+    const json = carveToProseMirror('`a` ![one\ntwo](a.png) x\n', { engine })
+    json.content[0].content[0].text = 'a\n\nb'
+    assert.match(serializeToCarve(json, { engine }), /!\[one\ntwo\]/)
+}
+
 // A reference that names a heading. With `source`, a save writes the edited paragraph without the heading.
 {
     const heading = (change) => (editor) => {
