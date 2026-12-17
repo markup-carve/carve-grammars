@@ -855,7 +855,7 @@ function detachReferences(tree, { defined, captions }) {
         } else if ((node.href ?? node.src) !== undefined) {
             for (const key of ['key', 'namespace', 'refForm']) delete node[key];
             // On one line now, the image can be a block of its own.
-            if (node.type === 'image' && parent?.type === 'paragraph') Object.assign(parent, withRole(parent, captions.has(parent), parent.caption !== undefined));
+            if (node.type === 'image' && parent?.type === 'paragraph' && parent.role === undefined) Object.assign(parent, withRole(parent, captions.has(parent)));
         }
     }
 }
@@ -1069,8 +1069,10 @@ function saveBlockOf(pm, ctx, ptr) {
             const [body, caption] = pm.content ?? [];
             // An empty caption the editor made (to fill the wrapper) is no caption.
             const empty = caption === undefined || (carveOf(caption).$empty !== true && (caption.content ?? []).every(isLeftEmpty));
-            if (!empty) ctx.figureLine = body;
+            const outer = ctx.figureLine;
+            ctx.figureLine = empty ? null : body;
             const node = saveBlock(body, ctx, `${ptr}/content/0`);
+            ctx.figureLine = outer;
             if (node !== null && !empty) node.caption = saveBlock(caption, ctx, `${ptr}/content/1`);
             return node;
         }
