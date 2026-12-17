@@ -64,6 +64,20 @@ const all = (command, ...args) => (editor) => {
     await null
     assert.deepStrictEqual(log, ['focus', 'blur xtwo'])
     assert.strictEqual(editor.isFocused, false)
+    // A move between the text and a field is neither for the host.
+    log.length = 0
+    const { dom } = editor.view
+    const move = (from, to) => {
+        from.dispatchEvent(new window.FocusEvent('blur', { relatedTarget: to }))
+        to?.dispatchEvent(new window.FocusEvent('focus', { relatedTarget: from }))
+    }
+    dom.dispatchEvent(new window.FocusEvent('focus'))
+    move(dom, field)
+    assert.strictEqual(editor.isFocused, true)
+    move(field, dom)
+    assert.deepStrictEqual(log, ['focus'])
+    move(dom, null)
+    assert.deepStrictEqual(log, ['focus', 'blur xtwo'])
     // In a run of one letter the caret still goes where the text changed.
     field.focus()
     await null

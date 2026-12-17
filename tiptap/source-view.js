@@ -72,6 +72,27 @@ export function focusSource({ view, state }) {
     return true;
 }
 
+// The elements with a field, which tell the host about their focus.
+const watched = new WeakSet();
+
+/** Whether `target` is the text of the editor or a control of a field in it. */
+function inEditor(view, target) {
+    if (target === view.dom) return true;
+    for (let at = target; at && at !== view.dom; at = at.parentNode) if (watched.has(at)) return view.dom.contains(at);
+    return false;
+}
+
+/** Tiptap tells the host about each focus of the text. A move between the text and a field is none to it. */
+export function quietFocus(editor, tr) {
+    for (const name of ['focus', 'blur']) {
+        const event = tr.getMeta(name)?.event;
+        if (event?.target !== editor.view.dom || !event.relatedTarget || !inEditor(editor.view, event.relatedTarget)) continue;
+        tr.setMeta(name, undefined);
+        editor.isFocused = true;
+    }
+    return true;
+}
+
 export function sourceField({ node, editor, getPos }, label) {
     let current = node;
     let entered = false;
@@ -148,9 +169,10 @@ export function sourceField({ node, editor, getPos }, label) {
     }));
     // Hosts save when the editor loses the focus, which a control in it does not mean to the view.
     const watch = (element) => {
+        watched.add(element);
         element.addEventListener('focusin', (event) => queueMicrotask(() => report('focus', event)));
         element.addEventListener('focusout', (event) => {
-            if (!editor.view.dom.contains(event.relatedTarget)) queueMicrotask(() => report('blur', event));
+            if (!inEditor(editor.view, event.relatedTarget)) queueMicrotask(() => report('blur', event));
         });
     };
     field.addEventListener('focus', () => {
