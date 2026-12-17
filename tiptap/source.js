@@ -384,6 +384,21 @@ const SCOPED_DEFINITIONS = new Set(['abbreviation_def', 'link_reference_definiti
 function writeInScope(engine, tree, document, options) {
     try {
         return engine.write(document, options);
+    } catch {
+        // The writer checks the address of a reference against its heading, which stands in another run.
+        const addresses = linksOf(document.children).filter((link) => link.key !== undefined).map((link) => [link, link.href]);
+        for (const [link] of addresses) delete link.href;
+        try {
+            return writeWithDefinitions(engine, tree, document, options);
+        } finally {
+            for (const [link, href] of addresses) if (href !== undefined) link.href = href;
+        }
+    }
+}
+
+function writeWithDefinitions(engine, tree, document, options) {
+    try {
+        return engine.write(document, options);
     } catch (error) {
         const definitions = (tree.children ?? []).filter((node) => SCOPED_DEFINITIONS.has(node.type) && !document.children.includes(node));
         if (definitions.length === 0) throw error;
@@ -395,6 +410,51 @@ function writeInScope(engine, tree, document, options) {
     }
 }
 
+/** The links of `nodes` and below. */
+function linksOf(nodes, found = []) {
+    for (const node of nodes) {
+        if (node === null || typeof node !== 'object') continue;
+        if (node.type === 'link') found.push(node);
+        linksOf(Object.values(node).filter((value) => value !== null && typeof value === 'object'), found);
+    }
+    return found;
+}
+
+/**
+ * `engine.write(tree)`, with the references whose heading an edit took away. One whose key still names a heading gets
+ * the address of that heading. Another becomes an inline link to the address it had. Repairs `tree` in place.
+ */
+function writeSpellable(engine, tree, options, parse) {
+    let error;
+    try {
+        return writeLineFeeds(engine, tree, options);
+    } catch (refused) {
+        error = refused;
+    }
+    const lost = new Map();
+    for (const { code, path } of Array.isArray(error?.diagnostics) ? error.diagnostics : []) {
+        if (code !== 'field-unspellable' || !String(path).endsWith('/href')) continue;
+        const link = nodeAt(tree, String(path).slice(0, -'/href'.length));
+        if (link?.type === 'link' && link.key !== undefined && typeof link.href === 'string') lost.set(link, link.href);
+    }
+    if (lost.size === 0) throw error;
+    for (const link of lost.keys()) delete link.href;
+    const addresses = new Map();
+    if (typeof engine.parse === 'function') {
+        for (const { key, href } of linksOf([engine.parse(writeLineFeeds(engine, tree, options), parse)])) {
+            if (key !== undefined && href !== undefined) addresses.set(key, href);
+        }
+    }
+    for (const [link, href] of lost) {
+        link.href = addresses.get(link.key);
+        if (link.href !== undefined) continue;
+        // A destination holds no whitespace (C2-I-067), an id can.
+        link.href = href.replace(/[ \t\n]/g, encodeURIComponent);
+        for (const field of ['key', 'namespace', 'refForm']) delete link[field];
+    }
+    return writeLineFeeds(engine, tree, options);
+}
+
 /**
  * `engine.write(tree)`, with the line feeds it refuses read again. The HTML input stream turns a lone
  * CR, which is content (C2-B-010), into a line feed (C2-H-195 row 1). Code first loses the spaces and
@@ -402,7 +462,7 @@ function writeInScope(engine, tree, document, options) {
  * and in a cell's text that no data table can spell, it reads as a space, as the importer reads a
  * cell. Repairs `tree` in place.
  */
-function writeSpellable(engine, tree, options) {
+function writeLineFeeds(engine, tree, options) {
     for (const round of [0, 1]) {
         let refused;
         try {
@@ -463,7 +523,7 @@ export function serializeToCarve(doc, options = {}) {
 }
 
 function serializeTree(tree, origins, engine, options) {
-    if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write);
+    if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write, options.parse);
     requireEngine(engine, ['parse']);
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
     const host = overriding(engine, { treesEqual: equal });
@@ -477,7 +537,7 @@ function serializeTree(tree, origins, engine, options) {
     }
     let full;
     try {
-        full = writeSpellable(engine, tree, options.write);
+        full = writeSpellable(engine, tree, options.write, options.parse);
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {

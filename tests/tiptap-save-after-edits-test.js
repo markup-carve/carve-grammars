@@ -35,6 +35,36 @@ const all = (command, ...args) => (editor) => {
     editor.commands[command](...args)
 }
 
+// A reference that names a heading. With `source`, a save writes the edited paragraph without the heading.
+{
+    const heading = (change) => (editor) => {
+        const { doc, tr } = editor.state
+        doc.forEach((node, pos, index) => { if (index === 0) editor.view.dispatch(change(tr, pos, node)) })
+    }
+    const remove = heading((tr, pos, node) => tr.delete(pos, pos + node.nodeSize))
+    const rename = heading((tr, pos, node) => tr.insertText('New', pos + 1, pos + node.nodeSize - 1))
+    const newId = heading((tr, pos, node) => tr.setNodeAttribute(pos, 'carve', { ...node.attrs.carve, attrs: { id: 'b' } }))
+    const typed = (editor) => { after(editor, 'end'); type(editor, 'Z') }
+    for (const [source, edit, expected] of [
+        ['# Head\n\nx [Head][] end\n', typed, '# Head\n\nx [Head][] endZ\n'],
+        ['# Head\n\nx [t][Head] [t][r] end\n\n[r]: /u\n', typed, '# Head\n\nx [t][Head] [t][r] endZ\n\n[r]: /u\n'],
+        ['# Head\n\n- [Head][]{.k} end\n', typed, '# Head\n\n- [Head][]{.k} endZ\n'],
+        ['# Head\n\nx [Head][] end\n', remove, 'x [Head](#Head) end\n'],
+        ['# Head\n\nx [*b* t][Head] end\n', remove, 'x [*b* t](#Head) end\n'],
+        ['{id="my id"}\n# Head\n\nx [t][Head] end\n', remove, 'x [t](#my%20id) end\n'],
+        ['# Head\n\nx [Head][] end\n', rename, '# New\n\nx [Head](#Head) end\n'],
+        ['# Head\n\n# Head\n\nx [Head][] end\n', remove, '# Head\n\nx [Head][] end\n'],
+        ['{#a}\n# Head\n\nx [t][Head] end\n', newId, '{#b}\n# Head\n\nx [t][Head] end\n'],
+    ]) {
+        for (const options of [{ engine }, { engine, source }]) {
+            const editor = open(source)
+            edit(editor)
+            assert.strictEqual(serializeToCarve(editor.getJSON(), options).replace(/^=/gm, '#'), expected, `${source} ${options.source ? 'with' : 'without'} source`)
+            editor.destroy()
+        }
+    }
+}
+
 for (const [name, source, edit, expected] of [
     // Tiptap copies the attributes of what the selection stands in: the document, a list, a code block.
     ['heading over everything', 'Hello *b*.\n\nTwo\n', all('toggleHeading', { level: 1 }), '= Hello *b*.\n\n= Two\n'],
