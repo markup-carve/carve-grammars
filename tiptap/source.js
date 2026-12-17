@@ -571,12 +571,24 @@ function writeAlts(engine, tree, options) {
             if (suspects.size === 0) throw error;
             // With the text beside it, a line of an alt text can start a table. Changed only where that saves the document.
             for (const [image, alt] of suspects) image.alt = alt.replace(LINE_FEEDS, ' ');
+            let written;
             try {
-                return engine.write(tree, options);
+                written = engine.write(tree, options);
             } catch {
                 for (const [image, alt] of suspects) image.alt = alt;
                 throw error;
             }
+            // Those that were only named beside the one at fault get their line feeds back.
+            for (const [image, alt] of suspects.size > 1 ? suspects : []) {
+                const spaced = image.alt;
+                image.alt = alt;
+                try {
+                    written = engine.write(tree, options);
+                } catch {
+                    image.alt = spaced;
+                }
+            }
+            return written;
         }
     }
 }
