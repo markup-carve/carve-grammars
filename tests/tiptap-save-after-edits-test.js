@@ -86,6 +86,7 @@ for (const [source, edit, saved] of [
     ['[a][] ![a](x) |\n\n[a]: https://x\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '[a][] ![a | b](x) |\n\n[a]: https://x\n'],
     ['![c\n| d](x) `x\ny` |\n\n| ![a](b) |\n', ([, second]) => { second.attrs.alt = 'a\nb' }, '![c\n| d](x) `x\ny` |\n\n| ![a b](b) |\n'],
     ['[![a](x)][] ![f](y)\n', ([, second]) => { second.attrs.alt = 'a\n\nb' }, '[![a](x)][] ![a\nb](y)\n'],
+    ['![d](x) [x [a]][] |\n', ([first]) => { first.attrs.alt = 'a\n| d' }, '![a | d](x) [x [a]][] |\n'],
     ['![a](x) `q |\nb`\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '![a | b](x) `q |\nb`\n'],
     ['![a](x) $`q |\nb`\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '![a | b](x) $`q |\nb`\n'],
     ['![a](x) ![c\n| d](b) `a\nb` | x\n', ([first]) => { first.attrs.alt = 'a\n\nb' }, '![a\nb](x) ![c\n| d](b) `a\nb` | x\n'],
@@ -130,6 +131,108 @@ for (const [source, saved] of [
     editor.commands.updateAttributes('image', { alt: 'new' })
     for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
     editor.destroy()
+}
+// The same for a link with another text, typed in the editor.
+for (const [source, saved] of [
+    ['x [rt][] y\n\n[rt]: /u\n', 'x [rst][rt] y\n\n[rt]: /u\n'],
+    ['x [rt] y\n\n[rt]: /u\n', 'x [rst][rt] y\n\n[rt]: /u\n'],
+    ['x [*rt*][] y\n\n[*rt*]: /u\n', 'x [*rst*][*rt*] y\n\n[*rt*]: /u\n'],
+    ['= rt\n\nx [rt][] y\n', '= rt\n\nx [rst][rt] y\n'],
+    ['x [rt][] y\n', 'x [rst][rt] y\n'],
+    // A name with brackets fits only where it is the text.
+    ['= rt [b]\n\nx [rt [b]][] y\n', '= rt [b]\n\nx [rst [b]](#rt-b) y\n'],
+]) {
+    const editor = open(source)
+    let start = 0
+    editor.state.doc.descendants((node, pos) => { if (node.marks.some(({ type }) => type.name === 'link')) start = pos })
+    editor.view.dispatch(editor.state.tr.insertText('s', start + 1))
+    for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
+    editor.destroy()
+}
+// Also where the writer names the text beside the link.
+{
+    const json = carveToProseMirror('x [rt] y\n\n[rt]: /u\n', { engine })
+    json.content[0].content[1].text = 'r[t'
+    assert.strictEqual(serializeToCarve(json, { engine }), 'x [r\\[t][rt] y\n\n[rt]: /u\n')
+}
+// A name with brackets that only the code in it lost stays a name.
+{
+    const json = carveToProseMirror('x [`a [b]`][] y\n', { engine })
+    json.content[0].content[1].text = 'a \n [b]'
+    assert.strictEqual(serializeToCarve(json, { engine }), 'x [`a\n[b]`][] y\n')
+}
+// A text that has to be escaped is not the name, though it looks like it.
+{
+    const json = carveToProseMirror('= *rt*\n\nx [*rt*][] y\n', { engine })
+    json.content[1].content[1].text = '*rt*'
+    json.content[1].content[1].marks = json.content[1].content[1].marks.filter(({ type }) => type === 'link')
+    assert.strictEqual(serializeToCarve(json, { engine }), '= *rt*\n\nx [\\*rt*][*rt*] y\n')
+}
+// Also where another block has the id that the heading would get.
+for (const taken of ['{#rt-b}\nOther', 'An [other]{#rt-b} one']) {
+    const source = `= rt [b]\n\nx [rt [b]][] y\n\n${taken}\n`
+    const json = carveToProseMirror(source, { engine })
+    json.content[1].content[1].text = 'rst [b]'
+    for (const options of [{ engine }, { engine, source }]) assert.match(serializeToCarve(json, options), /\(#rt-b-2\)/)
+}
+// The id of an include is not taken, and one in an unused footnote is.
+for (const [source, address] of [
+    ['= rt [b]\n\nx [rt [b]][] y\n\n{#rt-b}\n{{ inc.crv }}\n', 'rt-b'],
+    ['= rt [b]\n\nx [rt [b]][] y\n\n[^n]: {#rt-b}\n  # Hello\n', 'rt-b-2'],
+]) {
+    const json = carveToProseMirror(source, { engine })
+    json.content[1].content[1].text = 'rst [b]'
+    for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes(`](#${address})`), source)
+}
+// An abbreviation does not stand in the way of a link that lost its heading.
+{
+    const source = '= Head\n\nSee [Head][]\n\n{#zz}\nOther\n\n*[x]: abbr\n'
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].content[0].text = 'New'
+    for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes('[Head](#Head)'))
+}
+{
+    const json = carveToProseMirror('= `c [d]`\n\n*[x]: one\n*[y]: two\n\nx [`c [d]`][] y\n', { engine })
+    const link = json.content.at(-1).content.find(({ marks }) => marks?.some(({ type }) => type === 'link'))
+    link.text = 'new'
+    link.marks = link.marks.filter(({ type }) => type === 'link')
+    assert.ok(serializeToCarve(json, { engine }).endsWith('x [new](#c-d) y\n'))
+}
+// A link that becomes inline goes where its heading is now, also beside a block that only the loaded source can spell.
+for (const other of ['', '\n| a | b |\n+ | c\\ |\n+ | d |\n']) {
+    const source = `= rt [b]\n\nx [rt [b]][] y\n${other}`
+    const json = carveToProseMirror(source, { engine })
+    json.content[1].content[1].text = 'rst [b]'
+    json.content.unshift({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'rt b' }] })
+    for (const options of other ? [{ engine, source }] : [{ engine }, { engine, source }]) {
+        const saved = serializeToCarve(json, options)
+        assert.match(saved, /\[rst \[b\\?\]\]\(#rt-b-2\)/, saved)
+        // A parser that refuses the question does not stop the save.
+        const parse = (text, ...rest) => {
+            if (text.endsWith('][]\n')) throw Error('too long')
+            return engine.parse(text, ...rest)
+        }
+        assert.match(serializeToCarve(json, { ...options, engine: { ...engine, parse } }), /\(#rt-b\)/)
+    }
+}
+// A heading in a footnote that nothing refers to any more is no target, also with the note in an unused snippet.
+for (const snippet of ['', '\n{$s}: [^n]\n']) {
+    const source = `{#original}\n= rt\n\nx [rt [^n]][] y\n\n[^n]: {#other}\n  # rt\n${snippet}`
+    const json = carveToProseMirror(source, { engine })
+    const at = json.content.findIndex(({ type }) => type === 'paragraph')
+    const link = json.content[at].content.find(({ marks }) => marks?.some(({ type }) => type === 'link'))
+    if (link?.marks.find(({ type }) => type === 'link').attrs.href === '#original') {
+        json.content[at].content = json.content[at].content.filter((node) => node === link || !node.marks?.some(({ type }) => type === 'link'))
+        link.text = 'edited'
+        json.content.splice(json.content.findIndex(({ type }) => type === 'heading'), 1)
+        assert.ok(!serializeToCarve(json, { engine }).includes('(#other)'))
+    } else assert.fail('the name does not refer to the heading')
+}
+// One that the text still refers to changes nothing, however it is written.
+for (const name of ['[^n]', '[^ n ]', '\\[^x [^n]']) {
+    const source = `{#a}\n= rt${name.startsWith('\\') ? ' \\[^x' : ''}\n\nx [rt ${name}][] y\n\n[^n]: Hey\n`
+    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace(/"text":"rt (\[\^x )?"/, '"text":"edited"').replace('"id":"a"', '"id":"b"'))
+    for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes('[edited[^n]](#b)'), serializeToCarve(json, options))
 }
 // A no-break space is no space to a name.
 {
