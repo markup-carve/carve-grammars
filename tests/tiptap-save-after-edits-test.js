@@ -393,6 +393,20 @@ for (const [source, saved] of [
     json.content[0].content[1].text = 'a \n [b]'
     assert.strictEqual(serializeToCarve(json, { engine }), 'x [`a\n[b]`][] y\n')
 }
+// A text that has to be escaped is not the name, though it looks like it.
+{
+    const json = carveToProseMirror('= *rt*\n\nx [*rt*][] y\n', { engine })
+    json.content[1].content[1].text = '*rt*'
+    json.content[1].content[1].marks = json.content[1].content[1].marks.filter(({ type }) => type === 'link')
+    assert.strictEqual(serializeToCarve(json, { engine }), '= *rt*\n\nx [\\*rt*][*rt*] y\n')
+}
+// Also where another block has the id that the heading would get.
+for (const taken of ['{#rt-b}\nOther', 'An [other]{#rt-b} one']) {
+    const source = `= rt [b]\n\nx [rt [b]][] y\n\n${taken}\n`
+    const json = carveToProseMirror(source, { engine })
+    json.content[1].content[1].text = 'rst [b]'
+    for (const options of [{ engine }, { engine, source }]) assert.match(serializeToCarve(json, options), /\(#rt-b-2\)/)
+}
 // A link that becomes inline goes where its heading is now.
 {
     const source = '= rt [b]\n\nx [rt [b]][] y\n'

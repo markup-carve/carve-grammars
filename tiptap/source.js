@@ -459,24 +459,36 @@ function withoutIds(node) {
     return Object.fromEntries(Object.entries(node.type === undefined ? node : rest).map(([key, value]) => [key, withoutIds(value)]));
 }
 
+/** The ids that the author gave to nodes in `nodes` other than headings and what is in them. */
+function authoredIds(nodes, found = new Set()) {
+    for (const node of nodes) {
+        if (node === null || typeof node !== 'object' || node.type === 'heading') continue;
+        if (node.type !== undefined && typeof node.attrs?.id === 'string') found.add(node.attrs.id);
+        authoredIds(Object.values(node), found);
+    }
+    return found;
+}
+
 /**
- * The addresses of the headings that `lost` references still name, by key. Asked of a document with only the headings, included files and
+ * The addresses of the headings that `lost` references and `keys` still name, by key. Asked of a document with only the headings, included files and
  * definitions of `tree`, since other blocks may have no spelling.
  */
-function namedHeadings(engine, tree, lost, options, parse) {
+function namedHeadings(engine, tree, lost, options, parse, keys = []) {
     const blocks = withoutUnusedNotes(tree.children);
     const targets = ['heading', 'include'].flatMap((type) => nodesOf(type, blocks)).map(({ caption: _caption, ...node }) => node);
     const definitions = tree.children.filter((node) => SCOPED_DEFINITIONS.has(node.type));
+    // A heading gets another address where its own is taken.
+    const taken = [...authoredIds(tree.children)].map((id) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x' }], attrs: { id } }));
     // A lost link can stand in a heading too, and an id only once.
     const references = lost.map((link) => ({ type: 'paragraph', children: [withoutIds(link)] }));
-    const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...definitions, ...references] }, options);
+    const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...taken, ...definitions, ...references] }, options);
     let source;
     try {
         source = write(targets);
     } catch {
         source = write(targets.filter((node) => writable(engine, tree, node, options)));
     }
-    return new Map(linksOf([engine.parse(source, parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key, href }) => [key, href]));
+    return new Map(linksOf([engine.parse(source + keys.map((key) => `\n[${key}][]\n`).join(''), parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key, href }) => [key, href]));
 }
 
 /**
@@ -490,9 +502,8 @@ function writeSpellable(given, tree, { write: options, parse, loaded }, original
     const engine = overriding(given, { headingAddresses(links) {
         const kept = [...links].filter(([link, { key, href }]) => loaded.has(link) || before.has(`${key}\n${href}`));
         if (kept.length === 0 || typeof given.parse !== 'function') return [];
-        const lost = kept.map(([, { key, namespace }]) => ({ type: 'link', key, namespace, refForm: 'collapsed', children: [{ type: 'text', value: key }] }));
         try {
-            const named = namedHeadings(given, tree, lost, options, parse);
+            const named = namedHeadings(given, tree, [], options, parse, kept.map(([, { key }]) => key));
             return kept.filter(([, { key }]) => named.has(key)).map(([link, { key }]) => [link, named.get(key)]);
         } catch {
             return [];
@@ -612,7 +623,7 @@ function nameReferences(engine, tree, diagnostics, options) {
         const near = scoped.filter(({ type, key }) => type === 'abbreviation_def' || key === node.key);
         return !writable(engine, { ...tree, children: near }, child, options) && !writable(engine, tree, child, options);
     };
-    const named = ({ key, children }) => children?.length === 1 && children[0].type === 'text' && children[0].value === key;
+    const named = ({ key, children }) => children?.length === 1 && children[0].type === 'text' && children[0].value === key && /^[\p{L}\p{N} ]+$/u.test(key);
     // The writer can name the text beside a reference, so each one in the block is tried alone.
     const blocks = new Set(diagnostics.map(({ path }) => nodeAt(tree, /^\/children\/\d+/.exec(String(path ?? ''))?.[0] ?? '')));
     const renamed = [...blocks].flatMap((block) => ['link', 'image'].flatMap((type) => nodesOf(type, [block])))
