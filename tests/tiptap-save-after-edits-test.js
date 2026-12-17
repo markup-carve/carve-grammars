@@ -63,6 +63,29 @@ const all = (command, ...args) => (editor) => {
             editor.destroy()
         }
     }
+    const saves = (source, edit, expected, settings = {}) => {
+        for (const options of [{ engine, ...settings }, { engine, source, ...settings }]) {
+            const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine, ...settings }) })
+            edit(editor)
+            assert.strictEqual(serializeToCarve(editor.getJSON(), options).replace(/^=/gm, '#'), expected)
+            editor.destroy()
+        }
+    }
+    // An address a host sets wins over the reference.
+    const address = (editor) => {
+        after(editor, 'Head', -1)
+        editor.chain().extendMarkRange('link').updateAttributes('link', { href: 'https://new.example' }).run()
+    }
+    saves('x [Head][] y\n\n[Head]: /original\n', address, 'x [Head](https://new.example) y\n\n[Head]: /original\n')
+    saves('Top\n\nx [Head][] y\n\n# Head\n', address, 'Top\n\nx [Head](https://new.example) y\n\n# Head\n')
+    // A definition in an included file is not one of the document.
+    saves('# Head\n\nx [Head][] y\n\n{{ inc.crv }}\n', remove, 'x [Head](#Head) y\n\n{{ inc.crv }}\n',
+        { parse: { includes: () => ({ id: 'inc.crv', text: '[Head]: /other\n\nin [Head][] z\n' }) } })
+    // Without a parser nothing tells whether the heading is still there.
+    const editor = open('{#a}\n# Head\n\nx [t][Head] end\n')
+    newId(editor)
+    assert.throws(() => serializeToCarve(editor.getJSON(), { engine: { write: engine.write } }), /loss/)
+    editor.destroy()
 }
 
 for (const [name, source, edit, expected] of [

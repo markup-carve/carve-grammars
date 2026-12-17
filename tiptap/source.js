@@ -410,10 +410,10 @@ function writeWithDefinitions(engine, tree, document, options) {
     }
 }
 
-/** The links of `nodes` and below. */
+/** The links of `nodes` and below, without those of included files, which have definitions of their own. */
 function linksOf(nodes, found = []) {
     for (const node of nodes) {
-        if (node === null || typeof node !== 'object') continue;
+        if (node === null || typeof node !== 'object' || node.type === 'include') continue;
         if (node.type === 'link') found.push(node);
         linksOf(Object.values(node).filter((value) => value !== null && typeof value === 'object'), found);
     }
@@ -423,8 +423,9 @@ function linksOf(nodes, found = []) {
 /**
  * `engine.write(tree)`, with the references whose heading an edit took away. One whose key still names a heading gets
  * the address of that heading. Another becomes an inline link to the address it had. Repairs `tree` in place.
+ * Only a parser tells the two apart.
  */
-function writeSpellable(engine, tree, options, parse) {
+function writeSpellable(engine, tree, { write: options, parse, unsure }) {
     let error;
     try {
         return writeLineFeeds(engine, tree, options);
@@ -437,16 +438,14 @@ function writeSpellable(engine, tree, options, parse) {
         const link = nodeAt(tree, String(path).slice(0, -'/href'.length));
         if (link?.type === 'link' && link.key !== undefined && typeof link.href === 'string') lost.set(link, link.href);
     }
-    if (lost.size === 0) throw error;
+    if (lost.size === 0 || typeof engine.parse !== 'function') throw error;
     for (const link of lost.keys()) delete link.href;
     const addresses = new Map();
-    if (typeof engine.parse === 'function') {
-        for (const { key, href } of linksOf([engine.parse(writeLineFeeds(engine, tree, options), parse)])) {
-            if (key !== undefined && href !== undefined) addresses.set(key, href);
-        }
+    for (const { key, href } of linksOf([engine.parse(writeLineFeeds(engine, tree, options), parse)])) {
+        if (key !== undefined && href !== undefined) addresses.set(key, href);
     }
     for (const [link, href] of lost) {
-        link.href = addresses.get(link.key);
+        link.href = unsure.has(link) ? undefined : addresses.get(link.key);
         if (link.href !== undefined) continue;
         // A destination holds no whitespace (C2-I-067), an id can.
         link.href = href.replace(/[ \t\n]/g, encodeURIComponent);
@@ -509,7 +508,8 @@ export function serializeToCarve(doc, options = {}) {
     const explicit = new Set();
     const formats = new Map();
     const given = requireEngine(options.engine, ['write']);
-    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
+    const { tree, origins, unsure } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
+    const settings = { ...options, unsure };
     tightenLists(tree);
     const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {
@@ -517,13 +517,13 @@ export function serializeToCarve(doc, options = {}) {
             const write = () => engine.write(document, settings);
             return restoreHeaders(write(), document, explicit, write);
         } });
-        return serializeTree(tree, origins, writer, options);
+        return serializeTree(tree, origins, writer, settings);
     }
-    return serializeTree(tree, origins, engine, options);
+    return serializeTree(tree, origins, engine, settings);
 }
 
 function serializeTree(tree, origins, engine, options) {
-    if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write, options.parse);
+    if (typeof options.source !== 'string') return writeSpellable(engine, tree, options);
     requireEngine(engine, ['parse']);
     const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
     const host = overriding(engine, { treesEqual: equal });
@@ -537,7 +537,7 @@ function serializeTree(tree, origins, engine, options) {
     }
     let full;
     try {
-        full = writeSpellable(engine, tree, options.write, options.parse);
+        full = writeSpellable(engine, tree, options);
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
