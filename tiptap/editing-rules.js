@@ -4,11 +4,11 @@ import * as View from '@tiptap/pm/view';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, copiedText, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
-import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
+import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, media, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
-import { insertionPoint, pasteBehindSource, quietFocus, sourceSelected, writeBehindSource } from './source-view.js';
+import { insertionPoint, pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
@@ -173,6 +173,11 @@ function allowed(tr, state) {
     tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
         const previous = tr.before.nodeAt(back.map(pos));
         if (!validLine(node, previous) || (node.type.name === 'carveMedia' && holdsOther(node))) valid = false;
+        // A command can make the image's line a paragraph before it writes into it.
+        if (node.type.name === 'carveCaptioned' && previous?.type === node.type && previous.firstChild.type.name === 'carveMedia' && node.firstChild.type.name === 'paragraph') {
+            const { content } = node.firstChild;
+            if (content.content.some(media) && (!previous.firstChild.type.validContent(content) || holdsOther(node.firstChild))) valid = false;
+        }
         if (node.type.name === 'carveFigureGroup' && !isPaste(tr) && nestedGroup(tr.doc.resolve(pos))) valid = false;
         return valid && !node.isTextblock;
     });
@@ -339,7 +344,7 @@ export const CarveEditingRules = Extension.create({
     },
     addProseMirrorPlugins() {
         return [new Plugin({
-            filterTransaction: (tr, state) => quietFocus(this.editor, tr) && allowed(tr, state),
+            filterTransaction: allowed,
             props: {
                 clipboardParser: clipboardParser(this.editor),
                 transformPasted,

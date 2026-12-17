@@ -32,7 +32,7 @@ import { CarveWrapperRules } from './wrapper-rules.js';
 import { carveDivView } from './panel-bar.js';
 import { DEFAULT_FRONTMATTER_FIELDS, frontmatterView } from './frontmatter-view.js';
 import { migrateProseMirrorJson } from './migrate.js';
-import { focusSource, sourceText, sourceView } from './source-view.js';
+import { CarveFieldFocus, focusSource, sourceText, sourceView } from './source-view.js';
 
 // Tiptap 3 exports Table by name only, Tiptap 2 only as the default.
 const Table = TableModule.Table ?? Reflect.get(TableModule, 'default');
@@ -621,6 +621,7 @@ export const CarveKit = Extension.create({
             ...(options.editingRules ? [CarveWrapperRules] : []),
             ...CARVE_MARKS,
             CarveBlockCommands.configure({ editingRules: options.editingRules }),
+            CarveFieldFocus,
             CarveAttributes,
         ];
     },

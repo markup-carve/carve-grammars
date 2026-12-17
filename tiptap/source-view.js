@@ -1,5 +1,6 @@
+import { Extension } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
-import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 /*
@@ -82,8 +83,8 @@ function inEditor(view, target) {
     return false;
 }
 
-/** Tiptap tells the host about each focus of the text. A move between the text and a field is none to it. */
-export function quietFocus(editor, tr) {
+// Tiptap tells the host about each focus of the text. A move between the text and a field is none to it.
+function quietFocus(editor, tr) {
     for (const name of ['focus', 'blur']) {
         const event = tr.getMeta(name)?.event;
         if (event?.target !== editor.view.dom || !event.relatedTarget || !inEditor(editor.view, event.relatedTarget)) continue;
@@ -92,6 +93,13 @@ export function quietFocus(editor, tr) {
     }
     return true;
 }
+
+export const CarveFieldFocus = Extension.create({
+    name: 'carveFieldFocus',
+    addProseMirrorPlugins() {
+        return [new Plugin({ filterTransaction: (tr) => quietFocus(this.editor, tr) })];
+    },
+});
 
 export function sourceField({ node, editor, getPos }, label) {
     let current = node;

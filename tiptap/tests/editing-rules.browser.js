@@ -823,6 +823,13 @@ for (const [side, expected] of [[0, '***\n\n![a](a.png)\n^ Cap\n\nBody\n'], [1, 
         commands.insertContent([{ type: 'horizontalRule' }]);
     }, expected);
 }
+// An image's line made a paragraph first takes no text either.
+for (const command of [(chain) => chain.setParagraph(), (chain) => chain.setHeading({ level: 2 })]) {
+    check('![a](a.png)\n^ Cap\n\nBody\n', ({ editor, positions, commands }) => {
+        commands.setTextSelection(positions('image')[0] + 1);
+        command(editor.chain()).insertContent('abc').run();
+    });
+}
 // The line break before a figure's comment stays, and the press is no undo step.
 check('![a](a.png)\n%% why\n^ Cap\n\nBody\n', ({ editor, positions, commands, key }) => {
     commands.setTextSelection(positions('text', 'Cap')[0] + 3);

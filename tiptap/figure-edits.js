@@ -9,7 +9,7 @@ const uncaptionable = new Set([
     'carveSection', 'carveBlockExtension', 'carveFootnote', 'carveCaptioned', 'carveDefinitionList', 'carveLineBlock',
     'carveCitationDefinition', 'carveComment', 'carveRawBlock', 'carveFrontmatter',
 ]);
-const media = node => node.type.name === 'image' || (node.type.name === 'carveMath' && node.attrs.display);
+export const media = node => node.type.name === 'image' || (node.type.name === 'carveMath' && node.attrs.display);
 const comment = node => node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment';
 
 export function figureDepth($pos) {

@@ -14,10 +14,10 @@ const { closeHistory } = await import('@tiptap/pm/history')
 const engine = await import('@markup-carve/carve')
 const { CarveKit, carveToProseMirror, proseMirrorPointer, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve, treeToProseMirror } = await import('../tiptap/index.js')
 
-function open(source) {
+function open(source, options = {}) {
     const element = document.createElement('div')
     document.body.append(element)
-    return new Editor({ element, extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
+    return new Editor({ element, extensions: [CarveKit.configure(options)], content: carveToProseMirror(source, { engine }) })
 }
 
 /** The caret after `text`, `offset` characters on. */
@@ -44,8 +44,8 @@ const all = (command, ...args) => (editor) => {
 }
 
 // The field of a block takes the selection and the host's focus events along, and an undo its caret.
-{
-    const editor = open('%% one\n\n%% two\n\nText\n')
+for (const editingRules of [true, false]) {
+    const editor = open('%% one\n\n%% two\n\nText\n', { editingRules })
     const log = []
     editor.on('focus', () => log.push('focus'))
     editor.on('blur', () => log.push(`blur ${editor.state.doc.child(1).attrs.value}`))
