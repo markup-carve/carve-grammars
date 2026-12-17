@@ -100,7 +100,7 @@ class Columns {
                 if (align) item.fields = { ...item.fields, align, resolvedAlign: align };
             }
             writeColumns(tr, start, this.columns.map((item) => item.fields));
-            dropUnreadAligns(tr, start);
+            if (this.columns.some((item) => item.fields.align)) dropUnreadAligns(tr, start);
             return;
         }
         const header = column.cells.find((entry) => entry.head);

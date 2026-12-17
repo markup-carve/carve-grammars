@@ -1201,6 +1201,10 @@ check('{table aligns=bad .x}\n```csv\nA,B\n```\n', ({ select, commands }) => {
     select('A');
     commands.alignColumn('right');
 }, '{.x table aligns=right}\n```csv\nA,B\n```\n');
+check('{table aligns=bad}\n```csv\nA,B\n```\n', ({ select, commands }) => {
+    select('A');
+    commands.alignColumn('left');
+});
 // Two lines are no address.
 check('| word | c |\n', ({ select, paste }) => {
     select('word', true);
