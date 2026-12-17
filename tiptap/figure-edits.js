@@ -202,8 +202,11 @@ export function pasteAcrossFigure(view, slice) {
     // The media kept: its line stays, without the caption the selection reached into.
     if ($from.parentOffset > 0) blocks.unshift(asParagraph(figure.firstChild.cut(0, $from.parentOffset)));
     if (!blocks.length) return false;
-    const tr = view.state.tr.replaceWith(start, end, blocks);
-    const inserted = tr.mapping.map(end);
+    const { tr } = view.state;
+    // In a chain of commands, earlier steps are part of the transaction.
+    const earlier = tr.steps.length;
+    tr.replaceWith(start, end, blocks);
+    const inserted = tr.mapping.slice(earlier).map(end);
     // The rebuilt rest is still the original, whose ids a pasted copy must not take.
     tr.setMeta('carveOriginal', [kept, ...rest]);
     // A rule between that end and the selection's own has no text position, but it is selected too.
@@ -211,7 +214,7 @@ export function pasteAcrossFigure(view, slice) {
     if ($to.pos < selection.to) $to.doc.nodesBetween($to.pos, selection.to, (node, pos) => {
         if (node.isLeaf && node.isBlock && pos >= end) rules.push([pos, pos + node.nodeSize]);
     });
-    for (const [from, to] of rules.reverse()) tr.deleteRange(tr.mapping.map(from), tr.mapping.map(to));
+    for (const [from, to] of rules.reverse()) tr.deleteRange(tr.mapping.slice(earlier).map(from), tr.mapping.slice(earlier).map(to));
     const count = ($from.parentOffset > 0 ? 1 : 0) + pasted;
     const placed = blocks.slice(0, count);
     // Counted from the end: a pasted list item gets a list around it on insertion.

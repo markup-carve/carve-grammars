@@ -851,6 +851,26 @@ for (const [content, text] of [['<br>abc', 'abc'], ['abc<br>def', 'abc']]) {
     if (!given.state.doc.textContent.includes(text)) throw Error(`inserted ${given.state.doc}`);
     given.destroy();
 }
+// Another document replaces one that is a single selected block.
+{
+    const whole = new Editor({ extensions: [CarveKit.configure({ starterKit: { trailingNode: false } })], content: carveToProseMirror('---\ntitle: T\n---\n', { engine }) });
+    for (const options of [undefined, { parseOptions: { preserveWhitespace: 'full' } }]) {
+        whole.commands.setCarveContent(carveToProseMirror('---\ntitle: T\n---\n', { engine }));
+        whole.commands.setNodeSelection(0);
+        whole.commands.setContent('<p>new</p>', options);
+        if (String(whole.state.doc) !== 'doc(paragraph("new"))') throw Error(`kept ${whole.state.doc}`);
+    }
+    whole.destroy();
+}
+// Content over a selection from one image to the next leaves the next figure whole, as a paste does.
+for (const put of [({ commands }) => commands.insertContent('Y'), ({ paste }) => paste('', 'Y'),
+    ({ editor, positions }) => editor.chain().insertContentAt(editor.state.doc.content.size, { type: 'paragraph' }).setTextSelection({ from: positions('image')[0], to: positions('image')[1] }).insertContent('Y').run()]) {
+    check('![a](a.png)\n^ One\n\n![b](b.png)\n^ Two\n', (tools) => {
+        const [first, second] = tools.positions('image');
+        tools.commands.setTextSelection({ from: first, to: second });
+        put(tools);
+    }, 'Y\n\n![b](b.png)\n^ Two\n');
+}
 // Loading leaves the selection to the host.
 check('First\n\n%% note\n\nLast\n', ({ editor, positions }) => {
     const at = positions('carveComment')[0];

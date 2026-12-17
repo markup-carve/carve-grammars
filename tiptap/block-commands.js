@@ -3,10 +3,10 @@ import { EditorState } from '@tiptap/pm/state';
 import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
-import { figureDepth, outsideFigure } from './figure-edits.js';
+import { figureDepth, outsideFigure, pasteAcrossFigure } from './figure-edits.js';
 import { migrateProseMirrorJson } from './migrate.js';
 import { behindSource, sourceSelected } from './source-view.js';
-import { Fragment } from '@tiptap/pm/model';
+import { Fragment, Slice } from '@tiptap/pm/model';
 
 /** Blocks whose text readers do not see. Commands pass over them. */
 const DATA = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock']);
@@ -148,10 +148,16 @@ export const CarveBlockCommands = Extension.create({
                 // Content goes behind a selected block whose text readers do not see, not over it. Stock commands name the
                 // selection as the range, the horizontal rule of Tiptap 2 with one position before it.
                 const { from, to } = props.tr.selection;
-                const over = rules && sourceSelected(props.tr) && given.to === to && (given.from === from || given.from === from - 1);
+                const over = rules && !props.tr.getMeta('carveReplacesDocument') && sourceSelected(props.tr) && given.to === to && (given.from === from || given.from === from - 1);
                 const position = over ? behindSource(props.tr) : given;
                 const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor, options);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
+                // Over a selection from a figure into what follows it, as a paste.
+                const { $from } = props.tr.selection;
+                if (inline?.size && position.from === from && position.to === to && to > $from.after(figureDepth($from))) {
+                    if (!props.dispatch) return true;
+                    if (pasteAcrossFigure({ state: props.state, dispatch: (tr) => tr.setMeta('paste', undefined).setMeta('uiEvent', undefined) }, new Slice(inline, 0, 0))) return true;
+                }
                 if (!outside) return stock.insertContentAt(position, content, options)(props);
                 if (!props.dispatch) return true;
                 props.tr.replaceWith(outside.from, outside.to, props.state.schema.nodes.paragraph.create(outside.attrs, outside.rest));

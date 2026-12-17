@@ -84,7 +84,15 @@ export const CarveAttributes = Extension.create({
     },
     addCommands() {
         return {
-            setContent: (content, ...rest) => stock.setContent(migrateProseMirrorJson(content), ...rest),
+            setContent: (content, ...rest) => (props) => {
+                // Tiptap 3 inserts over the whole document, which may be one selected block.
+                props.tr.setMeta('carveReplacesDocument', true);
+                try {
+                    return stock.setContent(migrateProseMirrorJson(content), ...rest)(props);
+                } finally {
+                    props.tr.setMeta('carveReplacesDocument', false);
+                }
+            },
             // Tiptap 2 clears every mark; Tiptap 3 honors clearable: false. Keep tree metadata in both.
             unsetAllMarks: (options = {}) => ({ tr, dispatch, editor }) => {
                 if (tr.selection.empty || !dispatch) return true;
