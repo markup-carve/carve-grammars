@@ -101,7 +101,29 @@ check('| A | B | C |\n| X |\n', ({ at, editor }) => {
     editor.commands.deleteRange({ from: cells[4] + 2, to: cells[4] + 3 })
     at('B')
     assert.ok(editor.commands.alignColumn('center'))
-    return '| A |{~} B | C |\n| X |{~} | Z |\n'
+    return '| A |{~} B | C |\n| X | | Z |\n'
+})
+check('|= A |\n| 1 | 2 | 3 |\n', ({ at, editor }) => {
+    const cells = []
+    editor.state.doc.descendants((node, pos) => { if (/^table(Cell|Header)$/.test(node.type.name)) cells.push(pos) })
+    editor.commands.insertContentAt(cells[2] + 2, 'Z')
+    editor.commands.insertContentAt(cells[1] + 2, 'Y')
+    at('2')
+    assert.ok(editor.commands.alignColumn('right'))
+    editor.commands.deleteRange({ from: cells[1] + 2, to: cells[1] + 3 })
+    at('2')
+    assert.ok(editor.commands.alignColumn('center'))
+    return '{header-rows=1}\n|= A | | Z |\n| 1 |{~} 2 | 3 |\n'
+})
+check('| A | B | C |\n| X |\n', ({ at, editor }) => {
+    const cells = []
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'tableCell') cells.push(pos) })
+    at('B')
+    assert.ok(editor.commands.alignColumn('right'))
+    editor.commands.insertContentAt(cells[5] + 2, 'Z')
+    at('A')
+    assert.ok(editor.commands.addRowAfter())
+    return '| A |{>} B | C |\n| |{>} | |\n| X | | Z |\n'
 })
 check('|= A |= B |= C |\n| X |\n', ({ at, editor }) => {
     const cells = []

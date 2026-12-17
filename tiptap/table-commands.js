@@ -44,14 +44,12 @@ class Columns {
         const heads = headRows(table);
         table.forEach((row, rowOffset, y) => {
             let x = 0;
-            const written = writtenCells(row);
-            row.forEach((cell, offset, index) => {
+            row.forEach((cell, offset) => {
                 const at = rowOffset + 1 + offset;
                 while (x < map.width && map.map[y * map.width + x] !== at) x++;
                 if (x === map.width) return;
+                if (cell.attrs.carve?.$pad && !cell.textContent) return;
                 const head = heads[y];
-                // A marker on an empty header gap would go with it when the cells behind it are cleared.
-                if (cell.attrs.carve?.$pad && !cell.textContent && (head || index >= written)) return;
                 const column = this.columns[x];
                 const align = cell.attrs.carve?.align;
                 column.cells.push({ cell, at, y, head, align });

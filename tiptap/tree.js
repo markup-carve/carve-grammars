@@ -1512,9 +1512,15 @@ function saveTable(pm, ctx, ptr) {
     const sections = Array.isArray(carve.$sections) && carve.$sections.length > 0 ? [...carve.$sections] : [{ type: 'table_body' }];
     const pmRows = (pm.content ?? []).map((row, at) => {
         const cells = row.content ?? [];
+        const padding = (cell) => carveOf(cell).$pad === true && (cell.content ?? []).every(isPlaceholder);
         // Only the padding behind the last written cell goes: in between, it keeps the cells after it in their column.
-        const written = cells.findLastIndex((cell) => carveOf(cell).$pad !== true || !(cell.content ?? []).every(isPlaceholder));
-        const kept = [...cells.slice(0, written + 1).entries()];
+        // The commands pass over padding, so an alignment it still has from an earlier text is out of date.
+        const kept = [...cells.slice(0, cells.findLastIndex((cell) => !padding(cell)) + 1).entries()]
+            .map(([index, cell]) => {
+                if (!padding(cell)) return [index, cell];
+                const { align, ...carve } = carveOf(cell);
+                return [index, { ...cell, attrs: { ...cell.attrs, carve } }];
+            });
         return {
             carve: carveOf(row),
             cells: kept.map(([, cell]) => cell),
