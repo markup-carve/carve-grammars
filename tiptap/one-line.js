@@ -148,9 +148,21 @@ function asPasted(content) {
     return Fragment.from(nodes);
 }
 
+/** Whether a slice holds whole cells. Text copied out of a cell comes with the table around it, open down to the text. */
+function holdsCells({ content, openStart, openEnd }) {
+    let role = content.firstChild?.type.spec.tableRole;
+    while (content.childCount === 1 && ((openStart > 0 && openEnd > 0) || role === 'table')) {
+        content = content.firstChild.content;
+        openStart--;
+        openEnd--;
+        role = content.firstChild?.type.spec.tableRole;
+    }
+    return Boolean(role);
+}
+
 export function transformPasted(slice, view) {
     const { schema, selection } = view.state;
-    if (selection instanceof CellSelection && !slice.content.firstChild?.type.spec.tableRole) {
+    if (selection instanceof CellSelection && !holdsCells(slice)) {
         const content = inlineContent(slice.content, schema, slice.openStart);
         // Nothing to show, so nothing to replace the cells with.
         if (!content.size) return Slice.empty;
@@ -169,15 +181,34 @@ export const exposesHidden = ($to) => hidden.has($to.parent.type.name) && $to.pa
 /** Pastes a line into each selected cell. prosemirror-tables would put new cells there, without their type and attributes. */
 export function pasteIntoCells(view, slice) {
     const { selection, schema, tr } = view.state;
-    if (!(selection instanceof CellSelection) || slice.content.firstChild?.type.spec.tableRole) return false;
+    if (!(selection instanceof CellSelection) || holdsCells(slice)) return false;
     if (!slice.size) return true;
     const content = inlineContent(slice.content, schema, slice.openStart);
     const selected = [];
     selection.forEachCell((cell, pos) => selected.push([cell, pos]));
-    for (const [cell, pos] of selected.reverse()) {
+    selected.sort(([, a], [, b]) => a - b);
+    // One step for cells side by side: the rules check each step, and a table can have thousands of cells.
+    const runs = [];
+    for (const [cell, pos] of selected) {
         const line = cell.firstChild.type.name === 'paragraph' ? cell.firstChild.copy(content) : schema.nodes.paragraph.create(null, content);
-        tr.replaceWith(pos + 1, pos + cell.nodeSize - 1, line);
+        if (runs.at(-1)?.to !== pos) runs.push({ from: pos, filled: [], starts: [] });
+        const run = runs.at(-1);
+        run.starts.push(pos);
+        run.filled.push(cell.copy(Fragment.from(line)));
+        run.to = pos + cell.nodeSize;
     }
+    const moved = new Map();
+    let shift = 0;
+    for (const { from, to, filled, starts } of runs) {
+        let at = from + shift;
+        tr.replaceWith(at, to + shift, filled);
+        filled.forEach((cell, index) => {
+            moved.set(starts[index], at);
+            at += cell.nodeSize;
+        });
+        shift = at - to;
+    }
+    tr.setSelection(CellSelection.create(tr.doc, moved.get(selection.$anchorCell.pos), moved.get(selection.$headCell.pos)));
     view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
     return true;
 }
@@ -194,12 +225,15 @@ export function copiedText(slice, { schema, options }) {
         return Fragment.from(out);
     };
     const content = visible(slice.content);
-    if (!found) return null;
+    let shown = false;
+    content.descendants((node) => { shown ||= node.isLeaf; });
+    if (!found || !shown) return null;
     const { blockSeparator } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
     const text = getTextBetween(schema.topNodeType.create(null, content), { from: 0, to: content.size }, {
         ...(blockSeparator === undefined ? {} : { blockSeparator }), textSerializers: getTextSerializersFromSchema(schema),
     });
-    return text.trim() ? text : null;
+    // An empty result would hand over to Tiptap's serializer, which takes the hidden text along.
+    return text || ' ';
 }
 
 export function pasteLine(view, slice) {
