@@ -333,7 +333,9 @@ function replacement(node, previous, schema, numbers, moved) {
     const result = [];
     if (!body.isTextblock || body.content.size) result.push(body);
     if (oldType === 'table' && !result.length) return [];
-    if (oldType === 'carveMedia' && ['paragraph', 'carveMedia'].includes(body.type.name) && !moved() && !foreign(node.lastChild, previous.lastChild)) {
+    // The caption goes with its image only when the edit left it alone: what a selection spared of it stays as text.
+    if (oldType === 'carveMedia' && ['paragraph', 'carveMedia'].includes(body.type.name) && !moved() && !foreign(node.lastChild, previous.lastChild)
+        && (result.length || node.lastChild.eq(previous.lastChild))) {
         // Deleting the media can leave its trailing comment lines behind.
         if (body.firstChild?.type.name === 'carveSoftBreak' && body.childCount > 1 && comment(body.child(1))) return [];
         return result;

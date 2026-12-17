@@ -224,7 +224,8 @@ function sourceNode(name, treeType, label) {
             return sourceView(className, resolveLabels(this.options.labels)[label]);
         },
         addKeyboardShortcuts() {
-            return { Enter: () => this.editor.state.selection.node?.type === this.type && focusSource(this.editor) };
+            const enter = () => this.editor.state.selection.node?.type === this.type && focusSource(this.editor);
+            return { Enter: enter, 'Shift-Enter': enter, 'Mod-Enter': enter };
         },
     });
 }

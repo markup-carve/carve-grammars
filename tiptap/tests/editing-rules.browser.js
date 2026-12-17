@@ -641,6 +641,23 @@ for (const write of [({ view }, at) => view.someProp('handleTextInput', handler 
         tools.commands.insertContent('!');
     }, '{#fig .wide}\nNew!\n%% why\n');
 }
+// A range that starts in a figure's line keeps all text behind it, and none of it moves into the caption.
+for (const [offset, text, act, expected] of [
+    [0, 'Cap', ({ key }) => key('Backspace'), 'ap\n\n- Body\n'], [1, 'Cap', ({ key }) => key('Backspace'), '![a](a.png)\n^ ap\n\n- Body\n'],
+    [1, 'Cap', ({ commands }) => commands.insertContent('x'), '![a](a.png)\n^ xap\n\n- Body\n'], [1, 'Body', ({ key }) => key('Backspace'), '![a](a.png)\n\n- ody\n'],
+    [1, 'Body', ({ commands }) => commands.insertContent('x')],
+]) {
+    check('![a](a.png)\n^ Cap\n\n- Body\n', (tools) => {
+        tools.commands.setTextSelection({ from: tools.positions('image')[0] + offset, to: tools.positions('text', text)[0] + 1 });
+        act(tools);
+    }, expected);
+}
+check('%% note\n\nVisible\n', ({ commands, view }) => {
+    for (const init of [{ shiftKey: true }, { ctrlKey: true }]) {
+        commands.setNodeSelection(0);
+        view.someProp('handleKeyDown', handler => handler(view, new KeyboardEvent('keydown', { key: 'Enter', ...init })));
+    }
+});
 // Text typed over a selection from behind the image into the next block joins that block, not the caption.
 check(figure + '\nBody\n', ({ positions, commands, view }) => {
     const from = positions('image')[0] + 1, to = positions('text', 'Body')[0] + 1;

@@ -24,7 +24,15 @@ function staysInContext(tr, state) {
         if (mapped.depth !== $from.depth || mapped.parent.type !== $from.parent.type) return false;
         if (!mapped.sameParent(tr.doc.resolve(tr.mapping.map($from.end(), 1)))) return false;
     }
-    if (figureDepth($from) && $from.sameParent($to)) {
+    const depth = figureDepth($from);
+    // ProseMirror fits what is left behind a selection that starts after the image into the figure's caption.
+    if (depth && $from.parentOffset > 0 && $to.pos > $from.after(depth)) {
+        const rest = tr.doc.resolve(tr.mapping.map($to.pos, 1));
+        for (let at = rest.depth; at > 0; at--) {
+            if (rest.node(at).type.name === 'carveCaption' && rest.before(at - 1) === tr.mapping.map($from.before(depth), -1)) return false;
+        }
+    }
+    if (depth && $from.sameParent($to)) {
         const left = tr.doc.resolve(tr.mapping.map($from.start(), -1));
         const right = tr.doc.resolve(tr.mapping.map($from.end(), 1));
         if (figureDepth(left) && !left.sameParent(right)) return false;
@@ -247,7 +255,7 @@ export const CarveEditingRules = Extension.create({
                     const { selection: { $from, $to }, schema, storedMarks } = view.state;
                     if ((from === to || $from.pos === from) && besideFigure(view, text)) return true;
                     // Over a selection that leaves the figure, text follows the rules of a paste.
-                    if (figureDepth($from) && !$from.sameParent($to) && pasteAcrossFigure(view, new Slice(Fragment.from(schema.text(text, storedMarks)), 0, 0))) return true;
+                    if (figureDepth($from) && $to.pos > $from.after(figureDepth($from)) && pasteAcrossFigure(view, new Slice(Fragment.from(schema.text(text, storedMarks)), 0, 0))) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
                     view.dispatch(view.state.tr.insertText(text, from, to));
                     return true;
