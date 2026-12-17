@@ -57,6 +57,11 @@ export function besideFigureAt(doc, position) {
     return from === to && $from.index(depth) === 0 && $from.parentOffset === 0 ? $from.before(depth) : $from.after(depth);
 }
 
+/** Makes the paragraph opened for an input method one step with what it writes, however late that comes. */
+export function opensInput(view, tr) {
+    closeHistory(tr).setMeta('composition', view.input?.compositionID);
+}
+
 /**
  * Writes text beside the figure of the caret, or over what is selected in its media line. Without text it only opens a
  * paragraph: for a caret, or with `composing` also for a selection, which stays because the input can be canceled.
@@ -76,7 +81,7 @@ export function besideFigure(view, text, composing = false) {
         if ($from.parentOffset || !empty) at = tr.mapping.map($from.after(depth));
         tr.insert(at, paragraph);
     }
-    if (composing) closeHistory(tr);
+    if (composing) opensInput(view, tr);
     view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1 + text.length)).scrollIntoView());
     return true;
 }

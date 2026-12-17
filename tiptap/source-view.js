@@ -2,6 +2,7 @@ import { Extension } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
 import { NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { opensInput } from './figure-edits.js';
 
 /*
  * The text field of a block that readers do not see (a comment, raw output, frontmatter). The text is the
@@ -56,7 +57,7 @@ export function openBehindSource(tr, text = '') {
 export function writeBehindSource(view, text) {
     const { tr } = view.state;
     if (!openBehindSource(tr, text)) return false;
-    if (!text) closeHistory(tr);
+    if (!text) opensInput(view, tr);
     view.dispatch(tr.scrollIntoView());
     return true;
 }

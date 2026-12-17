@@ -90,6 +90,15 @@ const all = (command, ...args) => (editor) => {
     assert.strictEqual(editor.state.doc.firstChild.type.name, 'carveCaptioned')
     assert.ok(editor.state.doc.textContent.includes('Cap'))
     editor.destroy()
+    // A new one in braces has no spelling there.
+    const other = open('![a](a.png)\n%% x\n^ Cap\n')
+    let at
+    other.state.doc.descendants((node, pos) => { if (node.type.name === 'carveInline') at = pos })
+    other.commands.setNodeSelection(at)
+    const comment = other.state.doc.nodeAt(at).toJSON()
+    other.commands.insertContent({ ...comment, attrs: { ...comment.attrs, carve: { ...comment.attrs.carve, form: 'braced' } } })
+    assert.match(serializeToCarve(other.getJSON(), { engine }), /\^ Cap/)
+    other.destroy()
 }
 
 // The editor's blur command also takes the focus from a field.
@@ -137,10 +146,11 @@ for (const [source, type] of [['![a](a.png)\n^ Cap\n\nText\n', 'image'], [':: te
     assert.deepStrictEqual(editor.getJSON(), before)
     assert.strictEqual(editor.state.selection.from, at)
     assert.ok(!editor.can().undo())
-    // What is written goes with its paragraph in one step.
+    // What is written goes with its paragraph in one step, also when it comes late.
     const { history$: steps } = editor.state
     key('keydown')
-    editor.view.dispatch(editor.state.tr.insertText('西'))
+    const late = editor.state.tr.insertText('西').setMeta('composition', editor.view.input.compositionID)
+    editor.view.dispatch(late.setTime(Date.now() + 2000))
     await new Promise((done) => { setTimeout(done, 100) })
     editor.commands.undo()
     assert.deepStrictEqual(editor.getJSON(), before)

@@ -5,7 +5,7 @@ import Link from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, copiedText, holdsCells, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
-import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, media, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
+import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineComment, media, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
@@ -158,6 +158,9 @@ function onlyBreak(tr) {
     return Boolean(next) && next.type.name !== 'carveSoftBreak';
 }
 
+// A loaded figure can have a comment in braces behind its image. An edit keeps that one, but brings no new one.
+const spelled = (previous) => (node) => lineComment(node) || Boolean(previous?.content.content.some((other) => other.eq(node)));
+
 function allowed(tr, state) {
     // The kit's own repairs follow an edit that was allowed.
     if (!tr.docChanged || isHistoryTransaction(tr) || tr.getMeta('carveWrapperRepair') || tr.getMeta('carveFigureRepair')) return true;
@@ -173,7 +176,7 @@ function allowed(tr, state) {
     let valid = true;
     tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
         const previous = tr.before.nodeAt(back.map(pos));
-        if (!validLine(node, previous) || (node.type.name === 'carveMedia' && holdsOther(node))) valid = false;
+        if (!validLine(node, previous) || (node.type.name === 'carveMedia' && holdsOther(node, spelled(previous)))) valid = false;
         // A formula over several lines cannot have a caption.
         if (node.type.name === 'carveCaptioned' && previous?.type === node.type) {
             const lines = ({ firstChild }) => (firstChild.firstChild?.type.name === 'carveMath' ? firstChild.firstChild.attrs.value : '')?.includes('\n');
@@ -182,7 +185,7 @@ function allowed(tr, state) {
         // A command can make the image's line a paragraph before it writes into it.
         if (node.type.name === 'carveCaptioned' && previous?.type === node.type && previous.firstChild.type.name === 'carveMedia' && node.firstChild.type.name === 'paragraph') {
             const { content } = node.firstChild;
-            if (content.content.some(media) && (!previous.firstChild.type.validContent(content) || holdsOther(node.firstChild))) valid = false;
+            if (content.content.some(media) && (!previous.firstChild.type.validContent(content) || holdsOther(node.firstChild, spelled(previous.firstChild)))) valid = false;
         }
         if (node.type.name === 'carveFigureGroup' && !isPaste(tr) && nestedGroup(tr.doc.resolve(pos))) valid = false;
         return valid && !node.isTextblock;
