@@ -821,6 +821,7 @@ export function proseMirrorToTree(doc, options = {}) {
  */
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
+    doc = withoutCrLf(doc, mappingOf(options.mapping));
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
     const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
     const children = [];
@@ -1715,6 +1716,31 @@ function openingDepths(fresh, openCount, mapping) {
     }
 }
 
+const withLf = (text) => text.replaceAll('\r\n', '\n');
+
+/**
+ * `pm` without the CR of each CRLF in its text, also where a mark parts the two: that CR belongs to the line ending
+ * (C2-B-010). A lone CR is text. An address (`destination`) and the attributes of a host's own node stay as they are.
+ */
+function withoutCrLf(pm, mapping) {
+    let out = pm;
+    if (typeof pm?.text === 'string' && pm.text.includes('\r\n')) out = { ...out, text: withLf(pm.text) };
+    if (pm?.attrs && !mapping.nodes.has(pm.type)) {
+        for (const [name, value] of Object.entries(pm.attrs)) {
+            if (typeof value !== 'string' || name === 'src' || name === 'href' || !value.includes('\r\n')) continue;
+            if (out.attrs === pm.attrs) out = { ...out, attrs: { ...pm.attrs } };
+            out.attrs[name] = withLf(value);
+        }
+    }
+    if (!Array.isArray(pm?.content)) return out;
+    const content = pm.content.map((child, at) => {
+        const next = pm.content[at + 1];
+        const parted = child?.type === 'text' && child.text?.endsWith('\r') && next?.type === 'text' && next.text?.startsWith('\n');
+        return withoutCrLf(parted ? { ...child, text: child.text.slice(0, -1) } : child, mapping);
+    });
+    return content.some((child, at) => child !== pm.content[at]) ? { ...out, content } : out;
+}
+
 /** Whitespace around a line feed in text, which one soft break replaces. */
 const LINE_FEED = /[ \t]*\n[ \t\n]*/;
 
@@ -1766,7 +1792,8 @@ function edgeSoftBreaksDropped(entries) {
 
 function saveInlines(content, ctx, base, textblock = false) {
     const fed = withLineFeeds(content, ctx);
-    const loaded = fed ?? content.map((pm, at) => ({ pm, at }));
+    // withoutCrLf empties a text that held only the CR.
+    const loaded = (fed ?? content.map((pm, at) => ({ pm, at }))).filter(({ pm }) => pm?.text !== '');
     const entries = textblock ? edgeSoftBreaksDropped(loaded) : loaded;
     const leaves = entries.map((entry) => {
         const { pm, at } = entry;
