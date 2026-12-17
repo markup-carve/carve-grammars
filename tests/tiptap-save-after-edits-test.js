@@ -144,6 +144,13 @@ const all = (command, ...args) => (editor) => {
         json.content.shift()
         assert.strictEqual(serializeToCarve(json, { engine, source }), '{{ a.js @code:js }}\n^ new [Head](#Head) end\n')
     }
+    // A name with brackets has no full reference.
+    {
+        const source = '# Array[0]\n\nx [Array[0]][]\n'
+        const json = carveToProseMirror(source, { engine })
+        json.content.shift()
+        for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(json, options), 'x [Array[0]](#Array-0)\n')
+    }
     // An abbreviation of the document does not get in the way.
     {
         const source = '# Head\n\nSee [Head][]\n\n*[x]: abbr\n'

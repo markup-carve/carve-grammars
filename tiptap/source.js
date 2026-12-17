@@ -434,15 +434,12 @@ function writable(engine, tree, child, options) {
 
 /**
  * The keys of `lost` references that still name a heading. Asked of a document with only the headings, included files and
- * definitions of `tree`, since other blocks may have no spelling, and with a reference of its own for each key.
+ * definitions of `tree`, since other blocks may have no spelling.
  */
 function namedHeadings(engine, tree, lost, options, parse) {
     const targets = ['heading', 'include'].flatMap((type) => nodesOf(type, tree.children)).map(({ caption: _caption, ...node }) => node);
     const definitions = tree.children.filter((node) => SCOPED_DEFINITIONS.has(node.type));
-    // The text is code, which no abbreviation of the document applies to.
-    const references = lost.map(({ key, namespace }) => ({
-        type: 'paragraph', children: [{ type: 'link', key, namespace, refForm: 'full', children: [{ type: 'code', value: 'x' }] }],
-    }));
+    const references = lost.map((link) => ({ type: 'paragraph', children: [link] }));
     const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...definitions, ...references] }, options);
     let source;
     try {
