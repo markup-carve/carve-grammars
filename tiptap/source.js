@@ -432,14 +432,38 @@ function writable(engine, tree, child, options) {
     }
 }
 
+/** `blocks` without the footnotes that nothing refers to, whose headings are no targets. */
+function withoutUnusedNotes(blocks) {
+    // Of two notes with one key the first counts.
+    const notes = new Map(blocks.filter(({ type }) => type === 'footnote').reverse().map((note) => [note.key, note]));
+    const kept = blocks.filter(({ type }) => type !== 'footnote');
+    for (const block of kept) {
+        for (const { key } of nodesOf('footnote_ref', [block])) {
+            if (notes.has(key)) kept.push(notes.get(key));
+            notes.delete(key);
+        }
+    }
+    return kept;
+}
+
+/** A copy of `node` without the ids a host gave it and the nodes in it. */
+function withoutIds(node) {
+    if (Array.isArray(node)) return node.map(withoutIds);
+    if (node === null || typeof node !== 'object') return node;
+    const { id: _id, ...rest } = node;
+    return Object.fromEntries(Object.entries(node.type === undefined ? node : rest).map(([key, value]) => [key, withoutIds(value)]));
+}
+
 /**
  * The keys of `lost` references that still name a heading. Asked of a document with only the headings, included files and
  * definitions of `tree`, since other blocks may have no spelling.
  */
 function namedHeadings(engine, tree, lost, options, parse) {
-    const targets = ['heading', 'include'].flatMap((type) => nodesOf(type, tree.children)).map(({ caption: _caption, ...node }) => node);
+    const blocks = withoutUnusedNotes(tree.children);
+    const targets = ['heading', 'include'].flatMap((type) => nodesOf(type, blocks)).map(({ caption: _caption, ...node }) => node);
     const definitions = tree.children.filter((node) => SCOPED_DEFINITIONS.has(node.type));
-    const references = lost.map((link) => ({ type: 'paragraph', children: [link] }));
+    // A lost link can stand in a heading too, and an id only once.
+    const references = lost.map((link) => ({ type: 'paragraph', children: [withoutIds(link)] }));
     const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...definitions, ...references] }, options);
     let source;
     try {
@@ -504,7 +528,7 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
  * CR, which is content (C2-B-010), into a line feed (C2-H-195 row 1). Code first loses the spaces and
  * tabs around it, as a code span reads its line ends; where that has no spelling either (C2-W-016),
  * and in a cell's text that no data table can spell, it reads as a space, as the importer reads a
- * cell. Repairs `tree` in place.
+ * cell. So does one in the alt text of an image on a line of its own. Repairs `tree` in place.
  */
 function writeLineFeeds(engine, tree, options) {
     for (const round of [0, 1]) {
@@ -524,10 +548,18 @@ function writeLineFeeds(engine, tree, options) {
                     ['line', 'line_block', 'text', 'code'].includes(nodeAt(tree, pointer)?.type);
                 if (nearby.size === 0 && (lineLoss || valueLoss)) lineFedInLineBlock(tree, pointer, nearby);
                 for (const node of nearby) refused.add(node);
+                // An image in a cell, or the one that gives its paragraph the role.
+                const holder = nodeAt(tree, pointer.replace(/\/(?:alt|role)$/, ''));
+                for (const image of holder === undefined ? [] : [holder, ...holder.children ?? []]) {
+                    if (/\/(?:alt|role)$/.test(pointer) && image.type === 'image' && image.alt?.includes('\n')) refused.add(image);
+                }
             }
             if (refused.size === 0) throw error;
         }
-        for (const node of refused) node.value = node.value.replace(LINE_FEEDS, round === 0 && node.type === 'code' ? '\n' : ' ');
+        for (const node of refused) {
+            const key = node.type === 'image' ? 'alt' : 'value';
+            node[key] = node[key].replace(LINE_FEEDS, round === 0 && node.type === 'code' ? '\n' : ' ');
+        }
     }
     return engine.write(tree, options);
 }

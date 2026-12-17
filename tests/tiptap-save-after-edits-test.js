@@ -218,6 +218,20 @@ for (const editingRules of [true, false]) {
     editor.destroy()
 }
 
+// An alt text over two lines, as from a host's dialog, has no spelling for an image on a line of its own or in a cell.
+for (const [source, saved] of [
+    ['![a](a.png)\n', '![one two](a.png)\n'],
+    ['![a](a.png)\n^ Cap\n', '![one two](a.png)\n^ Cap\n'],
+    ['| ![a](a.png) | b |\n', '| ![one two](a.png) | b |\n'],
+    ['x ![a](a.png) y\n', 'x ![one\ntwo](a.png) y\n'],
+]) {
+    const editor = open(source)
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') editor.commands.setNodeSelection(pos) })
+    editor.commands.updateAttributes('image', { alt: 'one\ntwo' })
+    for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
+    editor.destroy()
+}
+
 // A reference that names a heading. With `source`, a save writes the edited paragraph without the heading.
 {
     const heading = (change) => (editor) => {
@@ -326,6 +340,24 @@ for (const editingRules of [true, false]) {
         assert.strictEqual(serializeToCarve(json, { engine, source }), source.replace('cap', 'new'))
         json.content.shift()
         assert.strictEqual(serializeToCarve(json, { engine, source }), '{{ a.js @code:js }}\n^ new [Head](#Head) end\n')
+    }
+    // The heading of a footnote counts while something refers to the note.
+    for (const [source, saved] of [
+        ['# Head\n\nx [Head][]\n\n[^n]: # Head\n', 'x [Head](#Head)\n\n[^n]: # Head\n'],
+        ['{#a}\n# Head\n\nx [Head][] y[^n]\n\n[^n]: # Head\n', 'x [Head][] y[^n]\n\n[^n]: # Head\n'],
+        ['{#a}\n# Head\n\nx [Head][] y[^n]\n\n[^n]: # Head\n\n[^n]: plain\n', 'x [Head][] y[^n]\n\n[^n]: # Head\n\n[^n]: plain\n'],
+    ]) {
+        const json = carveToProseMirror(source, { engine })
+        json.content.shift()
+        assert.strictEqual(serializeToCarve(json, { engine, source }), saved)
+    }
+    // A link with an id of the host, in a heading that stays.
+    {
+        const tree = engine.parse('# Head\n\n# See [Head][]\n')
+        tree.children[1].children[1].id = 'mine'
+        const json = treeToProseMirror(tree)
+        json.content.shift()
+        assert.strictEqual(serializeToCarve(json, { engine }), '= See [Head](#Head)\n')
     }
     // A name with brackets has no full reference.
     {
