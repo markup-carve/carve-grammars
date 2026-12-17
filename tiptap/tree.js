@@ -1428,7 +1428,7 @@ function loadedInline(saved) {
 function withRole({ role: loaded, ...node }, inline, loose = false) {
     // The role paragraph's source cannot hold the blank text.
     const kept = node.children.filter((child) => !isBlankText(child));
-    const only = roleTarget(kept, loose);
+    const only = roleTarget(kept, loose && loaded !== undefined);
     if (only === undefined) return node;
     // A loaded role stays with its shape. An image alone in a caption is inline content there. `$inline` is a loaded paragraph without one, such as a wrapped reference label (C2-B-197).
     const role = only.type === loaded || (onOneLine(only) && !inline)
