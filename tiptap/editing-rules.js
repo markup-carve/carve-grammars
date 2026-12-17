@@ -319,9 +319,9 @@ function closeUnused(view) {
         if (view.isDestroyed || view.composing || opened.get(view) !== before) return;
         opened.delete(view);
         const { selection: { empty, $from }, tr } = view.state;
-        if (!empty || !$from.depth || $from.parent.content.size) return;
-        tr.delete($from.before(), $from.after());
-        if (!tr.doc.eq(before.doc)) return;
+        if (empty && $from.depth && !$from.parent.content.size) tr.delete($from.before(), $from.after());
+        // Something was written, perhaps without an input method. What one writes elsewhere later is a step of its own.
+        if (!tr.docChanged || !tr.doc.eq(before.doc)) return view.dispatch(History.closeHistory(view.state.tr));
         // With the document of before, its steps to undo and redo fit again.
         const history = view.state.plugins.find(({ key }) => key === 'history$');
         if (history) tr.setMeta(history, { historyState: history.getState(before) });
