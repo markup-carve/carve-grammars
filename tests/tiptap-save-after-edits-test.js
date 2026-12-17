@@ -86,6 +86,38 @@ const all = (command, ...args) => (editor) => {
     editor.destroy()
 }
 
+// A command right after typing in a field is an undo step of its own, while the field still has the focus.
+{
+    const editor = open('%% one\n\nText\n')
+    editor.view.dom.querySelector('textarea.carve-source').focus()
+    await null
+    write(editor, 'onex')
+    write(editor, 'onexy')
+    editor.chain().insertContentAt(editor.state.doc.content.size, '<p>Hello</p>').run()
+    editor.commands.undo()
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), '%% onexy\n\nText\n')
+    editor.commands.undo()
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), '%% one\n\nText\n')
+    editor.destroy()
+}
+
+// An input method gets a paragraph before it starts, which goes again when nothing is written.
+for (const [source, type] of [['![a](a.png)\n^ Cap\n\nText\n', 'image'], [':: term\n\n%% note\n: desc\n', 'carveComment']]) {
+    const editor = open(source)
+    let at
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === type) at = pos })
+    editor.commands.setNodeSelection(at)
+    const before = editor.getJSON()
+    const key = (name) => editor.view.dom.dispatchEvent(new window.KeyboardEvent(name, { key: 'Process', keyCode: 229, bubbles: true }))
+    key('keydown')
+    assert.ok(editor.state.selection.empty && editor.state.selection.$from.parent.type.name === 'paragraph')
+    key('keyup')
+    await new Promise((done) => { setTimeout(done, 100) })
+    assert.deepStrictEqual(editor.getJSON(), before)
+    assert.strictEqual(editor.state.selection.from, at)
+    editor.destroy()
+}
+
 // The steps of one composition in a field are one undo step.
 {
     const editor = open('%% one\n\nText\n')

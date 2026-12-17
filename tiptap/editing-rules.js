@@ -293,6 +293,30 @@ export const CarvePasteFallback = Extension.create({
     addProseMirrorPlugins: () => [new Plugin({ props: { handlePaste: (view, event, slice) => pasteToFigure(view, slice) }, appendTransaction: collapseAtFigure })],
 });
 
+/** The paragraphs opened for an input method, with the state before. */
+const opened = new WeakMap();
+
+/** Opens a paragraph for an input method beside a selected block or a figure, whose line holds no text. */
+function openForInput(view) {
+    const { state } = view;
+    if (view.editable && (writeBehindSource(view, '') || besideFigure(view, '', true))) opened.set(view, state);
+    return false;
+}
+
+/** Removes that paragraph again when nothing was written, as after a canceled input. The view reads the last input a moment later. */
+function closeUnused(view) {
+    const before = opened.get(view);
+    if (before) setTimeout(() => {
+        if (view.isDestroyed || view.composing || opened.get(view) !== before) return;
+        opened.delete(view);
+        const { selection: { empty, $from }, tr } = view.state;
+        if (!empty || !$from.depth || $from.parent.content.size) return;
+        tr.delete($from.before(), $from.after());
+        if (tr.doc.eq(before.doc)) view.dispatch(tr.setSelection(Selection.fromJSON(tr.doc, before.selection.toJSON())));
+    }, 50);
+    return false;
+}
+
 export const CarveEditingRules = Extension.create({
     name: 'carveEditingRules',
     priority: 1100,
@@ -380,10 +404,11 @@ export const CarveEditingRules = Extension.create({
                         event.preventDefault();
                         return true;
                     },
-                    compositionstart(view) {
-                        if (view.editable && !writeBehindSource(view, '')) besideFigure(view, '', true);
-                        return false;
-                    },
+                    // Most browsers announce an input method with this key before it starts, when the caret can still move.
+                    keydown: (view, event) => event.keyCode === 229 && !view.composing && openForInput(view),
+                    keyup: (view) => !view.composing && closeUnused(view),
+                    compositionstart: openForInput,
+                    compositionend: closeUnused,
                 },
                 handleTextInput(view, from, to, text) {
                     if (writeBehindSource(view, text)) return true;

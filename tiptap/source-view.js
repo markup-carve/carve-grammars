@@ -105,6 +105,9 @@ export function inEditor(view, target) {
 // The last focus or blur each editor told its host.
 const told = new WeakMap();
 
+/** The field with the last change of an editor's document. */
+const typed = new WeakMap();
+
 // Tiptap tells the host about each focus of the text. A move between the text and a field is none to it.
 function quietFocus(editor, tr) {
     for (const name of ['focus', 'blur']) {
@@ -141,7 +144,14 @@ export const CarveFieldFocus = Extension.create({
     addProseMirrorPlugins() {
         const read = (view, event) => event.target === view.dom && readCaret(view);
         return [new Plugin({
-            filterTransaction: (tr) => quietFocus(this.editor, tr),
+            filterTransaction: (tr) => {
+                // Edits of a field and what a command does right after them are two undo steps.
+                if (tr.docChanged && !tr.getMeta('appendedTransaction') && tr.getMeta('carveField') !== typed.get(this.editor)) {
+                    if (typed.get(this.editor)) closeHistory(tr);
+                    typed.delete(this.editor);
+                }
+                return quietFocus(this.editor, tr);
+            },
             props: { handleDOMEvents: { keydown: read, beforeinput: read, compositionstart: read, paste: read, cut: read, copy: read } },
         })];
     },
@@ -173,6 +183,8 @@ export function sourceField({ node, editor, getPos }, label) {
         if (!editor.isEditable || pos === null || value === current.attrs.value) return;
         // As a replacement, not an attribute step, so the history joins what is typed in one go.
         const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, value });
+        typed.set(editor, field);
+        tr.setMeta('carveField', field);
         // The history keeps the steps of one composition together, however long they take.
         if (composition) tr.setMeta('composition', composition);
         // Two fields next to each other are two undo steps.
