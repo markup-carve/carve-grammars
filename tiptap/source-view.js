@@ -106,16 +106,18 @@ export function sourceField({ node, editor, getPos }, label) {
         const value = sourceText(current);
         // Setting the value moves the caret, so only a change from outside sets it.
         if (field.value !== value) {
-            const old = field.value;
+            const { value: old, selectionEnd: caret } = field;
             const focused = field.matches(':focus');
             field.value = value;
-            // An undo leaves the caret where the text changed.
+            // An undo leaves the caret behind its change. In a run of one character only the old caret tells where that is.
             if (focused) {
+                const shorter = Math.min(old.length, value.length);
                 let same = 0;
-                while (same < Math.min(old.length, value.length) && old.at(-1 - same) === value.at(-1 - same)) same++;
+                while (same < shorter && old.at(-1 - same) === value.at(-1 - same)) same++;
                 let start = 0;
-                while (start < Math.min(old.length, value.length) - same && old[start] === value[start]) start++;
-                field.setSelectionRange(Math.max(start, value.length - same), Math.max(start, value.length - same));
+                while (start < shorter && old[start] === value[start]) start++;
+                const at = Math.min(Math.max(caret + value.length - old.length, value.length - same), value.length - Math.min(same, shorter - start));
+                field.setSelectionRange(at, at);
             }
         }
         field.rows = Math.max(1, value.replace(/\n$/, '').split('\n').length);
@@ -124,7 +126,7 @@ export function sourceField({ node, editor, getPos }, label) {
     /** Tells the host about the focus as Tiptap does for the text. */
     const report = (name, event) => {
         const focused = name === 'focus';
-        if (editor.isFocused === focused) return;
+        if (editor.isDestroyed || editor.isFocused === focused) return;
         editor.isFocused = focused;
         editor.view.dispatch(editor.state.tr.setMeta(name, { event }).setMeta('addToHistory', false));
     };
@@ -140,17 +142,18 @@ export function sourceField({ node, editor, getPos }, label) {
         edited = false;
     };
     // What is done next in the document is an undo step of its own. Not in the event itself, which the view can cause.
-    field.addEventListener('blur', (event) => {
-        // Hosts save when the editor loses the focus, which a field of it does not mean to the view.
-        const left = !editor.view.dom.contains(event.relatedTarget);
-        queueMicrotask(() => {
-            if (editor.isDestroyed) return;
-            if (edited && field.isConnected) editor.view.dispatch(closeHistory(editor.state.tr));
-            edited = false;
-            if (left) report('blur', event);
+    field.addEventListener('blur', () => queueMicrotask(() => {
+        if (edited && field.isConnected && !editor.isDestroyed) editor.view.dispatch(closeHistory(editor.state.tr));
+        edited = false;
+    }));
+    // Hosts save when the editor loses the focus, which a control in it does not mean to the view.
+    const watch = (element) => {
+        element.addEventListener('focusin', (event) => queueMicrotask(() => report('focus', event)));
+        element.addEventListener('focusout', (event) => {
+            if (!editor.view.dom.contains(event.relatedTarget)) queueMicrotask(() => report('blur', event));
         });
-    });
-    field.addEventListener('focus', (event) => {
+    };
+    field.addEventListener('focus', () => {
         field.readOnly = !editor.isEditable;
         entered = true;
         // Commands act on the selection, so it follows the focus.
@@ -159,7 +162,6 @@ export function sourceField({ node, editor, getPos }, label) {
             if (editor.isDestroyed || pos === null || !field.matches(':focus')) return;
             const { selection, doc, tr } = editor.state;
             if (!(selection instanceof NodeSelection && selection.from === pos)) editor.view.dispatch(tr.setSelection(NodeSelection.create(doc, pos)).setMeta('addToHistory', false));
-            report('focus', event);
         });
     });
     // The editor can turn read-only while the field has the focus.
@@ -168,7 +170,11 @@ export function sourceField({ node, editor, getPos }, label) {
     // The document's history holds these edits; the browser's own would record its undo as one more edit.
     const travel = (history) => {
         if (typeof editor.commands[history] !== 'function') return false;
-        if (editor.isEditable) editor.commands[history]();
+        if (!editor.isEditable) return true;
+        editor.commands[history]();
+        // The focus follows to the place of the change, where the next key goes.
+        const { selection } = editor.state;
+        if (!(selection instanceof NodeSelection && selection.from === position()) && !focusSource(editor)) editor.view.focus();
         return true;
     };
     const historyOf = (event) => ({ historyUndo: 'undo', historyRedo: 'redo' })[event.inputType];
@@ -202,7 +208,7 @@ export function sourceField({ node, editor, getPos }, label) {
         event.preventDefault();
     });
     render();
-    return { field, commit, render, destroy: () => editor.off('update', sync) };
+    return { field, commit, render, watch, destroy: () => editor.off('update', sync) };
 }
 
 /** Whether an event is for a control in `element`. With the whole block selected, Safari reports a copy as one of its field, which has no focus then. */
@@ -220,7 +226,8 @@ export function sourceView(className, label) {
             if (value !== null && value !== undefined) dom.setAttribute(name, String(value));
         }
         dom.className = [className, HTMLAttributes?.class].filter(Boolean).join(' ');
-        const { field, render, destroy } = sourceField(props, label);
+        const { field, render, watch, destroy } = sourceField(props, label);
+        watch(dom);
         dom.appendChild(field);
         return {
             dom,

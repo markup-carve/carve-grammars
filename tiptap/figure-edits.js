@@ -42,6 +42,18 @@ export function outsideFigure(doc, position, content) {
     return { from: at, to: at, rest: Fragment.empty, attrs: null };
 }
 
+/** The place beside the figure around `position` for blocks, which its media line and caption cannot take. Null for a range of text. */
+export function besideFigureAt(doc, position) {
+    const { from, to } = typeof position === 'number' ? { from: position, to: position } : position;
+    const $from = doc.resolve(from);
+    let depth = figureDepth($from);
+    for (let at = $from.depth; !depth && at > 1; at--) {
+        if ($from.node(at).type.name === 'carveCaption' && $from.node(at - 1).type.name === 'carveCaptioned') depth = at - 1;
+    }
+    if (!depth || !(from === to || ($from.nodeAfter && media($from.nodeAfter) && to === from + 1))) return null;
+    return from === to && $from.index(depth) === 0 && $from.parentOffset === 0 ? $from.before(depth) : $from.after(depth);
+}
+
 /**
  * Writes text beside the figure of the caret, or over what is selected in its media line. Without text it only opens a
  * paragraph: for a caret, or with `composing` also for a selection, which stays because the input can be canceled.

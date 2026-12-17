@@ -10,6 +10,7 @@ for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'E
 
 const { Editor, Node: TiptapNode } = await import('@tiptap/core')
 const { NodeSelection, TextSelection } = await import('@tiptap/pm/state')
+const { closeHistory } = await import('@tiptap/pm/history')
 const engine = await import('@markup-carve/carve')
 const { CarveKit, carveToProseMirror, proseMirrorPointer, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve, treeToProseMirror } = await import('../tiptap/index.js')
 
@@ -63,6 +64,16 @@ const all = (command, ...args) => (editor) => {
     await null
     assert.deepStrictEqual(log, ['focus', 'blur xtwo'])
     assert.strictEqual(editor.isFocused, false)
+    // In a run of one letter the caret still goes where the text changed.
+    field.focus()
+    await null
+    for (const value of ['aaa', 'aaaa']) {
+        editor.view.dispatch(closeHistory(editor.state.tr))
+        write(value)
+    }
+    field.setSelectionRange(4, 4)
+    editor.commands.undo()
+    assert.deepStrictEqual([field.value, field.selectionStart], ['aaa', 3])
     editor.destroy()
 }
 

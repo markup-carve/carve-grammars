@@ -3,7 +3,7 @@ import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
-import { figureDepth, outsideFigure, pasteAcrossFigure } from './figure-edits.js';
+import { besideFigureAt, figureDepth, outsideFigure, pasteAcrossFigure } from './figure-edits.js';
 import { migrateProseMirrorJson } from './migrate.js';
 import { behindSource, sourceSelected } from './source-view.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
@@ -55,14 +55,14 @@ const withinBlock = ({ $from, $to }) => $from.sameParent($to) && $from.parent.is
 
 const stock = extensions.Commands.config.addCommands();
 
-/** The content a command inserts, when it is all inline. Invalid content is left to the command, which refuses it. */
-function inlines(value, { schema, options }, { parseOptions, errorOnInvalidContent = options.enableContentCheck } = {}) {
+/** The content a command inserts. Invalid content is left to the command, which refuses it. */
+function parsed(value, { schema, options }, { parseOptions, errorOnInvalidContent = options.enableContentCheck } = {}) {
     try {
         const content = Fragment.from(createNodeFromContent(value, schema, {
             parseOptions: { preserveWhitespace: 'full', ...(parseOptions ?? options.parseOptions) }, errorOnInvalidContent,
         }));
         content.forEach((node) => node.check());
-        return schema.nodes.paragraph.validContent(content) ? content : null;
+        return content;
     } catch {
         return null;
     }
@@ -195,7 +195,15 @@ export const CarveBlockCommands = Extension.create({
                 const { from, to } = props.tr.selection;
                 const over = rules && !props.tr.getMeta('carveReplacesDocument') && sourceSelected(props.tr) && given.to === to && (given.from === from || (value?.type === 'horizontalRule' && given.from === from - 1 && !props.tr.selection.$from.parentOffset));
                 const position = over ? behindSource(props.tr) : given;
-                const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor, options);
+                const beside = rules ? besideFigureAt(props.tr.doc, position) : null;
+                const inFigure = rules && figureDepth(props.tr.doc.resolve(position.from ?? position));
+                const nodes = (inFigure || beside !== null) && parsed(content, props.editor, options);
+                const inline = inFigure && nodes && props.state.schema.nodes.paragraph.validContent(nodes) ? nodes : null;
+                // A single paragraph is text for the line.
+                if (beside !== null && nodes?.firstChild?.isBlock && !(nodes.childCount === 1 && nodes.firstChild.type.name === 'paragraph')) {
+                    if (!props.tr.docChanged) props.tr.setMeta('carveRange', { from: beside, to: beside });
+                    return stock.insertContentAt(beside, content, options)(props);
+                }
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
                 const { doc } = props.tr;
                 if (inline?.size && insertAcross(props, position, content, inline, options)) {

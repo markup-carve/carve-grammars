@@ -209,6 +209,7 @@ export function frontmatterView(fields, labels) {
         const text = sourceField(props, labels.frontmatter);
         pre.appendChild(text.field);
         dom.append(chrome, pre);
+        text.watch(dom);
 
         const render = () => {
             const source = current.attrs.value;

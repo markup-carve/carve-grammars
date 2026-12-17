@@ -816,6 +816,13 @@ check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
     commands.setTextSelection(image + 1);
     commands.insertContentAt({ from: image, to: positions('text', 'Cap')[0] + 1 }, 'Z');
 }, 'Zap\n\nBody\n');
+// Blocks a figure cannot hold go beside it, from its image and from its caption.
+for (const [side, expected] of [[0, '***\n\n![a](a.png)\n^ Cap\n\nBody\n'], [1, '![a](a.png)\n^ Cap\n\n***\n\nBody\n'], [4, '![a](a.png)\n^ Cap\n\n***\n\nBody\n']]) {
+    check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
+        commands.setTextSelection(side > 1 ? positions('text', 'Cap')[0] + 1 : positions('image')[0] + side);
+        commands.insertContent([{ type: 'horizontalRule' }]);
+    }, expected);
+}
 // The line break before a figure's comment stays, and the press is no undo step.
 check('![a](a.png)\n%% why\n^ Cap\n\nBody\n', ({ editor, positions, commands, key }) => {
     commands.setTextSelection(positions('text', 'Cap')[0] + 3);
