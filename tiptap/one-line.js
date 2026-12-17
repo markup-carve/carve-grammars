@@ -336,8 +336,13 @@ export function copySerializer(editor) {
             // A host can pass an element that holds an earlier copy.
             const earlier = new Set(rest[1]?.querySelectorAll('*'));
             const { schema, view } = editor;
-            // The host's own can write with the one it found here.
-            const host = writing ? null : view.someProp('clipboardSerializer', (other) => (other === serializer ? undefined : other));
+            // Only one that comes after the kit's: one before it has called this one already. The host's own can
+            // write with the one it found here.
+            let after = false;
+            const host = writing ? null : view.someProp('clipboardSerializer', (other) => {
+                if (other === serializer) after = true;
+                return after && other !== serializer ? other : undefined;
+            });
             writing = true;
             let dom;
             try {

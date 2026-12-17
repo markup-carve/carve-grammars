@@ -1069,6 +1069,18 @@ check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
     copy();
     if (/>secret</.test(inner)) throw Error(inner);
 });
+// A host's serializer before the kit's, which calls it, runs once.
+check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
+    const found = view.someProp('clipboardSerializer');
+    let runs = 0;
+    editor.setOptions({ editorProps: { ...editor.options.editorProps, clipboardSerializer: { serializeFragment(...args) {
+        runs++;
+        return found.serializeFragment(...args);
+    } } } });
+    commands.selectAll();
+    const [html] = copy();
+    if (runs !== 1 || />secret</.test(html)) throw Error(`${runs} ${html}`);
+});
 // The host's serializer can write with the one it found.
 check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
     const found = view.someProp('clipboardSerializer');
