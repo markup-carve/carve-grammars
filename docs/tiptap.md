@@ -93,7 +93,7 @@ Typing and pasting use the Carve 0.2 spellings. `*x*` makes bold text and `/x/` 
 
 `toggleBulletList`, `toggleOrderedList` and `toggleTaskList` keep the document's structure. Over a selection that mixes lists with other blocks, each list converts in place with its nested lists, each paragraph becomes an item, and headings, code blocks and quotes stay where they are and split the list. When every list in the selection already has the target type, the toggle unwraps them one level. Inside a list of another type, the toggle converts that list instead of nesting a new one.
 
-`setLink` without a selection inserts the destination as linked text. `alignColumn('left' | 'center' | 'right')` aligns the table column at the cursor, and new rows and columns keep the alignment.
+`setLink` without a selection inserts the destination as linked text. `alignColumn('left' | 'center' | 'right')` aligns the table column at the cursor, and new rows and columns keep the alignment. A CSV or TSV table gets `aligns` and stays one.
 
 A comment, a raw block and frontmatter show their text in a field of its own (`textarea.carve-source`), so no edit of the text around one can reach into it. Enter on the selected block goes into the field, Escape selects the block again, and the arrow keys leave the field at its ends. Undo and redo in the field are the editor's. Backspace or Delete beside such a block selects it first, and a second press deletes it. What you type, paste or insert with a command while one is selected goes behind it. The text is the node's `value`:
 

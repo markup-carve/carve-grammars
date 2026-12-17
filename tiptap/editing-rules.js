@@ -1,9 +1,10 @@
-import { Extension, isiOS, isMacOS } from '@tiptap/core';
+import { Extension, extensions, getExtensionField, isiOS, isMacOS } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import * as View from '@tiptap/pm/view';
+import Link from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, copiedText, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
+import { enterLine, lineDepth, copiedText, holdsCells, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
 import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, media, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
@@ -322,6 +323,61 @@ function closeUnused(view) {
     return false;
 }
 
+const stock = extensions.Commands.config.addCommands();
+
+/** The address that Tiptap's own link paste would set for `slice`, if the host allows it. */
+function pastedAddress(editor, view, event, slice) {
+    const link = editor.extensionManager.extensions.find(({ name }) => name === 'link');
+    if (!link) return null;
+    let address = null;
+    // Stands in for the editor, so the handler changes nothing.
+    const recorder = { commands: { setMark: (_type, { href }) => { address = href; return true; } } };
+    const { name, options, storage } = link;
+    const plugins = getExtensionField(link, 'addProseMirrorPlugins', { name, options, storage, editor: recorder, type: view.state.schema.marks.link })?.() ?? [];
+    const plugin = plugins.find(({ key }) => key.startsWith('handlePasteLink$'));
+    plugin?.props.handlePaste?.call(plugin, view, event, slice);
+    const { isAllowedUri: allows, protocols, defaultProtocol } = options;
+    // Older versions of Tiptap 2 have no such option, or do not export the check it starts with.
+    if (!address || !allows) return address;
+    const defaultValidate = (url) => Boolean(Link.config.addOptions().isAllowedUri(url, { protocols }));
+    return allows(address, { defaultValidate, protocols, defaultProtocol }) ? address : null;
+}
+
+/** Whether two addresses are the same for a browser, which adds the slash of an empty path. */
+function sameAddress(one, other) {
+    try {
+        return one === other || new URL(one).href === new URL(other).href;
+    } catch {
+        return false;
+    }
+}
+
+/** Bold or italic without an id, classes or other attributes. */
+const plainMark = ({ type, attrs }) => ['bold', 'italic'].includes(type.name) && !attrs.carve?.attrs;
+
+/** An address pasted over selected text links that text. Tiptap's own handler for it comes after the rules for a cell, caption or title. */
+function pasteLink(editor, view, event, slice) {
+    const { selection, selection: { from, to }, doc, schema, tr } = view.state;
+    if (!(selection instanceof TextSelection) || selection.empty || holdsCells(slice) || !lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
+    // Only over plain, bold or italic text: a link does not fit everything else (a footnote), or would split it (an id, another link).
+    let plain = true;
+    doc.nodesBetween(from, to, (node) => {
+        if (node.isInline) plain &&= node.isText && node.marks.every(plainMark);
+    });
+    if (!plain) return false;
+    // Tiptap reads lines as one text.
+    let { content } = slice;
+    while (content.childCount === 1 && !content.firstChild.isLeaf) content = content.firstChild.content;
+    if (!content.childCount || !content.content.every((node) => node.isText)) return false;
+    const href = pastedAddress(editor, view, event, slice);
+    // A copied link can lead elsewhere than its text says, and a footnote is more than an address. Plain text comes with the bold or italic of the selection.
+    const { link } = schema.marks;
+    if (!content.content.every(({ marks }) => marks.every((mark) => plainMark(mark) || (mark.type === link && !mark.attrs.carve?.attrs && sameAddress(mark.attrs.href, href))))) return false;
+    if (!href || !stock.setMark(link, { href })({ editor, view, state: view.state, tr, dispatch: () => undefined })) return false;
+    view.dispatch(tr);
+    return true;
+}
+
 export const CarveEditingRules = Extension.create({
     name: 'carveEditingRules',
     priority: 1100,
@@ -395,10 +451,8 @@ export const CarveEditingRules = Extension.create({
                     };
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
-                handlePaste(view, event, slice) {
-                    return pasteBehindSource(view, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
-                        || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice);
-                },
+                handlePaste: (view, event, slice) => pasteLink(this.editor, view, event, slice) || pasteBehindSource(view, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
+                        || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice),
                 // A figure's line holds no text, so what the browser writes there would be dropped. It goes beside the
                 // figure before that: letters as they come, an input method into an empty paragraph.
                 handleDOMEvents: {

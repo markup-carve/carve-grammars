@@ -6,8 +6,8 @@ import { CellSelection } from '@tiptap/pm/tables';
 import { ReplaceAroundStep } from '@tiptap/pm/transform';
 import { CarveKit, carveToProseMirror, serializeToCarve } from '../index.js';
 
-function check(source, edit, expected = source, options = {}) {
-    const editor = new Editor({ extensions: [CarveKit.configure(options)], content: carveToProseMirror(source, { engine }) });
+function check(source, edit, expected = source, options = {}, editorProps = {}) {
+    const editor = new Editor({ editorProps, extensions: [CarveKit.configure(options)], content: carveToProseMirror(source, { engine }) });
     document.body.append(editor.view.dom);
     const { view } = editor;
     const commands = new Proxy({}, { get: (_, command) => editor.commands[command] });
@@ -1683,3 +1683,143 @@ check(figures, ({ positions, commands, view }) => {
     commands.undo();
     commands.undo();
 });
+
+// An address pasted over selected text links it, in a cell, caption, title or term as in a paragraph.
+for (const [source, expected] of [
+    ['| a word b | c |\n', '| a [word](https://example.com/) b | c |\n'],
+    ['![a](a.png)\n^ a word b\n', '![a](a.png)\n^ a [word](https://example.com/) b\n'],
+    ['::: note "a word"\nB\n:::\n', '::: note "a [word](https://example.com/)"\nB\n:::\n'],
+]) {
+    for (const html of ['', '<a href="https://example.com/">https://example.com/</a>']) {
+        check(source, ({ positions, commands, paste }) => {
+            const from = positions('text', source.includes('note') ? 'a word' : 'a word b')[0] + 2;
+            commands.setTextSelection({ from, to: from + 4 });
+            paste(html, 'https://example.com/');
+        }, expected);
+    }
+}
+// A CSV or TSV table stays one when a column is aligned, with the spaces and line feeds of its cells.
+check('{table}\n```csv\nA,B\na1,"b\nc"\n```\n', ({ select, commands }) => {
+    select('B');
+    commands.alignColumn('right');
+}, '{table aligns=left,right}\n```csv\nA,B\na1,"b\nc"\n```\n');
+// A cell a short row lacks takes the alignment of its column with its first text.
+check('| A | B |\n| a |\n', ({ positions, commands }) => {
+    commands.setTextSelection(positions('tableCell')[3] + 2);
+    commands.alignColumn('right');
+    commands.insertContent('z');
+}, '| A |{>} B |\n| a |{>} z |\n');
+check('| A | B |\n| a |\n', ({ select, commands }) => {
+    select('B');
+    commands.alignColumn('right');
+}, '| A |{>} B |\n| a |\n');
+check('{table aligns=bad .x}\n```csv\nA,B\n```\n', ({ select, commands }) => {
+    select('A');
+    commands.alignColumn('right');
+}, '{.x table aligns=right}\n```csv\nA,B\n```\n');
+check('{table aligns=bad}\n```csv\nA,B\n```\n', ({ select, commands }) => {
+    select('A');
+    commands.alignColumn('left');
+});
+// Nor is one the host does not let a link have, or a comment copied as a whole.
+check('| word | c |\n', ({ select, paste }) => {
+    select('word', true);
+    paste('', 'https://example.com/');
+}, '| https://example.com/ | c |\n', { link: { isAllowedUri: (url) => url.startsWith('https://docs.example.org/') } });
+check('| word | c |\n', ({ select, paste }) => {
+    select('word', true);
+    paste('', 'example.com:8080/a');
+}, '| [word](https://example.com:8080/a) | c |\n', { link: { defaultProtocol: 'https', isAllowedUri: (url) => new URL(url).protocol === 'https:' } });
+check('| word | c |\n', ({ select, paste }) => {
+    select('word', true);
+    paste('', 'https://two words');
+}, '| [https://two](https://two) words | c |\n', { link: { isAllowedUri: (url) => Boolean(new URL(url)) } });
+// Tiptap links the new text itself then, with a protocol that depends on its version.
+check('| word | c |\n', ({ select, commands, paste }) => {
+    select('word', true);
+    paste('', 'example.com');
+    select('example.com', true);
+    commands.unsetLink();
+}, '| example.com | c |\n', { link: { defaultProtocol: 'gopher', isAllowedUri: (url, { defaultValidate }) => defaultValidate(url) } });
+// A host can dispatch on its own in Tiptap 3, each change once.
+let dispatched = 0;
+check('| word | c |\n', ({ select, paste }) => {
+    select('word', true);
+    dispatched = 0;
+    paste('', 'https://example.com/');
+    if (dispatched > 1) throw Error(`${dispatched} transactions`);
+}, '| [word](https://example.com/) | c |\n', {}, {
+    dispatchTransaction(tr) {
+        dispatched++;
+        this.updateState(this.state.apply(tr));
+    },
+});
+check('| foo *bar baz* | c |\n', ({ positions, commands, paste }) => {
+    const from = positions('text', 'foo ')[0];
+    commands.setTextSelection({ from, to: from + 7 });
+    paste('', 'https://example.com/');
+}, '| [foo *bar*](https://example.com/){* baz*} | c |\n');
+// Over anything but plain, bold or italic text the address replaces what is selected: a link does not fit a footnote, and would split the others.
+for (const [cell, text, length, saved] of [
+    ['^[one]^[two]', 'one', 6, '^[[https://example.com/](https://example.com/)]'],
+    ['[word](/old){#a}', 'word', 2, '[https://example.com/](https://example.com/)[rd](/old){#a}'],
+    ['[a *word*{#a}](/old)', 'word', 2, '[a ](/old)[https://example.com/](https://example.com/)[*rd*{#a}](/old)'],
+    ['*word*{#a}', 'word', 2, '*[https://example.com/](https://example.com/)rd*{#a}'],
+]) {
+    check(`| ${cell} | c |\n`, ({ positions, commands, paste }) => {
+        const from = positions('text', text)[0];
+        commands.setTextSelection({ from, to: from + length });
+        paste('', 'https://example.com/');
+    }, `| ${saved} | c |\n`);
+}
+check('| word | c |\n\n%% https://example.com/\n', ({ positions, select, copy, paste }) => {
+    const [html, text] = copy(positions('carveComment')[0]);
+    select('word', true);
+    paste(html, text);
+});
+check('{table Aligns=bad .x}\n```csv\nA,B\n```\n', ({ select, commands }) => {
+    select('A');
+    commands.alignColumn('right');
+}, '{.x table aligns=right}\n```csv\nA,B\n```\n');
+// A short row copied from an aligned table leaves a CSV table one.
+check('| header | marker |\n| x |\n\n{table}\n```csv\nA,B\na1,b1\na2,"b\nc"\n```\n', ({ view, positions, commands, paste }) => {
+    commands.setTextSelection(positions('text', 'marker')[0]);
+    commands.alignColumn('right');
+    const selectRow = (first) => {
+        const cells = positions('tableCell');
+        commands.setCellSelection({ anchorCell: cells[first], headCell: cells[first + 1] });
+    };
+    selectRow(2);
+    const clipboardData = new DataTransfer();
+    view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+    selectRow(4);
+    paste(clipboardData.getData('text/html'), clipboardData.getData('text/plain'));
+    commands.setTextSelection(positions('tableCell')[5] + 2);
+    commands.insertContent('z');
+}, '| header |{>} marker |\n| x |\n\n{table}\n```csv\nA,B\nx,z\na2,"b\nc"\n```\n');
+check('| *a word b* | c |\n', ({ positions, commands, paste }) => {
+    const from = positions('text', 'a word b')[0] + 2;
+    commands.setTextSelection({ from, to: from + 4 });
+    paste('', 'https://example.com/');
+}, '| *a [word](https://example.com/) b* | c |\n');
+// A link to another place than its text says goes in as it is, and so does a footnote.
+for (const [source, length, saved] of [
+    ['[https://example.com/](https://other.example.org/)', 20, '[https://example.com/](https://other.example.org/)'],
+    ['[https://example.com/doc](https://example.com/doc/)', 23, '[https://example.com/doc](https://example.com/doc/)'],
+    ['*https://example.com/*{.ref}', 20, '*https://example.com/*{.ref}'],
+    ['[https://example.com/](https://example.com/){.ref}', 20, '[https://example.com/](https://example.com/){.ref}'],
+    ['^[https://example.com/]', 20, '^[https://example.com/]'],
+    ['[https://example.com](https://example.com/)', 19, null],
+]) {
+    check(`| word | c |\n\n${source}\n`, ({ positions, select, copy, paste }) => {
+        const from = positions('text', source.match(/https:[^\]*]*/)[0])[0];
+        const [html, text] = copy(from, from + length);
+        select('word', true);
+        paste(html, text);
+    }, `| ${saved ?? '[word](https://example.com)'} | c |\n\n${source}\n`);
+}
+// Two lines are no address.
+check('| word | c |\n', ({ select, paste }) => {
+    select('word', true);
+    paste('', 'https://example.com/\nmore');
+}, '| [https://example.com/](https://example.com/) more | c |\n');
