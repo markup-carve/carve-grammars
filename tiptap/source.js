@@ -432,15 +432,25 @@ function writable(engine, tree, child, options) {
     }
 }
 
-/** The source of `tree`, with only the headings of the top-level blocks that have no spelling. */
-function writeWritable(engine, tree, options) {
+/**
+ * The keys of `lost` references that still name a heading. Asked of a document with only the headings, included files and
+ * definitions of `tree`, since other blocks may have no spelling, and with a reference of its own for each key.
+ */
+function namedHeadings(engine, tree, lost, options, parse) {
+    const targets = ['heading', 'include'].flatMap((type) => nodesOf(type, tree.children)).map(({ caption: _caption, ...node }) => node);
+    const definitions = tree.children.filter((node) => SCOPED_DEFINITIONS.has(node.type));
+    // The text is code, which no abbreviation of the document applies to.
+    const references = lost.map(({ key, namespace }) => ({
+        type: 'paragraph', children: [{ type: 'link', key, namespace, refForm: 'full', children: [{ type: 'code', value: 'x' }] }],
+    }));
+    const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...definitions, ...references] }, options);
+    let source;
     try {
-        return writeLineFeeds(engine, tree, options);
+        source = write(targets);
     } catch {
-        const fits = (child) => writable(engine, tree, child, options);
-        const children = tree.children.flatMap((child) => (fits(child) ? [child] : nodesOf('heading', [child]).filter(fits)));
-        return engine.write({ ...tree, children }, options);
+        source = write(targets.filter((node) => writable(engine, tree, node, options)));
     }
+    return new Set(linksOf([engine.parse(source, parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key }) => key));
 }
 
 /**
@@ -463,17 +473,9 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
     }
     if (lost.size === 0 || typeof engine.parse !== 'function') throw error;
     for (const link of lost.keys()) delete link.href;
-    const named = new Set();
+    let named;
     try {
-        // A reference of its own for each key, as the block with the lost one may have no spelling.
-        // Its text is code, which no abbreviation of the document applies to.
-        const references = [...lost.keys()].map(({ key, namespace }) => ({
-            type: 'paragraph', children: [{ type: 'link', key, namespace, refForm: 'full', children: [{ type: 'code', value: 'x' }] }],
-        }));
-        const probe = { ...tree, children: [...tree.children, ...references] };
-        for (const { key, href } of linksOf([engine.parse(writeWritable(engine, probe, options), parse)])) {
-            if (key !== undefined && href !== undefined) named.add(key);
-        }
+        named = namedHeadings(engine, tree, [...lost.keys()], options, parse);
     } catch {
         for (const [link, href] of lost) link.href = href;
         throw error;
