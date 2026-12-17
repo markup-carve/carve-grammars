@@ -1,9 +1,9 @@
-import { Extension, isiOS, isMacOS } from '@tiptap/core';
+import { Extension, extensions, getExtensionField, isiOS, isMacOS } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import * as View from '@tiptap/pm/view';
 import Link from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
-import { AddMarkStep, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
+import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, copiedText, holdsCells, isHidden, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
@@ -303,38 +303,60 @@ export const CarvePasteFallback = Extension.create({
     addProseMirrorPlugins: () => [new Plugin({ props: { handlePaste: (view, event, slice) => pasteToFigure(view, slice) }, appendTransaction: collapseAtFigure })],
 });
 
-/** Whether the host lets a link have the address that `tr` sets, which the paste handler itself does not ask. */
-function allowedLink(editor, tr) {
-    const { isAllowedUri: allows, protocols, defaultProtocol } = editor.extensionManager.extensions.find(({ name }) => name === 'link')?.options ?? {};
+const stock = extensions.Commands.config.addCommands();
+
+/** The address that Tiptap's own link paste would set for `slice`, if the host allows it. */
+function pastedAddress(editor, view, event, slice) {
+    const link = editor.extensionManager.extensions.find(({ name }) => name === 'link');
+    if (!link) return null;
+    let address = null;
+    // Stands in for the editor, so the handler changes nothing.
+    const recorder = { commands: { setMark: (_type, { href }) => { address = href; return true; } } };
+    const { name, options, storage } = link;
+    const plugins = getExtensionField(link, 'addProseMirrorPlugins', { name, options, storage, editor: recorder, type: view.state.schema.marks.link })?.() ?? [];
+    const plugin = plugins.find(({ key }) => key.startsWith('handlePasteLink$'));
+    plugin?.props.handlePaste?.call(plugin, view, event, slice);
+    const { isAllowedUri: allows, protocols, defaultProtocol } = options;
     // Older versions of Tiptap 2 have no such option, or do not export the check it starts with.
-    if (!allows) return true;
+    if (!address || !allows) return address;
     const defaultValidate = (url) => Boolean(Link.config.addOptions().isAllowedUri(url, { protocols }));
-    return tr.steps.every((step) => !(step instanceof AddMarkStep) || step.mark.type.name !== 'link'
-        || allows(step.mark.attrs.href, { defaultValidate, protocols, defaultProtocol }));
+    return allows(address, { defaultValidate, protocols, defaultProtocol }) ? address : null;
 }
 
-/** A new address for a part of a link leaves the link's id with the rest of it. */
-function keepLinkIds(tr, from, to) {
-    const linkIn = ({ marks }) => marks.find(({ type }) => type.name === 'link');
-    const idOf = (node) => linkIn(node)?.attrs.carve?.attrs?.id;
-    const rest = new Set();
-    tr.doc.resolve(from).parent.forEach((node, offset) => {
-        const pos = tr.doc.resolve(from).start() + offset;
-        if (pos < from || pos >= to) rest.add(idOf(node));
+/** A link over a part of another link or of formatted text splits it. The id stays with the part outside. */
+function keepMarkIds(tr, from, to) {
+    const $from = tr.doc.resolve(from);
+    const [inside, outside] = [[], []];
+    $from.parent.forEach((node, offset) => {
+        const pos = $from.start() + offset;
+        (pos >= from && pos < to ? inside : outside).push({ node, pos });
     });
-    tr.doc.nodesBetween(from, to, (node, pos) => {
-        if (!idOf(node) || !rest.has(idOf(node))) return;
-        const link = linkIn(node);
-        tr.addMark(Math.max(pos, from), Math.min(pos + node.nodeSize, to), link.type.create(withoutId(link)));
-    });
+    const idOf = ({ attrs }) => attrs.carve?.attrs?.id;
+    const same = (mark) => ({ node }) => node.marks.some((other) => other.type === mark.type && idOf(other) === idOf(mark));
+    for (const { node, pos } of inside) {
+        for (const mark of node.marks) {
+            // Formatting around the whole link stays in one piece.
+            if (!idOf(mark) || !outside.some(same(mark)) || (mark.type.name !== 'link' && inside.every(same(mark)))) continue;
+            tr.addMark(pos, pos + node.nodeSize, mark.type.create(withoutId(mark)));
+        }
+    }
     return tr;
 }
 
 /** An address pasted over selected text links that text. Tiptap's own handler for it comes after the rules for a cell, caption or title. */
 function pasteLink(editor, view, event, slice) {
-    const { selection, plugins } = view.state;
+    const { selection, selection: { from, to }, doc, schema, tr } = view.state;
     if (!(selection instanceof TextSelection) || selection.empty || holdsCells(slice) || !lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
-    // That handler reads lines as one text.
+    // A link cannot hold a footnote, for one, but can stand in an inline footnote.
+    let plain = true;
+    const notes = new Set();
+    doc.nodesBetween(from, to, (node) => {
+        if (!node.isInline) return;
+        plain &&= node.isText || ['image', 'hardBreak', 'carveSoftBreak'].includes(node.type.name);
+        notes.add(node.marks.some(({ type }) => type.name === 'carveInlineFootnote'));
+    });
+    if (!plain || notes.size > 1) return false;
+    // Tiptap reads lines as one text.
     let { content } = slice;
     for (let depth = 0; content.childCount === 1 && !content.firstChild.isLeaf; depth++) {
         // A comment copied as a whole is no text.
@@ -342,20 +364,9 @@ function pasteLink(editor, view, event, slice) {
         content = content.firstChild.content;
     }
     if (!content.childCount || !content.content.every((node) => node.isText)) return false;
-    const plugin = plugins.find(({ key }) => key.startsWith('handlePasteLink$'));
-    let handled = false;
-    let failure = null;
-    // An error inside would leave the editor capturing.
-    const tr = editor.captureTransaction(() => {
-        try {
-            handled = Boolean(plugin?.props.handlePaste?.call(plugin, view, event, slice));
-        } catch (error) {
-            failure = error;
-        }
-    });
-    if (failure) throw failure;
-    if (!handled || !tr || !allowedLink(editor, tr)) return false;
-    view.dispatch(keepLinkIds(tr, selection.from, selection.to));
+    const href = pastedAddress(editor, view, event, slice);
+    if (!href || !stock.setMark(schema.marks.link, { href })({ editor, view, state: view.state, tr, dispatch: () => undefined })) return false;
+    view.dispatch(keepMarkIds(tr, from, to));
     return true;
 }
 

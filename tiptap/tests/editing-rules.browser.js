@@ -6,8 +6,8 @@ import { CellSelection } from '@tiptap/pm/tables';
 import { ReplaceAroundStep } from '@tiptap/pm/transform';
 import { CarveKit, carveToProseMirror, serializeToCarve } from '../index.js';
 
-function check(source, edit, expected = source, options = {}) {
-    const editor = new Editor({ extensions: [CarveKit.configure(options)], content: carveToProseMirror(source, { engine }) });
+function check(source, edit, expected = source, options = {}, editorProps = {}) {
+    const editor = new Editor({ editorProps, extensions: [CarveKit.configure(options)], content: carveToProseMirror(source, { engine }) });
     document.body.append(editor.view.dom);
     const { view } = editor;
     const commands = new Proxy({}, { get: (_, command) => editor.commands[command] });
@@ -1240,6 +1240,37 @@ check('| [word](/old){#foo .x} | c |\n', ({ positions, commands, paste }) => {
     commands.setTextSelection({ from, to: from + 2 });
     paste('', 'https://example.com/');
 }, '| [wo](https://example.com/){.x}[rd](/old){#foo .x} | c |\n');
+check('| foo *bar baz*{#foo} | c |\n', ({ positions, commands, paste }) => {
+    const from = positions('text', 'foo ')[0];
+    commands.setTextSelection({ from, to: from + 7 });
+    paste('', 'https://example.com/');
+}, '| [foo *bar*](https://example.com/){* baz*}{#foo} | c |\n');
+check('| *foo bar baz*{#foo} | c |\n', ({ positions, commands, paste }) => {
+    const from = positions('text', 'foo bar baz')[0] + 4;
+    commands.setTextSelection({ from, to: from + 3 });
+    paste('', 'https://example.com/');
+}, '| *foo [bar](https://example.com/) baz*{#foo} | c |\n');
+// A host can dispatch on its own in Tiptap 3, each change once.
+let dispatched = 0;
+check('| word | c |\n', ({ select, paste }) => {
+    select('word', true);
+    dispatched = 0;
+    paste('', 'https://example.com/');
+    if (dispatched > 1) throw Error(`${dispatched} transactions`);
+}, '| [word](https://example.com/) | c |\n', {}, {
+    dispatchTransaction(tr) {
+        dispatched++;
+        this.updateState(this.state.apply(tr));
+    },
+});
+// A link cannot hold a footnote.
+for (const [length, saved] of [[8, '| ^[[https://example.com/](https://example.com/)] | c |\n'], [3, '| ^[[bar](https://example.com/)] blah | c |\n']]) {
+    check('| ^[bar] blah | c |\n', ({ positions, commands, paste }) => {
+        const from = positions('text', 'bar')[0];
+        commands.setTextSelection({ from, to: from + length });
+        paste('', 'https://example.com/');
+    }, saved);
+}
 check('| word | c |\n\n%% https://example.com/\n', ({ positions, select, copy, paste }) => {
     const [html, text] = copy(positions('carveComment')[0]);
     select('word', true);
