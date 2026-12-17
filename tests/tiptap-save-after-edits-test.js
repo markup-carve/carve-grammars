@@ -149,6 +149,12 @@ for (const [source, saved] of [
     for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
     editor.destroy()
 }
+// Also where the writer names the text beside the link.
+{
+    const json = carveToProseMirror('x [rt] y\n\n[rt]: /u\n', { engine })
+    json.content[0].content[1].text = 'r[t'
+    assert.strictEqual(serializeToCarve(json, { engine }), 'x [r\\[t][rt] y\n\n[rt]: /u\n')
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })

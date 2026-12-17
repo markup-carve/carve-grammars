@@ -424,6 +424,9 @@ function nodesOf(type, nodes, found = []) {
 }
 const linksOf = (nodes) => nodesOf('link', nodes);
 
+/** A paragraph with `node` inside a line. */
+const between = (node) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x ' }, node, { type: 'text', value: ' y' }] });
+
 /** Whether the top-level `child` of `tree` has a spelling. */
 function writable(engine, tree, child, options) {
     try {
@@ -564,8 +567,8 @@ function repairAlts(engine, tree, block, images, options) {
     const found = [undefined, (value) => value.replace(LINE_FEEDS, '\n'), spaced].some((way) => { others = way; return fits(); });
     images.forEach((image, at) => { image.alt = loaded[at]; });
     if (others && fits()) return;
-    const between = (alt) => writableBlock(engine, tree, {}, [{ type: 'text', value: 'x ' }, { type: 'image', alt }, { type: 'text', value: ' y' }], options);
-    for (const image of images) image.alt = [image.alt, image.alt.replace(LINE_FEEDS, '\n')].find(between) ?? spaced(image.alt);
+    const alone = (alt) => writable(engine, tree, between({ type: 'image', src: 'a', alt }), options);
+    for (const image of images) image.alt = [image.alt, image.alt.replace(LINE_FEEDS, '\n')].find(alone) ?? spaced(image.alt);
     // Something else is at fault, or the block needs the rest of the document.
     if (!found || fits()) return;
     // One only fails with what is beside it.
@@ -592,23 +595,26 @@ function repairAlts(engine, tree, block, images, options) {
  * `tree` in place.
  */
 /**
- * Gives refused `[name][]` and `[name]` references whose text is no longer the name the form that has both. A name with
+ * Gives the `[name][]` and `[name]` references whose text is no longer the name the form that has both. A name with
  * brackets has no spelling there, so such a reference becomes inline. Returns whether one changed.
  */
-function nameReferences(tree, diagnostics) {
-    let changed = false;
-    for (const { path } of diagnostics) {
-        const node = nodeAt(tree, String(path ?? '').replace(/\/key$/, ''));
-        if (!['link', 'image'].includes(node?.type)) continue;
+function nameReferences(engine, tree, diagnostics, options) {
+    // The writer can name the text beside a reference, so each one in the block is tried alone.
+    const blocks = new Set(diagnostics.map(({ path }) => nodeAt(tree, /^\/children\/\d+/.exec(String(path ?? ''))?.[0] ?? '')));
+    const refused = [...blocks].flatMap((block) => ['link', 'image'].flatMap((type) => nodesOf(type, [block])))
+        .filter(({ refForm }) => ['collapsed', 'shortcut'].includes(refForm))
+        .filter((node) => !writable(engine, tree, between(node), options));
+    for (const node of refused) {
+        const { key, namespace, refForm } = node;
+        node.refForm = 'full';
         const address = node.type === 'link' ? 'href' : 'src';
-        if (['collapsed', 'shortcut'].includes(node.refForm)) node.refForm = 'full';
-        else if (node.refForm === 'full' && String(path).endsWith('/key') && typeof node[address] === 'string') {
-            for (const field of ['key', 'namespace', 'refForm']) delete node[field];
-            node[address] = destination(node[address], node);
-        } else continue;
-        changed = true;
+        if (typeof node[address] !== 'string' || writable(engine, tree, between(node), options)) continue;
+        for (const field of ['key', 'namespace', 'refForm']) delete node[field];
+        node[address] = destination(node[address], node);
+        // Something else is at fault.
+        if (!writable(engine, tree, between(node), options)) Object.assign(node, { key, namespace, refForm });
     }
-    return changed;
+    return refused.some(({ refForm }) => !['collapsed', 'shortcut'].includes(refForm));
 }
 
 function writeAlts(engine, tree, options) {
@@ -640,7 +646,7 @@ function writeAlts(engine, tree, options) {
             }
             // Ends, since an alt text loses line feeds or whitespace each time.
             // A reference can be refused for an alt text beside it, so it comes after those.
-            if ([...alts].every(([image, alt]) => image.alt === alt) && !nameReferences(tree, error.diagnostics)) throw error;
+            if ([...alts].every(([image, alt]) => image.alt === alt) && !nameReferences(engine, tree, error.diagnostics, options)) throw error;
         }
     }
 }
