@@ -35,9 +35,10 @@ const all = (command, ...args) => (editor) => {
     editor.commands[command](...args)
 }
 
-// An alt text over two lines, as from a host's dialog, has no spelling for an image on a line of its own or in a cell.
+// An alt text over two lines, as from a host's dialog, has no spelling above a caption or in a cell.
 for (const [source, saved] of [
-    ['![a](a.png)\n', '![one two](a.png)\n'],
+    ['![a](a.png)\n', '![one\ntwo](a.png)\n'],
+    ['- ![a](a.png)\n', '- ![one\n  two](a.png)\n'],
     ['![a](a.png)\n^ Cap\n', '![one two](a.png)\n^ Cap\n'],
     ['| ![a](a.png) | b |\n', '| ![one two](a.png) | b |\n'],
     ['x ![a](a.png) y\n', 'x ![one\ntwo](a.png) y\n'],
@@ -51,7 +52,8 @@ for (const [source, saved] of [
 
 // Only the image changes, also when the writer refuses the whole document for it.
 for (const [source, alt, saved] of [
-    ['{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![a](a.png)\n', 'one\n\ntwo', '{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![one two](a.png)\n'],
+    ['{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![a](a.png)\n', 'one\n\ntwo', '{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![one\ntwo](a.png)\n'],
+    ['![a](a.png)\n', 'a\n| q |\nb', '![a | q | b](a.png)\n'],
     ['x ![a](a.png) y\n', 'one\n  two\n\nthree', 'x ![one\ntwo\nthree](a.png) y\n'],
     // A line that would start a table, also only with the text behind the image.
     ['x ![a](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| b', 'x ![a | b](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
@@ -74,7 +76,10 @@ for (const [alt, saved] of [['a\n\nb', 'a\nb'], ['a\n| q |\nb', 'a | q | b']]) {
 // One that is only named beside another image, or while a third one is repaired, stays as it is.
 for (const [source, edit, saved] of [
     ['x ![a](a.png) y ![c\nd](b.png) z\n', ([first]) => { first.attrs.alt = 'a\n| q |\nb' }, 'x ![a | q | b](a.png) y ![c\nd](b.png) z\n'],
-    ['`a` ![c\nd](a.png) x\n\n![b](b.png)\n', ([, second], code) => { second.attrs.alt = 'a\nb'; code.text = 'a\n\nb' }, '`a\nb` ![c\nd](a.png) x\n\n![a b](b.png)\n'],
+    ['x ![a](a.png) |\n![c\nd](b.png) y\n', ([first]) => { first.attrs.alt = 'a\n| b' }, 'x ![a | b](a.png) |\n![c\nd](b.png) y\n'],
+    ['`a` x\n\nx ![e](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', ([first], code) => { first.attrs.alt = 'e\n| f'; code.text = 'a\n\nb' }, '`a\nb` x\n\nx ![e | f](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
+    ['x ![e](c) |\n![a\n| b](a) ![c\nd](b) |\n', ([first]) => { first.attrs.alt = 'e\n| f' }, 'x ![e | f](c) |\n![a\n| b](a) ![c\nd](b) |\n'],
+    ['`a` ![c\nd](a.png) x\n\n![b](b.png)\n', ([, second], code) => { second.attrs.alt = 'a\nb'; code.text = 'a\n\nb' }, '`a\nb` ![c\nd](a.png) x\n\n![a\nb](b.png)\n'],
 ]) {
     const json = carveToProseMirror(source, { engine })
     const nodes = json.content.flatMap(({ content }) => content)

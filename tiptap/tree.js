@@ -865,7 +865,7 @@ function detachReferences(tree, { defined, captions }) {
             for (const key of ['key', 'namespace', 'refForm']) delete node[key];
             for (const key of ['href', 'src']) if (node[key] !== undefined) node[key] = destination(node[key], node);
             // On one line now, the image can be a block of its own.
-            if (node.type === 'image' && parent?.type === 'paragraph') Object.assign(parent, withRole(parent, captions.has(parent), parent.caption !== undefined));
+            if (node.type === 'image' && parent?.type === 'paragraph') Object.assign(parent, withRole(parent, captions.has(parent), parent.caption !== undefined, parent.caption !== undefined));
         }
     }
 }
@@ -1112,7 +1112,7 @@ function saveBlockOf(pm, ctx, ptr) {
         case 'carveLineBlock': return { type: 'line_block', ...treeFields(carve), children: saveBlocks(pm.content ?? [], ctx, ptr).flatMap((line) => (ctx.fed || (hasInnerBreak(line) && !ctx.whole.has(line)) ? splitLine(line, ctx) : [line])) };
         case 'table': return saveTable(pm, ctx, ptr);
         // A block image, as Tiptap's Image extension makes by default, is an image paragraph (C2-A-136, C2-H-020).
-        case 'image': return { type: 'paragraph', role: 'image', children: [saveLeaf(pm, ctx, ptr)] };
+        case 'image': return withRole({ type: 'paragraph', role: 'image', children: [saveLeaf(pm, ctx, ptr)] }, false);
         default: throw new TypeError(`proseMirrorToTree: no Carve node for the ProseMirror node "${pm.type}"`);
     }
 }
@@ -1204,7 +1204,7 @@ function saveTextblock(pm, ctx, ptr) {
     if (carve.$loose === true) ctx.whole.add(node);
     else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved) || (ctx.cellLine === pm && ctx.dataTable), ctx.caption);
     if (node.type !== 'paragraph') return node;
-    const out = withRole(node, ctx.caption || loadedInline(saved), ctx.figureLine === pm || (carve.$anyForm === true && node.role !== undefined));
+    const out = withRole(node, ctx.caption || loadedInline(saved), ctx.figureLine === pm || (carve.$anyForm === true && node.role !== undefined), ctx.figureLine === pm);
     if (ctx.caption) ctx.captions.add(out);
     return out;
 }
@@ -1438,13 +1438,14 @@ function loadedInline(saved) {
 }
 
 /** The editor edits the content, so the role follows it: one image or display math, with at most blank text beside it. */
-function withRole({ role: loaded, ...node }, inline, anyForm = false) {
+export function withRole({ role: loaded, ...node }, inline, anyForm = false, captioned = false) {
     // The role paragraph's source cannot hold the blank text.
     const kept = node.children.filter((child) => !isBlankText(child));
     const only = roleTarget(kept, anyForm);
     if (only === undefined) return node;
     // A loaded role stays with its shape. An image alone in a caption is inline content there. `$inline` is a loaded paragraph without one, such as a wrapped reference label (C2-B-197).
-    const role = only.type === loaded || (onOneLine(only) && !inline)
+    // Over several lines it is inline content (C2-B-197, C2-B-198). Only above a caption the role stays, since the figure needs it.
+    const role = (only.type === loaded && (captioned || !overLines(only))) || (onOneLine(only) && !inline)
         ? only.type : undefined;
     return role === undefined ? node : { ...node, role, children: kept };
 }
@@ -1462,8 +1463,10 @@ function roleTarget([first, ...rest], anyForm) {
 
 /** Whether the node has a one-line spelling that the reader promotes. */
 function onOneLine(node) {
-    return node.type === 'math' ? !node.value.includes('\n') : node.refForm !== 'shortcut' && !(node.alt ?? '').includes('\n');
+    return !overLines(node) && (node.type === 'math' || node.refForm !== 'shortcut');
 }
+
+const overLines = (node) => (node.type === 'math' ? node.value : node.alt ?? '').includes('\n');
 
 function saveContainer(pm, ctx, ptr) {
     const { tree, owned } = TREE_OF_CONTAINER.get(pm.type);
@@ -1916,6 +1919,9 @@ function textMetadata(mark, ctx) {
     return metadata;
 }
 
+// The lookbehind keeps a long run of spaces without a line feed linear.
+const ALT_LINE_FEEDS = /(?<![ \t])[ \t]*\n[ \t\n]*/g;
+
 function saveLeafOf(pm, ctx, ptr) {
     const host = ctx.mapping.nodes.get(pm.type);
     if (host !== undefined) return saveMapped(pm, host, 'inline', ctx, ptr);
@@ -1936,6 +1942,8 @@ function saveLeafOf(pm, ctx, ptr) {
                 const value = pm.attrs?.[attr];
                 if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : value;
             }
+            // A source line has no space at its ends, and a blank one would end the paragraph (C2-A-136).
+            if (node.alt?.includes('\n')) node.alt = node.alt.replace(ALT_LINE_FEEDS, '\n');
             return node;
         }
         case 'carveMath': return { type: 'math', ...treeFields(carve), display: pm.attrs?.display === true, value: pm.attrs?.value ?? '' };
