@@ -823,6 +823,13 @@ for (const [side, expected] of [[0, '***\n\n![a](a.png)\n^ Cap\n\nBody\n'], [1, 
         commands.insertContent([{ type: 'horizontalRule' }]);
     }, expected);
 }
+// A symbol over a figure's image and the start of its caption.
+for (const [side, expected] of [[0, ':smile:\n\nthor\n\nBody\n'], [1, '![a](a.png)\n\n:smile:\n\nthor\n\nBody\n']]) {
+    check('![a](a.png)\n^ Author\n\nBody\n', ({ positions, commands }) => {
+        const [symbol] = carveToProseMirror(':smile:\n', { engine }).content[0].content;
+        commands.insertContentAt({ from: positions('image')[0] + side, to: positions('text', 'Author')[0] + 2 }, symbol);
+    }, expected);
+}
 // An image's line made a paragraph first takes no text either.
 for (const command of [(chain) => chain.setParagraph(), (chain) => chain.setHeading({ level: 2 })]) {
     check('![a](a.png)\n^ Cap\n\nBody\n', ({ editor, positions, commands }) => {

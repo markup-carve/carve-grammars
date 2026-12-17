@@ -3,9 +3,9 @@ import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
-import { besideFigureAt, figureDepth, outsideFigure, pasteAcrossFigure } from './figure-edits.js';
+import { besideFigureAt, figureDepth, holdsOther, outsideFigure, pasteAcrossFigure } from './figure-edits.js';
 import { migrateProseMirrorJson } from './migrate.js';
-import { behindSource, sourceSelected } from './source-view.js';
+import { behindSource, inEditor, sourceSelected } from './source-view.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
 
 /** Blocks whose text readers do not see. Commands pass over them. */
@@ -75,7 +75,8 @@ function insertAcross({ state, tr, dispatch }, { from, to }, content, inline, { 
     // Not the state's: an earlier step of the same command can have changed the document.
     const { doc } = tr;
     const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
-    if (to <= $from.after(figureDepth($from)) || !$to.parent.isTextblock) return false;
+    // Up to the figure's own caption the stock command writes text, but loses another inline node to the image's line.
+    if (!$to.parent.isTextblock || (to <= $from.after(figureDepth($from)) && ($from.sameParent($to) || !holdsOther(inline)))) return false;
     if (!dispatch) return true;
     // Plain text goes in as it is, as in the stock command.
     const literal = typeof content === 'string' && inline.content.every((node) => node.isText && !node.marks.length);
@@ -188,6 +189,16 @@ export const CarveBlockCommands = Extension.create({
         return {
             joinBackward: joining('joinBackward', -1),
             joinForward: joining('joinForward', 1),
+            blur: () => (props) => {
+                const { editor, view } = props;
+                // The field of a block can have the focus in place of the text.
+                requestAnimationFrame(() => {
+                    if (editor.isDestroyed) return;
+                    const { activeElement } = view.root;
+                    if (inEditor(view, activeElement)) activeElement.blur();
+                });
+                return stock.blur()(props);
+            },
             insertContentAt: (given, value, options) => (props) => {
                 const content = migrateProseMirrorJson(value);
                 // Content goes behind a selected block whose text readers do not see, not over it. Stock commands name the

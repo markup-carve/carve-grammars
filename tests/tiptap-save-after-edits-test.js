@@ -2,7 +2,7 @@ import assert from 'node:assert'
 import { Window } from 'happy-dom'
 
 const window = new Window()
-for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'KeyboardEvent']) {
+for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'KeyboardEvent', 'requestAnimationFrame']) {
     if (globalThis[name] === undefined) {
         Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name], configurable: true, writable: true })
     }
@@ -53,6 +53,19 @@ const all = (command, ...args) => (editor) => {
     document.getSelection().setBaseAndExtent(text, 4, text, 4)
     editor.view.dom.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'F5', bubbles: true }))
     assert.ok(editor.state.selection.empty && editor.state.selection.$from.parentOffset === 4, String(editor.state.selection.from))
+    editor.destroy()
+}
+
+// The editor's blur command also takes the focus from a field.
+{
+    const editor = open('%% one\n\nText\n')
+    const field = editor.view.dom.querySelector('textarea.carve-source')
+    field.focus()
+    await null
+    editor.commands.blur()
+    await new Promise((done) => { requestAnimationFrame(() => setTimeout(done)) })
+    assert.notStrictEqual(document.activeElement, field)
+    assert.strictEqual(editor.isFocused, false)
     editor.destroy()
 }
 

@@ -77,7 +77,7 @@ export function focusSource({ view, state }) {
 const watched = new WeakSet();
 
 /** Whether `target` is the text of the editor or a control of a field in it. */
-function inEditor(view, target) {
+export function inEditor(view, target) {
     if (target === view.dom) return true;
     for (let at = target; at && at !== view.dom; at = at.parentNode) if (watched.has(at)) return view.dom.contains(at);
     return false;
