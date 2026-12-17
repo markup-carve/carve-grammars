@@ -37,25 +37,27 @@ export function outsideFigure(doc, position, content) {
     let fits = true;
     content.forEach(child => { fits &&= media(child) || comment(child) || child.type.name === 'carveSoftBreak'; });
     if (fits || !content.firstChild.isInline || content.firstChild.type.name === 'hardBreak') return null;
-    if (from < to) return $from.parentOffset === 0 ? { from: $from.before(depth), to: $from.after(depth) } : null;
+    if (from < to) return $from.parentOffset === 0 ? { from: $from.before(depth), to: $from.after(depth), rest: $from.parent.content.cut(to - $from.start()) } : null;
     const at = $from.parentOffset ? $from.after(depth) : $from.before(depth);
-    return { from: at, to: at };
+    return { from: at, to: at, rest: Fragment.empty };
 }
 
-export function besideFigure(view, text) {
+/** Writes text beside the figure of the caret, or over what is selected in its media line. */
+export function besideFigure(view, text, over = Boolean(text)) {
     const { selection, schema, tr } = view.state;
-    const { $from } = selection;
+    const { $from, $to, empty } = selection;
     const depth = figureDepth($from);
-    if (!depth || (!selection.empty && !(selection instanceof NodeSelection))) return false;
-    // Text typed over the selected image or formula stands in place of the figure.
-    if (!selection.empty && $from.parentOffset === 0 && text) {
-        tr.replaceWith($from.before(depth), $from.after(depth), schema.nodes.paragraph.create(null, schema.text(text)));
-        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, $from.before(depth) + 1 + text.length)).scrollIntoView());
-        return true;
+    if (!depth || !$from.sameParent($to) || (!empty && !over)) return false;
+    const words = Fragment.from(text ? schema.text(text, view.state.storedMarks) : null);
+    const paragraph = schema.nodes.paragraph.create(null, words);
+    let at = $from.before(depth);
+    // Without its image or formula there is no figure; the comments of the line stay.
+    if (!empty && $from.parentOffset === 0) tr.replaceWith(at, $from.after(depth), paragraph.copy(words.append($to.parent.content.cut($to.parentOffset))));
+    else {
+        if (!empty) tr.delete($from.pos, $to.pos);
+        if ($from.parentOffset) at = tr.mapping.map($from.after(depth));
+        tr.insert(at, paragraph);
     }
-    if (!selection.empty) return false;
-    const at = $from.parentOffset ? $from.after(depth) : $from.before(depth);
-    tr.insert(at, schema.nodes.paragraph.create(null, text ? schema.text(text, view.state.storedMarks) : null));
     view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1 + text.length)).scrollIntoView());
     return true;
 }

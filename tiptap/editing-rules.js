@@ -237,7 +237,7 @@ export const CarveEditingRules = Extension.create({
                         return true;
                     },
                     compositionstart(view) {
-                        if (view.editable && view.state.selection.empty) besideFigure(view, '');
+                        if (view.editable) besideFigure(view, '', true);
                         return false;
                     },
                 },

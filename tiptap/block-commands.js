@@ -144,7 +144,7 @@ export const CarveBlockCommands = Extension.create({
                 const content = migrateProseMirrorJson(value);
                 const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
-                return outside ? stock.insertContentAt(outside, { type: 'paragraph', content: inline.toJSON() }, options)(props)
+                return outside ? stock.insertContentAt(outside, { type: 'paragraph', content: inline.append(outside.rest).toJSON() }, options)(props)
                     : stock.insertContentAt(position, content, options)(props);
             },
             clearNodes: () => (props) => {

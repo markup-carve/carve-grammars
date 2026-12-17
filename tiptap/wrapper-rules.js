@@ -106,14 +106,27 @@ function retainedBlocks(tr, positions, wrapper, start, taken) {
             const at = mapped.deletedAcross ? null : tr.doc.resolve(mapped.pos);
             if (at && (node.isTextblock ? at.parent.isTextblock : at.parent.type === node.type)) now = at.before();
         }
+        if (now === undefined && node.isLeaf) {
+            // So does changing the text of a raw block; one behind a deleted block is another block.
+            const at = tr.mapping.map(pos);
+            const candidate = tr.doc.nodeAt(at);
+            if (candidate?.type === node.type && !holds(tr.before, candidate)) now = at;
+        }
         // The anchor rules give this block its own id back.
         if (now !== undefined && node.isTextblock && authored(node)?.id && !authored(tr.doc.nodeAt(now))?.id) taken.add(now);
         if (now !== undefined) add(now);
         return !node.isTextblock;
     });
     // An empty block is not saved, so it stands for the wrapper only when there is no other.
-    if (found.length || empty === null) return found.length || !unheld ? found : null;
-    return [empty];
+    if (found.length) return found;
+    if (unheld) return null;
+    return empty === null ? [] : [empty];
+}
+
+function holds(doc, node) {
+    let found = false;
+    doc.descendants(child => { found ||= child === node; });
+    return found;
 }
 
 // Carve writes these also without content. An empty list or definition list is not written.

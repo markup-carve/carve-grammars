@@ -1,3 +1,4 @@
+import { closeHistory } from '@tiptap/pm/history';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, Selection } from '@tiptap/pm/state';
 
@@ -47,6 +48,7 @@ export function focusSource({ view, state }) {
 
 export function sourceField({ node, editor, getPos }, label) {
     let current = node;
+    let entered = false;
     const field = document.createElement('textarea');
     field.className = 'carve-source';
     field.spellcheck = false;
@@ -66,7 +68,10 @@ export function sourceField({ node, editor, getPos }, label) {
         const pos = position();
         if (!editor.isEditable || pos === null || value === current.attrs.value) return;
         // As a replacement, not an attribute step, so the history joins what is typed in one go.
-        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, value }));
+        const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, value });
+        // Two fields next to each other are two undo steps.
+        editor.view.dispatch(entered ? closeHistory(tr) : tr);
+        entered = false;
     };
     const render = (updated = current) => {
         current = updated;
@@ -86,7 +91,10 @@ export function sourceField({ node, editor, getPos }, label) {
         view.focus();
         view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
     };
-    field.addEventListener('focus', () => { field.readOnly = !editor.isEditable; });
+    field.addEventListener('focus', () => {
+        field.readOnly = !editor.isEditable;
+        entered = true;
+    });
     // The editor can turn read-only while the field has the focus.
     const sync = () => render();
     editor.on('update', sync);
@@ -101,7 +109,7 @@ export function sourceField({ node, editor, getPos }, label) {
         // The document's history holds these edits; the browser's own would undo them a second time.
         if (history) {
             if (typeof editor.commands[history] !== 'function') return;
-            editor.commands[history]();
+            if (editor.isEditable) editor.commands[history]();
         } else if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
         else if (event.key === 'Escape') leave(0);
         else if (start !== end) return;

@@ -626,6 +626,46 @@ check(figure, ({ positions, commands }) => {
     commands.setNodeSelection(positions('image')[0]);
     commands.insertContent('New');
 }, 'New\n');
+// A range over the image, as Shift and an arrow key make it, is replaced like the selected image.
+check(figure, ({ positions, commands, view }) => {
+    const at = positions('image')[0];
+    commands.setTextSelection({ from: at, to: at + 1 });
+    view.someProp('handleTextInput', handler => handler(view, at, at + 1, 'New'));
+}, 'New\n');
+// The comment lines of a replaced image stay.
+for (const write of [({ view }, at) => view.someProp('handleTextInput', handler => handler(view, at, at + 1, 'New')), ({ commands }) => commands.insertContent('New')]) {
+    check('![a](a.png)\n%% why\n^ Cap\n', (tools) => {
+        const at = tools.positions('image')[0];
+        tools.commands.setNodeSelection(at);
+        write(tools, at);
+    }, 'New\n%% why\n');
+}
+// A wrapper's id stays with a raw block changed in the same chain, and no id goes to an empty paragraph nobody saves.
+check('{#r}\n> ```=html\n> <b>x</b>\n> ```\n', ({ editor, positions }) => {
+    editor.chain().setNodeSelection(positions('carveRawBlock')[0]).updateAttributes('carveRawBlock', { value: 'changed\n' }).toggleBlockquote().run();
+}, '{#r}\n```=html\nchanged\n```\n');
+check('{#q}\n> %% note\n>\n> Text\n', ({ editor, positions }) => {
+    const at = positions('text', 'Text')[0];
+    editor.commands.deleteRange({ from: at, to: at + 4 });
+    editor.chain().selectAll().clearNodes().run();
+}, '{#q}\n> %% note\n');
+// Each field has undo steps of its own, and none in a read-only editor.
+check('%% one\n\n```=html\ntwo\n```\n', ({ view, editor }) => {
+    const fields = [...view.dom.querySelectorAll('textarea.carve-source')];
+    const write = (field, value) => {
+        field.focus();
+        field.value = value;
+        field.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+    const undo = () => fields[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    write(fields[0], 'one!');
+    write(fields[1], 'two!\n');
+    editor.setEditable(false);
+    undo();
+    if (fields[1].value !== 'two!\n') throw Error('undo changed a read-only document');
+    editor.setEditable(true);
+    undo();
+}, '%% one!\n\n```=html\ntwo\n```\n');
 // A symbol a transaction puts into the line itself is refused.
 check(figure, ({ positions, view }) => {
     view.dispatch(view.state.tr.insert(positions('image')[0] + 1, view.state.schema.nodeFromJSON(symbol)));
