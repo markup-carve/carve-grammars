@@ -1,5 +1,5 @@
 import { restoreHeaders } from './table-headers.js';
-import { formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror } from './tree.js';
+import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -425,7 +425,7 @@ function linksOf(nodes, found = []) {
  * the address of that heading. Another becomes an inline link to the address it had. Repairs `tree` in place.
  * Only a parser tells the two apart.
  */
-function writeSpellable(engine, tree, { write: options, parse, unsure }) {
+function writeSpellable(engine, tree, { write: options, parse, unsure }, original) {
     let error;
     try {
         return writeLineFeeds(engine, tree, options);
@@ -444,12 +444,12 @@ function writeSpellable(engine, tree, { write: options, parse, unsure }) {
     for (const { key, href } of linksOf([engine.parse(writeLineFeeds(engine, tree, options), parse)])) {
         if (key !== undefined && href !== undefined) addresses.set(key, href);
     }
+    const loaded = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
     for (const [link, href] of lost) {
-        link.href = unsure.has(link) ? undefined : addresses.get(link.key);
+        link.href = !unsure.has(link) || loaded.has(`${link.key}\n${href}`) ? addresses.get(link.key) : undefined;
         if (link.href !== undefined) continue;
-        // A destination holds no whitespace (C2-I-067), an id can.
-        link.href = href.replace(/[ \t\n]/g, encodeURIComponent);
         for (const field of ['key', 'namespace', 'refForm']) delete link[field];
+        link.href = destination(href, link);
     }
     return writeLineFeeds(engine, tree, options);
 }
@@ -508,7 +508,8 @@ export function serializeToCarve(doc, options = {}) {
     const explicit = new Set();
     const formats = new Map();
     const given = requireEngine(options.engine, ['write']);
-    const { tree, origins, unsure } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
+    const unsure = new WeakSet();
+    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats, unsure });
     const settings = { ...options, unsure };
     tightenLists(tree);
     const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
@@ -537,7 +538,7 @@ function serializeTree(tree, origins, engine, options) {
     }
     let full;
     try {
-        full = writeSpellable(engine, tree, options);
+        full = writeSpellable(engine, tree, options, original);
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {

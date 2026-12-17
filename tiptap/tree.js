@@ -818,13 +818,12 @@ export function proseMirrorToTree(doc, options = {}) {
 /**
  * The tree of `doc`; for each top-level block the index of the loaded block it came from
  * (`undefined` for a block the editor added); by tree path, the JSON pointer of the ProseMirror
- * node or mark each tree node came from (`pointers`); the attributes the save did not read; and the
- * reference links whose address may not be the loaded one (`unsure`).
+ * node or mark each tree node came from (`pointers`); and the attributes the save did not read.
  */
 export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), unsure: new WeakSet(), caption: false };
+    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), unsure: options.unsure, caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -844,7 +843,7 @@ export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     const tree = { type: 'document', ...treeFields(carveOf(doc)), astVersion: '3.0', children: freeComments(children, ctx) };
     detachReferences(tree, ctx);
     ctx.from.set(tree, '');
-    return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(doc, ctx.mapping), unsure: ctx.unsure };
+    return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(doc, ctx.mapping) };
 }
 
 /** A link or abbreviation whose definition an edit removed keeps its destination or text (C2-A-077, C2-A-079). */
@@ -1147,7 +1146,7 @@ function splitLine(line, ctx) {
             for (const ancestor of ancestors) {
                 if (ancestor.copy === null) {
                     ancestor.copy = tag({ ...ancestor.node, children: [] }, ctx, ctx.from.get(ancestor.node));
-                    for (const noted of [ctx.defined, ctx.unsure]) if (noted.has(ancestor.node)) noted.add(ancestor.copy);
+                    for (const noted of [ctx.defined, ctx.unsure]) if (noted?.has(ancestor.node)) noted.add(ancestor.copy);
                     if (ancestor.written && ancestor.copy.attrs?.id !== undefined) {
                         const { id: _id, ...attrs } = ancestor.copy.attrs;
                         if (Object.keys(attrs).length > 0) ancestor.copy.attrs = attrs;
@@ -1813,7 +1812,7 @@ const DESTINATION_SPACE = /[ \t\r\n]/;
  * elsewhere (C2-M-050). A lone CR is no line ending (C2-B-010): a parsed destination can hold one and keeps it.
  * A reference keeps the address it resolved to, as a heading id can hold a space.
  */
-function destination(url, node) {
+export function destination(url, node) {
     if (node.key !== undefined || typeof url !== 'string' || !/[ \t\n]/.test(url)) return url;
     let start = 0;
     let end = url.length;
@@ -1834,8 +1833,13 @@ function markNode(mark, ctx) {
     if (node.type === 'link' && node.key !== undefined) {
         const address = mark.attrs.carve.$address;
         // JSON from an older version of the kit does not tell whether the address is the loaded one.
-        if (address === undefined) ctx.unsure.add(node);
-        else if (address !== (node.href ?? null)) for (const key of ['key', 'namespace', 'refForm']) delete node[key];
+        if (address === undefined) ctx.unsure?.add(node);
+        // Tiptap empties an address whose scheme it does not allow.
+        else if (!node.href && address) node.href = address;
+        else if (node.href && address !== node.href) {
+            for (const key of ['key', 'namespace', 'refForm']) delete node[key];
+            node.href = destination(node.href, node);
+        }
     }
     return node;
 }

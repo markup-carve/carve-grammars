@@ -81,6 +81,19 @@ const all = (command, ...args) => (editor) => {
     // A definition in an included file is not one of the document.
     saves('# Head\n\nx [Head][] y\n\n{{ inc.crv }}\n', remove, 'x [Head](#Head) y\n\n{{ inc.crv }}\n',
         { parse: { includes: () => ({ id: 'inc.crv', text: '[Head]: /other\n\nin [Head][] z\n' }) } })
+    // Tiptap empties an address it does not allow, here on the way through its HTML. The reference stays.
+    const throughHtml = (editor) => { editor.commands.setContent(editor.getHTML()) }
+    saves('[T][k]\n\n[k]: doi:10.1000/foo\n', throughHtml, '[T][k]\n\n[k]: doi:10.1000/foo\n')
+    // JSON from a kit that did not note the address: the source tells that it was not changed.
+    {
+        const source = '{#a}\n# Head\n\nx [t][Head] end\n'
+        const editor = open(source)
+        newId(editor)
+        const old = JSON.parse(JSON.stringify(editor.getJSON(), (name, value) => (name === '$address' ? undefined : value)))
+        assert.strictEqual(serializeToCarve(old, { engine, source }), '{#b}\n= Head\n\nx [t][Head] end\n')
+        structuredClone(proseMirrorToTreeWithOrigins(editor.getJSON()))
+        editor.destroy()
+    }
     // Without a parser nothing tells whether the heading is still there.
     const editor = open('{#a}\n# Head\n\nx [t][Head] end\n')
     newId(editor)
