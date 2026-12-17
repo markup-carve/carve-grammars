@@ -441,13 +441,21 @@ function writable(engine, tree, child, options) {
 function headingPlaces(blocks) {
     const places = new Map();
     const visit = (node, path) => {
-        if (Array.isArray(node)) return node.forEach((child, at) => visit(child, `${path}/${child?.type === 'footnote' ? `^${child.key}` : at}`));
+        if (Array.isArray(node)) {
+            // A note by its key and, for a second one of that key, its count.
+            const seen = new Map();
+            return node.forEach((child, at) => {
+                if (child?.type !== 'footnote') return visit(child, [...path, at]);
+                seen.set(child.key, (seen.get(child.key) ?? -1) + 1);
+                visit(child, [...path, ['^', child.key, seen.get(child.key)]]);
+            });
+        }
         if (node === null || typeof node !== 'object') return;
-        const address = node.type === 'heading' ? `#${node.attrs?.id ?? node.generatedId}` : null;
-        if (address !== null && !places.has(address)) places.set(address, path);
-        for (const [key, value] of Object.entries(node)) if (key !== 'attrs' && value !== null && typeof value === 'object') visit(value, `${path}/${key}`);
+        const id = node.type === 'heading' ? node.attrs?.id ?? node.generatedId : undefined;
+        if (typeof id === 'string' && !places.has(`#${id}`)) places.set(`#${id}`, JSON.stringify(path));
+        for (const [key, value] of Object.entries(node)) if (key !== 'attrs' && value !== null && typeof value === 'object') visit(value, [...path, key]);
     };
-    visit(withoutUnusedNotes(blocks), '');
+    visit(withoutUnusedNotes(blocks), []);
     return places;
 }
 
