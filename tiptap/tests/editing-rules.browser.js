@@ -1031,12 +1031,25 @@ for (const change of [false, true]) {
         if (/>secret</.test(html) || !html.includes('Text')) throw Error(html);
     });
 }
-// A copied comment shows also when a plugin rebuilds the copy, which touches the blocks around it.
-check('One\n\n%% secret\n\n= Two\n', ({ editor, commands, positions, copy }) => {
-    editor.registerPlugin(new Plugin({ props: { transformCopied: (slice) => new Slice(Fragment.from([...slice.content.content]), slice.openStart, slice.openEnd) } }));
-    const copied = copy(positions('text', 'One')[0] + 3, positions('text', 'Two')[0]);
-    if (!copied.every((part) => /secret/.test(part.replace(/data-carve-value="[^"]*"/g, '')))) throw Error(`copied ${copied}`);
-}, 'One\n\n%% secret\n\n= Two\n');
+// A copied comment shows also when a plugin rebuilds or changes the copy, which touches the blocks around it.
+for (const change of [(node) => node, (node) => (node.type.name === 'heading' ? node.type.create({ ...node.attrs, level: 3 }, node.content) : node)]) {
+    check('One\n\n%% secret\n\n= Two\n', ({ editor, commands, positions, copy }) => {
+        const transformCopied = (slice) => new Slice(Fragment.from(slice.content.content.map(change)), slice.openStart, slice.openEnd);
+        editor.registerPlugin(new Plugin({ props: { transformCopied } }));
+        const copied = copy(positions('text', 'One')[0] + 3, positions('text', 'Two')[0]);
+        if (!copied.every((part) => /secret/.test(part.replace(/data-carve-value="[^"]*"/g, '')))) throw Error(`copied ${copied}`);
+    });
+}
+// The host's serializer can write with the one it found.
+check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
+    const found = view.someProp('clipboardSerializer');
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer: { serializeFragment: (...args) => found.serializeFragment(...args) } } }));
+    for (let time = 0; time < 2; time++) {
+        commands.selectAll();
+        const [html] = copy();
+        if (/>secret</.test(html) || !html.includes('data-carve-value="secret"') || !html.includes('Text')) throw Error(html);
+    }
+});
 // A serializer can add to an element that holds an earlier copy.
 check('%% secret\n\nText\n', ({ view }) => {
     const target = document.createElement('div');

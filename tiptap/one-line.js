@@ -239,6 +239,9 @@ const unseen = perNode((node) => {
     return (node.type.name === 'paragraph' || holdsHidden(node)) && node.content.content.every(unseen);
 });
 
+/** The same, where an empty block of any kind shows nothing either. */
+const blank = perNode((node) => unseen(node) || (!node.type.spec.tableRole && !node.isAtom && node.content.content.every(blank)));
+
 /** The blocks of a copy, without the ones around it and those the selection only touches. */
 function copiedBlocks(slice, selection) {
     const { openStart, openEnd } = slice;
@@ -324,18 +327,24 @@ const HIDDEN = ['comment', 'raw_block', 'frontmatter'].map((type) => `pre[data-c
 export function copySerializer(editor) {
     // By content, since a host's plugin can serialize other content, or the same, on the way.
     const noted = new WeakMap();
-    let last = [];
+    let writing = false;
     const serializer = {
         serializeFragment(fragment, ...rest) {
-            // Content that a host changed after the note has no open sides here.
-            const same = noted.get(fragment) ?? last.find(({ content }) => content.eq(fragment))?.hide;
-            const hide = same ?? !fragment.content.every(unseen);
+            // Content that a host changed after the note has no open sides here, where the blocks around it are empty.
+            const hide = noted.get(fragment) ?? !fragment.content.every(blank);
             // A host can pass an element that holds an earlier copy.
             const earlier = new Set(rest[1]?.querySelectorAll('*'));
             const { schema, view } = editor;
-            const host = view.someProp('clipboardSerializer', (other) => (other === serializer ? undefined : other));
-            const dom = (host ?? DOMSerializer.fromSchema(schema)).serializeFragment(fragment, ...rest);
-            if (!hide) return dom;
+            // The host's own can write with the one it found here.
+            const host = writing ? null : view.someProp('clipboardSerializer', (other) => (other === serializer ? undefined : other));
+            writing = true;
+            let dom;
+            try {
+                dom = (host ?? DOMSerializer.fromSchema(schema)).serializeFragment(fragment, ...rest);
+            } finally {
+                writing = host === null;
+            }
+            if (!hide || host === null) return dom;
             for (const block of dom.querySelectorAll(HIDDEN)) {
                 if (earlier.has(block)) continue;
                 block.setAttribute('data-carve-value', htmlText(block));
@@ -351,11 +360,9 @@ export function copySerializer(editor) {
     };
     const noteCopy = (slice, { selection }) => {
         const hide = !copiedBlocks(slice, selection).every(unseen);
-        last = [];
         // The view leaves out blocks around the copy that are open on both sides.
         for (let { content } = slice; ; content = content.firstChild.content) {
             noted.set(content, hide);
-            last.push({ content, hide });
             if (content.childCount !== 1) return;
         }
     };
