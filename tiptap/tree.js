@@ -362,9 +362,11 @@ export function treeToProseMirror(tree, options = {}) {
             if (!state.mapping.nodes.has(node.type) || state.mapping.nodes.get(node.type).carve === true) node.attrs = { ...node.attrs, carve: { ...node.attrs?.carve, $index: index } };
         }
     }
+    // The parser dropped the CR of each line ending, so one that is left before a line feed is content.
+    const literalCr = content.some((node) => withoutCrLf(node, state.mapping) !== node);
     return {
         type: 'doc',
-        attrs: { carve: carveAttr(fields(tree, ['children'])) },
+        attrs: { carve: carveAttr({ ...fields(tree, ['children']), ...(literalCr ? { $literalCr: true } : {}) }) },
         content,
     };
 }
@@ -819,9 +821,9 @@ export function proseMirrorToTree(doc, options = {}) {
  * (`undefined` for a block the editor added); by tree path, the JSON pointer of the ProseMirror
  * node or mark each tree node came from (`pointers`); and the attributes the save did not read.
  */
-export function proseMirrorToTreeWithOrigins(doc, options = {}) {
-    if (doc?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
-    doc = withoutCrLf(doc, mappingOf(options.mapping));
+export function proseMirrorToTreeWithOrigins(given, options = {}) {
+    if (given?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
+    const doc = carveOf(given).$literalCr === true ? given : withoutCrLf(given, mappingOf(options.mapping));
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
     const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
     const children = [];
@@ -843,7 +845,7 @@ export function proseMirrorToTreeWithOrigins(doc, options = {}) {
     const tree = { type: 'document', ...treeFields(carveOf(doc)), astVersion: '3.0', children: freeComments(children, ctx) };
     detachReferences(tree, ctx);
     ctx.from.set(tree, '');
-    return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(doc, ctx.mapping) };
+    return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(given, ctx.mapping) };
 }
 
 /** A link or abbreviation whose definition an edit removed keeps its destination or text (C2-A-077, C2-A-079). */
@@ -1753,6 +1755,7 @@ function withLineFeeds(content, ctx) {
     if (!content.some((pm) => pm?.type === 'text' && pm.text?.includes('\n'))) return null;
     const out = [];
     for (const [at, pm] of content.entries()) {
+        if (pm?.text === '') continue;
         // Code keeps its line feeds; so does a cell's plain text, which the writer spells as a data table (C2-B-180).
         const marks = pm?.marks ?? [];
         if (pm?.type !== 'text' || !pm.text?.includes('\n') || marks.some((mark) => mark.type === 'code') || (ctx.cell && marks.length === 0)) {

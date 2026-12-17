@@ -1,7 +1,7 @@
 import assert from 'node:assert'
 
 const engine = await import('@markup-carve/carve')
-const { carveToProseMirror, proseMirrorToTree, serializeToCarve } = await import('../tiptap/index.js')
+const { carveToProseMirror, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve } = await import('../tiptap/index.js')
 
 const bold = [{ type: 'bold' }]
 const text = (value, marks) => ({ type: 'text', text: value, ...(marks ? { marks } : {}) })
@@ -43,6 +43,24 @@ for (const source of [
 // The two characters can stand in texts with different marks, and the CR in a text of its own.
 assert.strictEqual(save(paragraph(text('a\r'), text('\nb', bold))), save(paragraph(text('a'), text('\nb', bold))))
 assert.strictEqual(save(paragraph(text('a'), text('\r', bold), text('\nb'))), 'a\nb\n')
+
+assert.strictEqual(save(paragraph(text('\r'), text('\nb', bold))), '*b*\n')
+
+// The CR of `\r\r\n` in code is content, so a loaded document keeps it.
+for (const source of ['```\na\r\r\nb\n```\n\nx\n', '`a\r\r\nb`\n\nx\n']) {
+    const loaded = carveToProseMirror(source, { engine })
+    const json = JSON.parse(JSON.stringify(loaded.doc ?? loaded))
+    assert.strictEqual(save(json, { source }), source)
+    // Without the source it is not dropped in silence either.
+    if (source.startsWith('```')) assert.throws(() => save(json), /loss report/)
+    else assert.strictEqual(save(json), '`a\r b`\n\nx\n')
+}
+
+// What a save did not read is reported as it stands in the document.
+assert.deepStrictEqual(
+    proseMirrorToTreeWithOrigins(doc({ type: 'paragraph', attrs: { note: 'a\r\nb' }, content: [text('x')] })).ignored.map(({ value }) => value),
+    ['a\r\nb'],
+)
 
 // A CR with no line feed behind it is text (C2-B-010).
 assert.strictEqual(save(paragraph(text('a\rb'))), 'a\rb\n')
