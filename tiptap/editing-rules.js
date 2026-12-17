@@ -343,9 +343,9 @@ function closeUnused(view, { data } = {}) {
     if (typeof data === 'string') ended.add(view);
     const before = opened.get(view);
     if (before) setTimeout(() => {
+        if (view.isDestroyed || opened.get(view) !== before) return;
         // Another input began in the paragraph: what is in it now can be written already.
-        if (view.composing) late.delete(view);
-        if (view.isDestroyed || view.composing || opened.get(view) !== before) return;
+        if (view.composing) return void late.delete(view);
         opened.delete(view);
         if (late.delete(view) && typeof data === 'string') dropLeftovers(view, data, before);
         const { selection: { empty, $from }, tr } = view.state;
