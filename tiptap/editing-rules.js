@@ -3,11 +3,12 @@ import { Extension } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
-import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
+import { enterLine, lineDepth, pasteLine, transformPasted, validLine } from './one-line.js';
+import { asParagraph, besideFigure, figureDepth, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
-import { Fragment, Slice } from '@tiptap/pm/model';
+import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
+import { sourceSelected } from './source-view.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
@@ -28,7 +29,7 @@ function staysInContext(tr, state) {
         const right = tr.doc.resolve(tr.mapping.map($from.end(), 1));
         if (figureDepth(left) && !left.sameParent(right)) return false;
         const owner = tr.doc.nodeAt(tr.mapping.map($from.before(figureDepth($from))));
-        if (owner?.type.name === 'carveCaptioned' && owner.firstChild.type.name !== 'paragraph') return false;
+        if (owner?.type.name === 'carveCaptioned' && !['paragraph', 'carveMedia'].includes(owner.firstChild.type.name)) return false;
     }
     return true;
 }
@@ -53,12 +54,10 @@ function atoms(doc, from = 0, to = doc.content.size) {
     return count;
 }
 
-// A code block (or a comment, raw or frontmatter block) made from, or joined with, a block holding such content would
-// drop it silently. Content the selection covered is the author's to delete.
+// A code block made from, or joined with, a block holding such content would drop it silently. Content the selection covered is the author's to delete.
 function losesAtomsToCode(tr, state, start, end) {
     // A join that leaves the code block itself unchanged ends right beside it.
-    // A source block (code, a comment, raw output, frontmatter) the edit changed, or
-    // one whose closing boundary it removed (a join from either side); not one that
+    // A code block the edit changed, or one whose closing boundary it removed (a join from either side); not one that
     // merely stands beside the change.
     let code = false;
     const back = tr.mapping.invert();
@@ -99,67 +98,18 @@ function losesAtomsToCode(tr, state, start, end) {
     return atoms(tr.doc) < atoms(tr.before) - deleted;
 }
 
-function hiddenSize(fragment, from, to) {
-    let size = 0;
-    fragment.nodesBetween(from, to, (node, pos) => {
-        if (hidden.has(node.type.name)) size += Math.min(to, pos + node.nodeSize - 1) - Math.max(from, pos + 1);
-        return !node.isTextblock;
+// ProseMirror fits each pasted piece to the caret's context. In a figure the second piece of a line would become
+// its caption, so a pasted line arrives there as one paragraph.
+function clipboardParser(schema) {
+    const parser = DOMParser.fromSchema(schema);
+    return Object.assign(Object.create(parser), {
+        parseSlice(dom, options) {
+            const slice = parser.parseSlice(dom, options);
+            const { content } = slice;
+            return options?.context && figureDepth(options.context) && content.childCount > 1 && content.firstChild.isInline
+                ? new Slice(Fragment.from(schema.nodes.paragraph.create(null, content)), 1, 1) : slice;
+        },
     });
-    return size;
-}
-
-// A join can rebuild its range in one step, which maps the moved text as deleted:
-// the same text with more of it in a hidden block.
-const rebuildsHidden = (step, doc) => step instanceof ReplaceStep && step.slice.content.firstChild?.isBlock === true
-    && hiddenSize(step.slice.content, 0, step.slice.content.size) > hiddenSize(doc, step.from, step.to)
-    && step.slice.content.textBetween(0, step.slice.content.size) === doc.textBetween(step.from, step.to);
-
-// A comment, raw output or frontmatter is not shown: no surviving character of
-// visible text may end up inside one (a join from the next paragraph, a pasted
-// comment absorbing the rest of a line). Typing or pasting inside one, and
-// replacing one whole, move no visible text and stay allowed (#1140).
-function hidesText(tr) {
-    // Every hidden block of the result, found in one pass over the blocks (their inline
-    // content is skipped): one that kept its place maps back onto itself and costs nothing.
-    const ranges = [];
-    tr.doc.descendants((node, pos) => {
-        if (hidden.has(node.type.name)) ranges.push([pos + 1, pos + node.nodeSize - 1]);
-        return !node.isTextblock;
-    });
-    if (!ranges.length) return false;
-    if (!isPaste(tr) && tr.steps.some((step, index) => rebuildsHidden(step, tr.docs[index]))) return true;
-    // Only text that maps back into one of them can have moved in. The ranges it maps
-    // back to are merged, so a paste of many comments over one selection reads it once.
-    const back = tr.mapping.invert();
-    const sources = ranges.map(([from, to]) => [back.map(from, -1), Math.min(tr.before.content.size, back.map(to, 1))])
-        .sort((left, right) => left[0] - right[0])
-        .reduce((merged, range) => {
-            const last = merged[merged.length - 1];
-            if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
-            else merged.push([...range]);
-            return merged;
-        }, []);
-    // One pass over the original document that only descends into nodes overlapping a
-    // source range; mapped positions grow with the original ones, so pointers walk both lists.
-    let moved = false;
-    let source = 0;
-    let index = 0;
-    tr.before.descendants((node, pos) => {
-        if (moved) return false;
-        const end = pos + node.nodeSize;
-        while (source < sources.length && sources[source][1] <= pos) source++;
-        if (source === sources.length || end <= sources[source][0] || hidden.has(node.type.name)) return false;
-        if (!node.isText) return true;
-        for (let offset = 0; offset < node.nodeSize && !moved; offset++) {
-            const char = tr.mapping.mapResult(pos + offset, 1);
-            // deleted, not deletedAfter: older prosemirror-transform marks the character after an insertion.
-            if (char.deleted) continue;
-            while (index < ranges.length && ranges[index][1] <= char.pos) index++;
-            if (index < ranges.length && char.pos >= ranges[index][0]) moved = true;
-        }
-        return false;
-    });
-    return moved;
 }
 
 function allowed(tr, state) {
@@ -173,12 +123,11 @@ function allowed(tr, state) {
     if (tr.getMeta('preventUpdate') !== undefined && tr.steps[0]?.from === 0 && tr.steps[0].to === tr.before.content.size) return true;
     if (!staysInContext(tr, state)) return false;
     if (losesAtomsToCode(tr, state, start, end.b)) return false;
-    if (hidesText(tr)) return false;
     const back = tr.mapping.invert();
     let valid = true;
     tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
         const previous = tr.before.nodeAt(back.map(pos));
-        if (!validLine(node, previous) || invalidMedia(node, previous)) valid = false;
+        if (!validLine(node, previous)) valid = false;
         if (node.type.name === 'carveFigureGroup' && !isPaste(tr) && nestedGroup(tr.doc.resolve(pos))) valid = false;
         return valid && !node.isTextblock;
     });
@@ -202,7 +151,7 @@ function splitBefore(editor, { $from, $to }) {
     for (const [from, to] of between.reverse()) tr.delete(from, to);
     // A figure keeps its image or formula when the selection starts behind it.
     if (!depth) tr.delete($from.pos, $from.end());
-    else if ($from.parentOffset) tr.replaceWith($from.before(depth), start, $from.parent.cut(0, $from.parentOffset));
+    else if ($from.parentOffset) tr.replaceWith($from.before(depth), start, asParagraph($from.parent.cut(0, $from.parentOffset)));
     else tr.delete($from.before(depth), start);
     tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map($to.pos)));
     editor.view.dispatch(tr.scrollIntoView());
@@ -237,7 +186,6 @@ export const CarveEditingRules = Extension.create({
                 // In a chain each split reads the document after the deletion.
                 if (selection instanceof TextSelection && !selection.$from.sameParent(selection.$to)) {
                     if (splitBefore(this.editor, selection)) return true;
-                    if (exposesHidden(selection.$to)) return true;
                     this.editor.chain().deleteSelection().command(({ state, commands }) => {
                         const { $from } = state.selection;
                         if (lineDepth($from) || figureDepth($from)) return true;
@@ -261,6 +209,7 @@ export const CarveEditingRules = Extension.create({
         return [new Plugin({
             filterTransaction: allowed,
             props: {
+                clipboardParser: clipboardParser(this.editor.schema),
                 transformPasted,
                 // A copied caption number carries the number it shows now, for a paste that writes it as text.
                 transformCopied(slice, view) {
@@ -279,8 +228,23 @@ export const CarveEditingRules = Extension.create({
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
                 handlePaste: (view, event, slice) => (view.state.selection instanceof CellSelection && !slice.size) || pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
+                // A figure's line holds no text, so what the browser writes there would be dropped. It goes beside the
+                // figure before that: letters as they come, an input method into an empty paragraph.
+                handleDOMEvents: {
+                    beforeinput(view, event) {
+                        if (event.inputType !== 'insertText' || !event.data || !view.editable || !besideFigure(view, event.data)) return false;
+                        event.preventDefault();
+                        return true;
+                    },
+                    compositionstart(view) {
+                        if (view.editable && view.state.selection.empty) besideFigure(view, '');
+                        return false;
+                    },
+                },
                 handleTextInput(view, from, to, text) {
-                    if (from === to && besideFigure(view, text)) return true;
+                    // A letter must not replace a block whose text readers do not see.
+                    if (sourceSelected(view.state)) return true;
+                    if ((from === to || view.state.selection.from === from) && besideFigure(view, text)) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
                     view.dispatch(view.state.tr.insertText(text, from, to));
                     return true;

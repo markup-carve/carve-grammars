@@ -1,0 +1,58 @@
+// Editor JSON of 0.2.7 and earlier loads, converts and saves without losing anything.
+import assert from 'node:assert/strict'
+import { Window } from 'happy-dom'
+
+const window = new Window()
+for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'KeyboardEvent']) {
+    Object.defineProperty(globalThis, name, { value: window[name] ?? window, configurable: true })
+}
+const { Editor } = await import('@tiptap/core')
+const engine = await import('@markup-carve/carve')
+const { CarveKit, carveToProseMirror, migrateProseMirrorJson, serializeToCarve } = await import('../tiptap/index.js')
+
+/** The JSON 0.2.7 made: the text as content, the media line a paragraph. */
+function old(json) {
+    const { attrs: { value, ...attrs } = {}, ...node } = json
+    if (['carveComment', 'carveRawBlock', 'carveFrontmatter'].includes(json.type)) {
+        return { ...node, attrs, ...(value ? { content: [{ type: 'text', text: value }] } : {}) }
+    }
+    return {
+        ...json,
+        ...(json.type === 'carveMedia' ? { type: 'paragraph' } : {}),
+        ...(json.content ? { content: json.content.map(old) } : {}),
+    }
+}
+
+const sources = [
+    '%% note\n\nText\n', '%%%\na\nb\n%%%\n', '%%\n\nText\n', '```=html\n<b>x</b>\n```\n', '```=html\n```\n\nText\n', '---\ntitle: T\n---\n\nText\n',
+    '- a\n\n  %% in a list\n\n  b\n', '![a](a.png)\n^ Caption\n', '{#x .y}\n![a](a.png)\n%% one\n%% two\n^ Caption\n', '$$`x`\n^ Formula\n',
+    '> ![a](a.png)\n> ^ Inner\n^ Outer\n', '::: figure\n![a](a.png)\n^ A\n\n![b](b.png)\n^ B\n:::\n^ Both\n', '> Quote\n^ Who\n', '![a](a.png)\n',
+]
+for (const source of sources) {
+    const current = carveToProseMirror(source, { engine })
+    const stored = old(current)
+    const before = JSON.stringify(stored)
+    assert.notStrictEqual(before === JSON.stringify(current), /%%|=html|---|\^/.test(source) && !source.startsWith('> Quote'), source)
+    assert.deepStrictEqual(migrateProseMirrorJson(stored), current, source)
+    assert.strictEqual(JSON.stringify(stored), before, 'the argument changed')
+    assert.deepStrictEqual(migrateProseMirrorJson(current), current, source)
+    assert.strictEqual(serializeToCarve(stored, { engine }), source)
+    // The kit converts what an editor is given.
+    const editor = new Editor({ extensions: [CarveKit], content: stored })
+    assert.deepStrictEqual(editor.getJSON(), editor.schema.nodeFromJSON(current).toJSON(), source)
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), source)
+    editor.commands.setContent('<p>x</p>')
+    editor.commands.setContent(stored)
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), source)
+    // The HTML 0.2.7 wrote has no media line of its own either.
+    const html = editor.getHTML()
+    editor.commands.setContent(html.replaceAll(/<p data-carve-type="media" class="carve-media"/g, '<p'))
+    assert.strictEqual(editor.getHTML(), html, source)
+    editor.destroy()
+}
+
+for (const value of [null, undefined, '<p>x</p>', 3, [], {}]) assert.deepStrictEqual(migrateProseMirrorJson(value), value)
+// A paragraph that is no media line stays one.
+const other = { type: 'carveCaptioned', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }, { type: 'carveCaption' }] }
+assert.deepStrictEqual(migrateProseMirrorJson(other), other)
+console.log('old editor JSON loads')

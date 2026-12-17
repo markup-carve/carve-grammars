@@ -84,8 +84,11 @@ function retainedBlocks(tr, positions, wrapper, start, taken) {
         const node = tr.doc.nodeAt(pos);
         const $inside = tr.doc.resolve(pos + 1);
         if (container(node) && !attributed.has(node.type.name)) return;
-        const raw = node.type.name === 'carveRawBlock' && anchorable(tr.doc.resolve(pos));
-        if (!node.isLeaf && !raw && $inside.node(-1).type.name !== 'carveCaption' && !anchorable($inside)) {
+        if (['carveComment', 'carveFrontmatter'].includes(node.type.name)) {
+            unheld = true;
+            return;
+        }
+        if (!node.isLeaf && $inside.node(-1).type.name !== 'carveCaption' && !anchorable($inside)) {
             unheld ||= holdsContent(node);
             return;
         }
@@ -94,7 +97,7 @@ function retainedBlocks(tr, positions, wrapper, start, taken) {
     };
     wrapper.descendants((node, offset) => {
         if (family(node)) return true;
-        if (node.isLeaf && node.type.name !== 'horizontalRule') return false;
+        if (node.isLeaf && !['horizontalRule', 'carveComment', 'carveRawBlock', 'carveFrontmatter'].includes(node.type.name)) return false;
         const pos = start + 1 + offset;
         let now = positions.get(node);
         if (now === undefined && !node.isLeaf) {

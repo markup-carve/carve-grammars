@@ -61,15 +61,16 @@ const TEXTBLOCKS = [
 ];
 const TEXTBLOCK_OF_TREE = new Map(TEXTBLOCKS.map(([tree, node, owned]) => [tree, { node, owned: owned ?? [] }]));
 const TREE_OF_TEXTBLOCK = new Map(TEXTBLOCKS.map(([tree, node, owned]) => [node, { tree, owned: owned ?? [] }]));
+TREE_OF_TEXTBLOCK.set('carveMedia', { tree: 'paragraph', owned: [] });
 
-/** Blocks whose `value` is their editable text. */
-const CODE_BLOCKS = [
+/** Atoms that hold their text as `value`. */
+const SOURCE_BLOCKS = [
     ['comment', 'carveComment'],
     ['raw_block', 'carveRawBlock'],
     ['frontmatter', 'carveFrontmatter'],
 ];
-const CODE_OF_TREE = new Map(CODE_BLOCKS);
-const TREE_OF_CODE = new Map(CODE_BLOCKS.map(([tree, node]) => [node, tree]));
+const SOURCE_OF_TREE = new Map(SOURCE_BLOCKS);
+const TREE_OF_SOURCE = new Map(SOURCE_BLOCKS.map(([tree, node]) => [node, tree]));
 
 /** Nodes whose title (`Inline[]`) is edited as a leading `carveTitle` child. */
 const TITLED = new Set(['div', 'admonition', 'directive']);
@@ -146,6 +147,15 @@ function carveOf(pm) {
 }
 
 const PLACEHOLDER = { type: 'paragraph' };
+
+/** A figure's paragraph of one image or display formula, and the comment lines after it, as the `carveMedia` it is there. */
+export function asMedia(pm) {
+    const [media, ...rest] = pm?.content ?? [];
+    const fits = pm?.type === 'paragraph' && (media?.type === 'image' || (media?.type === 'carveMath' && media.attrs?.display === true))
+        && !media.marks?.length && rest.length % 2 === 0
+        && rest.every((child, at) => (at % 2 === 0 ? child.type === 'carveSoftBreak' : child.type === 'carveInline' && child.attrs?.carve?.type === 'comment'));
+    return fits ? { ...pm, type: 'carveMedia' } : pm;
+}
 
 function blockAtom(node, state) {
     const carve = heldReferences(node, clean(node), state);
@@ -440,13 +450,13 @@ function loadBlock(node, state) {
         const captionNode = loadContainer(caption, state);
         state.caption = false;
         if ((caption.children ?? []).length === 0) captionNode.attrs.carve = { ...captionNode.attrs.carve, $empty: true };
-        return { type: 'carveCaptioned', content: [loadBlock(rest, state), captionNode] };
+        return { type: 'carveCaptioned', content: [asMedia(loadBlock(rest, state)), captionNode] };
     }
     const mapped = loadMapped(node, 'block', state);
     if (mapped !== undefined) return mapped;
     if (TEXTBLOCK_OF_TREE.has(node.type)) return loadTextblock(node, state);
     if (CONTAINER_OF_TREE.has(node.type)) return loadContainer(node, state);
-    if (CODE_OF_TREE.has(node.type)) return loadCodeLike(node, CODE_OF_TREE.get(node.type), 'value');
+    if (SOURCE_OF_TREE.has(node.type)) return loadSource(node, SOURCE_OF_TREE.get(node.type));
     switch (node.type) {
         case 'code_block': return loadCodeBlock(node);
         case 'thematic_break': return { type: 'horizontalRule', attrs: { carve: carveAttr(fields(node)) } };
@@ -497,14 +507,12 @@ function loadContainer(node, state) {
     return { type: name, attrs, content };
 }
 
-function loadCodeLike(node, name, field) {
-    const value = node[field] ?? '';
-    const carve = fields(node, [field]);
+function loadSource(node, name) {
+    const value = node.value ?? '';
+    const carve = fields(node, ['value']);
     if (node.type !== 'comment' && value !== '' && !value.endsWith('\n')) carve.$newline = false;
     if (node.form === 'line' && /[ \t]$|\n/.test(value)) carve.$loose = true;
-    const pm = { type: name, attrs: { carve: carveAttr(carve) } };
-    if (value !== '') pm.content = [{ type: 'text', text: value }];
-    return pm;
+    return { type: name, attrs: { value, carve: carveAttr(carve) } };
 }
 
 function loadCodeBlock(node) {
@@ -939,6 +947,9 @@ const READ = {
     carveAdmonition: ['kind'],
     carveMath: ['value', 'display'],
     carveFootnoteRef: ['key'],
+    carveComment: ['value'],
+    carveRawBlock: ['value'],
+    carveFrontmatter: ['value'],
 };
 
 /** Values the kit's own extensions give every node or mark of a type, which carry nothing to lose. */
@@ -1061,7 +1072,7 @@ function saveBlockOf(pm, ctx, ptr) {
     if (host !== undefined) return saveMapped(pm, host, 'block', ctx, ptr);
     if (TREE_OF_TEXTBLOCK.has(pm.type)) return saveTextblock(pm, ctx, ptr);
     if (TREE_OF_CONTAINER.has(pm.type)) return saveContainer(pm, ctx, ptr);
-    if (TREE_OF_CODE.has(pm.type)) return saveCodeLike(pm, TREE_OF_CODE.get(pm.type), ctx);
+    if (TREE_OF_SOURCE.has(pm.type)) return saveSource(pm, TREE_OF_SOURCE.get(pm.type), ctx);
     switch (pm.type) {
         case 'carveCaptioned': {
             const [body, caption] = pm.content ?? [];
@@ -1158,8 +1169,9 @@ function splitLine(line, ctx) {
 }
 
 /** Frontmatter and raw blocks end with a line feed; a comment of more than one line is a block comment. */
-function saveCodeLike(pm, type, ctx) {
-    const node = { type, ...treeFields(carveOf(pm), type), value: textOf(pm) };
+function saveSource(pm, type, ctx) {
+    // JSON of 0.2.7 and earlier, and of an engine that still writes it, has the text as content.
+    const node = { type, ...treeFields(carveOf(pm), type), value: pm.content?.length ? textOf(pm) : pm.attrs?.value ?? '' };
     if (type === 'comment') {
         if (carveOf(pm).$loose === true) {
             ctx.whole.add(node);

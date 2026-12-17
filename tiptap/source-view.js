@@ -1,0 +1,116 @@
+import { NodeSelection, Selection } from '@tiptap/pm/state';
+
+/*
+ * The text field of a block that readers do not see (a comment, raw output, frontmatter). The text is the
+ * node's `value` attribute, so no edit of the document around it can reach into it.
+ */
+
+const SOURCES = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
+
+/** Whether a comment, raw block or frontmatter is selected as a whole. */
+export const sourceSelected = ({ selection }) => selection instanceof NodeSelection && SOURCES.has(selection.node.type.name);
+
+/**
+ * A document that starts with such a block is selected there when it loads, and the first letter typed or pasted would
+ * replace the block. Moves the selection to the first text, if there is one.
+ */
+export function leaveSource(tr) {
+    const text = sourceSelected(tr) && Selection.findFrom(tr.doc.resolve(tr.selection.to), 1, true);
+    return text ? tr.setSelection(text) : tr;
+}
+
+/** Puts the caret into the field of the selected block. */
+export function focusSource({ view, state }) {
+    const { selection } = state;
+    const field = selection instanceof NodeSelection ? view.nodeDOM(selection.from)?.querySelector?.('textarea.carve-source') : null;
+    if (!field) return false;
+    field.focus();
+    return true;
+}
+
+export function sourceField({ node, editor, getPos }, label) {
+    let current = node;
+    const field = document.createElement('textarea');
+    field.className = 'carve-source';
+    field.spellcheck = false;
+    field.setAttribute('aria-label', label);
+    // Looks like the text of its block. Where the browser cannot size it by its content, `rows` does.
+    Object.assign(field.style, {
+        display: 'block', width: '100%', boxSizing: 'border-box', padding: '0', border: '0', background: 'transparent',
+        color: 'inherit', font: 'inherit', resize: 'none',
+    });
+    field.style.setProperty('field-sizing', 'content');
+
+    const position = () => {
+        const pos = typeof getPos === 'function' ? getPos() : undefined;
+        return typeof pos === 'number' ? pos : null;
+    };
+    const commit = (value) => {
+        const pos = position();
+        if (!editor.isEditable || pos === null || value === current.attrs.value) return;
+        // As a replacement, not an attribute step, so the history joins what is typed in one go.
+        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, value }));
+    };
+    const render = (updated = current) => {
+        current = updated;
+        const { value } = current.attrs;
+        // Setting the value moves the caret, so only a change from outside sets it.
+        if (field.value !== value) field.value = value;
+        field.rows = Math.max(1, value.replace(/\n$/, '').split('\n').length);
+        field.readOnly = !editor.isEditable;
+    };
+    const leave = (side) => {
+        const pos = position();
+        if (pos === null) return;
+        const { state, view } = editor;
+        const selection = side === 0 ? NodeSelection.create(state.doc, pos)
+            : Selection.findFrom(state.doc.resolve(side < 0 ? pos : pos + current.nodeSize), side) ?? NodeSelection.create(state.doc, pos);
+        // Focus comes first: the browser's own selection, read on focus, would replace the new one.
+        view.focus();
+        view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
+    };
+    field.addEventListener('focus', () => { field.readOnly = !editor.isEditable; });
+    field.addEventListener('input', () => commit(field.value));
+    field.addEventListener('keydown', (event) => {
+        if (event.isComposing) return;
+        const { selectionStart: start, selectionEnd: end, value } = field;
+        const history = (event.ctrlKey || event.metaKey) && !event.altKey ? { z: event.shiftKey ? 'redo' : 'undo', y: 'redo' }[event.key.toLowerCase()] : undefined;
+        // The document's history holds these edits; the browser's own would undo them a second time.
+        if (history) {
+            if (typeof editor.commands[history] !== 'function') return;
+            editor.commands[history]();
+        } else if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        else if (event.key === 'Escape') leave(0);
+        else if (start !== end) return;
+        else if (['ArrowUp', 'ArrowLeft'].includes(event.key) && start === 0) leave(-1);
+        else if (['ArrowDown', 'ArrowRight'].includes(event.key) && start === value.length) leave(1);
+        else return;
+        event.preventDefault();
+    });
+    render();
+    return { field, commit, render };
+}
+
+/** The NodeView of a comment or raw block: its `<pre>` with the field in it. */
+export function sourceView(className, label) {
+    return (props) => {
+        const { node, HTMLAttributes } = props;
+        const dom = document.createElement('pre');
+        for (const [name, value] of Object.entries({ ...HTMLAttributes })) {
+            if (value !== null && value !== undefined) dom.setAttribute(name, String(value));
+        }
+        dom.className = [className, HTMLAttributes?.class].filter(Boolean).join(' ');
+        const { field, render } = sourceField(props, label);
+        dom.appendChild(field);
+        return {
+            dom,
+            update: (updated) => {
+                if (updated.type !== node.type || JSON.stringify(updated.attrs.carve) !== JSON.stringify(node.attrs.carve)) return false;
+                render(updated);
+                return true;
+            },
+            stopEvent: (event) => event.target === field,
+            ignoreMutation: () => true,
+        };
+    };
+}

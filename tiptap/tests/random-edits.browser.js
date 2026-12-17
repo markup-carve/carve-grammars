@@ -94,7 +94,7 @@ function select(editor) {
 const formatting = new Set(['bold', 'h2', 'paragraph', 'bullets', 'numbers', 'tasks', 'quote', 'code', 'clear', 'tab', 'shiftTab',
     'dragCopy', 'clearJoin', 'quoteList']);
 const concealed = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
-const atom = node => ['image', 'carveMath', 'horizontalRule'].includes(node.type.name);
+const atom = node => ['image', 'carveMath', 'horizontalRule'].includes(node.type.name) || concealed.has(node.type.name);
 
 // The selected ranges. A selected figure medium stands for its figure, which goes with it.
 function selected(doc, selection) {
@@ -106,7 +106,7 @@ function selected(doc, selection) {
     }
     doc.descendants((node, pos) => {
         if (node.type.name !== 'carveCaptioned') return;
-        const media = node.firstChild.type.name === 'paragraph' ? [pos + 2, pos + 3] : [pos + 1, pos + 1 + node.firstChild.nodeSize];
+        const media = node.firstChild.type.name === 'carveMedia' ? [pos + 2, pos + 3] : [pos + 1, pos + 1 + node.firstChild.nodeSize];
         if (ranges.some(([from, to]) => from <= media[0] && to >= media[1])) ranges.push([pos, pos + node.nodeSize]);
     });
     return ranges;
@@ -129,7 +129,7 @@ function contents(doc, ranges = [], after = false) {
         });
         return found;
     };
-    doc.descendants((node, pos, parent) => {
+    doc.descendants((node, pos) => {
         const id = node.attrs.carve?.attrs?.id;
         const held = node.isLeaf ? outside(pos, pos + node.nodeSize) : remains(node, pos) || (!ranges.length && node.isTextblock && (node.content.size > 0 || (after && node.type.name === 'codeBlock')));
         if (id && node.isBlock && held) add(id, ids);
@@ -137,7 +137,6 @@ function contents(doc, ranges = [], after = false) {
             [...node.text].forEach((char, index) => {
                 if (!/\S/.test(char) || !outside(pos + index, pos + index + 1)) return;
                 add(char);
-                if (!concealed.has(parent.type.name)) add(`visible ${char}`);
             });
         } else if (atom(node) && outside(pos, pos + node.nodeSize)) {
             add(`${node.type.name} ${node.attrs.src ?? node.attrs.value ?? node.textContent}`);

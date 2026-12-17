@@ -136,6 +136,11 @@ export function proseMirrorToTreeWithOrigins(doc: JSONContent, options?: CarveTr
 /** The pointer of the tree node at `path` (a finding's `path`), or of its nearest ancestor that has one. */
 export function proseMirrorPointer(pointers: Record<string, string>, path: string): string | null;
 export function carveToProseMirror(source: string, options: CarveLoadOptions): JSONContent;
+/**
+ * Editor JSON stored by carve-grammars 0.2.7 or earlier in the current shape. Current JSON comes back as it is. The kit
+ * calls it for an editor's `content` and for `setContent`.
+ */
+export function migrateProseMirrorJson<T>(json: T): T;
 /** Throws the engine's `CarveWriteError` when the writer cannot spell the edited tree. */
 export function serializeToCarve(doc: JSONContent, options: CarveSerializeOptions): string;
 
@@ -167,6 +172,10 @@ export interface CarvePanelLabels {
 export interface CarveKitLabels {
   frontmatter: string;
   untitled: string;
+  /** Accessible name of a comment's text field. */
+  comment: string;
+  /** Accessible name of a raw block's text field. */
+  rawBlock: string;
   tabs: Readonly<CarvePanelLabels>;
   codeBlocks: Readonly<CarvePanelLabels>;
 }
@@ -176,6 +185,8 @@ export const DEFAULT_CARVE_LABELS: Readonly<CarveKitLabels>;
 export interface CarveLabelOverrides {
   frontmatter?: string;
   untitled?: string;
+  comment?: string;
+  rawBlock?: string;
   tabs?: Partial<CarvePanelLabels>;
   codeBlocks?: Partial<CarvePanelLabels>;
 }
@@ -230,6 +241,7 @@ export const CarveInline: Node;
 export const CarveLine: Node;
 export const CarveLineBlock: Node;
 export const CarveMath: Node;
+export const CarveMedia: Node;
 export const CarveRawBlock: Node;
 export const CarveSection: Node;
 export const CarveSoftBreak: Node;

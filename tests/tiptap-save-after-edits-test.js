@@ -29,6 +29,13 @@ function after(editor, text, offset = 0) {
     editor.commands.setTextSelection(at)
 }
 
+/** The text of the first comment, raw block or frontmatter, written as its field writes it. */
+function write(editor, value) {
+    const field = editor.view.dom.querySelector('textarea.carve-source')
+    field.value = value
+    field.dispatchEvent(new window.Event('input', { bubbles: true }))
+}
+
 const type = (editor, text) => editor.view.dispatch(editor.state.tr.insertText(text))
 const all = (command, ...args) => (editor) => {
     editor.commands.selectAll()
@@ -45,9 +52,9 @@ for (const [name, source, edit, expected] of [
         editor.commands.toggleCodeBlock()
     }, '::: code-group\na\n:::\n'],
     ['a raw block turned into a heading', '```=html\nx\n```\n', (editor) => {
-        after(editor, 'x')
-        editor.commands.setHeading({ level: 2 })
-    }, null],
+        editor.commands.setNodeSelection(0)
+        assert.strictEqual(editor.commands.setHeading({ level: 2 }), false)
+    }, '```=html\nx\n```\n'],
     ['a heading over a selected list item', '{#l}\n- One\n- Two\n', (editor) => {
         editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 1)))
         editor.commands.setHeading({ level: 2 })
@@ -91,7 +98,7 @@ for (const [name, source, edit, expected] of [
         editor.view.dispatch(editor.state.tr.replaceWith(at, at + 6, definition).delete(0, definition.nodeSize))
     }, '>\n^ Caption\n\n[r]: https://x\n\n[a][r]\n'],
     ['a quote around frontmatter alone', '---\ntitle: T\n---\n\nBody\n', (editor) => {
-        editor.commands.setTextSelection(2)
+        editor.commands.setNodeSelection(0)
         editor.commands.toggleBlockquote()
     }, '---\ntitle: T\n---\n\nBody\n'],
     ['a quote around spelled-out frontmatter', '---yaml\ntitle: T\n---\n\nBody\n', all('toggleBlockquote'), '---yaml\ntitle: T\n---\n\n> Body\n'],
@@ -204,8 +211,7 @@ for (const [name, source, edit, expected] of [
         editor.view.dispatch(editor.state.tr.insertText(' ', 3))
     }, '{+a\\\nb+}\n'],
     ['a space typed at the end of a comment', '%% note\n', (editor) => {
-        after(editor, 'note')
-        type(editor, ' ')
+        write(editor, 'note ')
     }, '%% note\n'],
 
     // A line comment must not swallow what an edit puts behind it.
@@ -223,8 +229,7 @@ for (const [name, source, edit, expected] of [
         editor.commands.toggleBulletList()
     }, '- One\n\n%%%\nnote\n%%%\n\nTwo\n'],
     ['a second line typed into a comment', '%% note\n', (editor) => {
-        after(editor, 'note')
-        type(editor, '\nmore')
+        write(editor, 'note\nmore')
     }, '%%%\nnote\nmore\n%%%\n'],
 
     // A reference outlives its definition.
@@ -343,8 +348,7 @@ for (const [name, source, edit, expected] of [
         editor.view.dispatch(editor.state.tr.insert(at, editor.schema.text(' ')))
     }, 'One *two* %% hi\n'],
     ['a second line in a comment behind a list', '- a\n\n\n{.c}\n%% x\n- b\n', (editor) => {
-        after(editor, 'x')
-        type(editor, '\ny')
+        write(editor, 'x\ny')
     }, '- a\n\n%%%\nx\ny\n%%%\n\n\n\n{.c}\n- b\n'],
 
     // A tag or mention ends where a word goes on.

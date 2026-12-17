@@ -4,7 +4,7 @@ import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
 
-/** Blocks whose text is data or hidden, which a command over several blocks must not turn into visible content. */
+/** Blocks whose text readers do not see. Commands pass over them. */
 const DATA = new Set(['carveFrontmatter', 'carveComment', 'carveRawBlock']);
 
 /** The blocks with text and the leaf blocks in the selection, which is several ranges for table cells. */
@@ -20,7 +20,7 @@ function selectedBlocks({ doc, selection }) {
     return blocks;
 }
 
-/** Whether the selection covers a data block and more. Inside a single one, a command is meant for it. */
+/** Whether the selection covers a data block and more. */
 export function coversData(state) {
     const blocks = selectedBlocks(state);
     return blocks.length > 1 && blocks.some(({ node }) => DATA.has(node.type.name));
@@ -28,7 +28,7 @@ export function coversData(state) {
 
 /** A figure's image or formula, a caption, a cell: lines that stay what they are when the blocks around them change. */
 const fixedLine = ({ node, parent, index }) => lines.has(node.type.name) || lines.has(parent.type.name) ||
-    (parent.type.name === 'carveCaptioned' && index === 0 && node.type.name === 'paragraph');
+    (parent.type.name === 'carveCaptioned' && index === 0 && node.type.name === 'carveMedia');
 
 function holdsFixedLine(block) {
     let found = false;
@@ -41,7 +41,7 @@ function holdsFixedLine(block) {
 
 /** The blocks of the selection that can become `type`. An empty paragraph among them is a placeholder, such as the one Tiptap keeps at the end. */
 function convertible(state, type, rules = true) {
-    return selectedBlocks(state).filter(({ node, parent, index }) => !(rules && fixedLine({ node, parent, index })) && node.isTextblock && !DATA.has(node.type.name) &&
+    return selectedBlocks(state).filter(({ node, parent, index }) => !(rules && fixedLine({ node, parent, index })) && node.isTextblock &&
         !(node.type.name === 'paragraph' && node.content.size === 0) && parent.canReplaceWith(index, index + 1, type));
 }
 
@@ -50,6 +50,13 @@ const matches = (node, type, attributes) => node.type === type && Object.entries
 const withinBlock = ({ $from, $to }) => $from.sameParent($to) && $from.parent.isTextblock;
 
 const stock = extensions.Commands.config.addCommands();
+
+/** Whether the caret's block, which is not empty, stands right before or behind a data block or a block the kit keeps whole. */
+function besideData({ selection: { empty, $from } }, side) {
+    if (!empty || !$from.parent.isTextblock || !$from.parent.content.size) return false;
+    const block = $from.node(-1).maybeChild($from.index(-1) + side);
+    return Boolean(block) && (DATA.has(block.type.name) || block.type.name === 'carveBlock');
+}
 
 // Clearing a block resets its attributes. Its id, classes and key-values are the author's, not
 // formatting, so they come along.
@@ -75,7 +82,7 @@ function clearBlocks(tr, keep = false) {
             const outer = tr.mapping.slice(first);
             const start = tr.steps.length;
             before.nodesBetween(outer.map($from.pos), outer.map($to.pos), (node, pos, parent, index) => {
-                if (node.isInline || (keep && node.isTextblock && fixedLine({ node, parent, index }))) return false;
+                if (node.isInline || node.type.name === 'carveMedia' || (keep && node.isTextblock && fixedLine({ node, parent, index }))) return false;
                 if (keep && holdsFixedLine(node)) return true;
                 const moved = tr.mapping.slice(start);
                 const $start = tr.doc.resolve(moved.map(pos));
@@ -114,7 +121,12 @@ export const CarveBlockCommands = Extension.create({
     addOptions: () => ({ editingRules: true }),
     addCommands() {
         const rules = this.options.editingRules;
+        // The stock commands delete an atom beside the caret at once. Refusing leaves it to the next command of the
+        // key, which selects the block.
+        const joining = (name, side) => () => (props) => !besideData(props.state, side) && stock[name]()(props);
         return {
+            joinBackward: joining('joinBackward', -1),
+            joinForward: joining('joinForward', 1),
             clearNodes: () => (props) => {
                 if (!rules) return stock.clearNodes()(props);
                 if (props.dispatch) clearBlocks(props.tr);

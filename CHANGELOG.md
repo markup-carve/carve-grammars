@@ -4,6 +4,16 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Breaking
+
+- Comments, raw blocks and frontmatter are atoms in the Tiptap kit, with their text in the `value` attribute and a text field in the editor. Their text used to be node content. The kit converts stored editor JSON on load; `migrateProseMirrorJson` does it for JSON used elsewhere. Carve source does not change. (#1143)
+- The image or display formula of a figure stands in a `carveMedia` node instead of a `paragraph`. Host code that looks for that paragraph needs the new name. (#1143)
+
+### Improvements
+
+- A comment line of a figure can be deleted, and the figure keeps its caption. (#1143)
+- Backspace or Delete beside a comment, raw block or frontmatter selects it first. A second press deletes it. (#1143)
+
 ## [0.2.7] - 2026-12-17
 
 The Tiptap kit works on Tiptap 2 again and keeps more content when you paste and edit around figures, quotes and lists.

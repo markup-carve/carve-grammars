@@ -173,10 +173,9 @@ check(() => {
     const view = mount({ fields: [] })
     assert.equal(view.element.querySelector('.carve-frontmatter-fields'), null)
     assert.match(view.toggle().textContent, /Original.*en/)
-    assert.equal(view.element.querySelector('.carve-frontmatter-card pre').textContent, 'title: Original\nlang: en\nunknown: kept\n')
+    assert.equal(view.element.querySelector('.carve-frontmatter-card pre textarea').value, 'title: Original\nlang: en\nunknown: kept\n')
     view.toggle().click()
-    assert.equal(document.activeElement, view.editor.view.dom)
-    assert.equal(view.editor.state.selection.$from.parent.type.name, 'carveFrontmatter')
+    assert.equal(document.activeElement, view.element.querySelector('.carve-frontmatter-card pre textarea'))
 })
 
 check(() => {

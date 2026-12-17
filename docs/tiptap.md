@@ -69,11 +69,11 @@ A link `href` or image `src` that the HTML renderer's URL policy denies (`javasc
 | `list`, `list_item` | `bulletList`, `orderedList`, `listItem`; `taskList`, `taskItem` when every item has a task |
 | `table` and its rows and cells | `table`, `tableRow`, `tableHeader`, `tableCell` |
 | `div`, `admonition` (`kind`), `directive` | `carveDiv`, `carveAdmonition`, `carveDirective`, with the title as a leading `carveTitle` |
-| a node with a `caption` | `carveCaptioned`: the node, then its `carveCaption` |
+| a node with a `caption` | `carveCaptioned`: the node, then its `carveCaption`. An image or display formula stands there in a `carveMedia` instead of a paragraph |
 | `figure_group`, `section`, `footnote`, `block_extension` | `carveFigureGroup`, `carveSection`, `carveFootnote`, `carveBlockExtension` |
 | `definition_list` | `carveDefinitionList` with `carveDefinitionTerm` and `carveDefinitionDescription` |
 | `line_block`, `line` | `carveLineBlock`, `carveLine` |
-| `comment`, `raw_block`, `frontmatter` | `carveComment`, `carveRawBlock`, `carveFrontmatter`, edited as plain text |
+| `comment`, `raw_block`, `frontmatter` | `carveComment`, `carveRawBlock`, `carveFrontmatter`: atoms with the text in `value` |
 | `math`, `footnote_ref`, `image`, `hard_break`, `soft_break` | `carveMath` (`value`, `display`), `carveFootnoteRef` (`key`, shown as a superscript label), `image`, `hardBreak`, `carveSoftBreak` |
 | `strong`, `emphasis`, `underline`, `strike`, `highlight`, `superscript`, `subscript`, `code`, `link` | the marks `bold`, `italic`, `underline`, `strike`, `highlight`, `superscript`, `subscript`, `code`, `link` |
 | `insert`, `delete`, `small_caps`, `span`, `inline_footnote`, `inline_extension` | the marks `carveInsert`, `carveDelete`, `carveSmallCaps`, `carveSpan`, `carveInlineFootnote`, `carveInlineExtension` |
@@ -83,7 +83,7 @@ A `soft_break`, the line end inside a wrapped paragraph, is the inline leaf `car
 
 Every node and mark has a `carve` attribute. It holds the tree fields the editor does not edit: attributes, list markers, task marks (`data-task-state` in the HTML), keys, captions' short forms. A task item keeps its mark (`[?]`, `[-]`) until its checkbox is toggled, which writes `[x]` or `[ ]`. Splitting a node does not copy `carve`, so a new paragraph does not inherit an id. A list item or caption the editor leaves empty (what Enter or a list toggle leaves behind) is not written, unless the loaded document had it empty. The same goes for a heading, a footnote, a definition term and a definition description, since Carve has no spelling for an empty one.
 
-A heading, paragraph, code block or list command over several blocks passes over frontmatter, comments and raw blocks. The blocks it converts keep their ids and attributes. With the cursor inside one, the command converts it.
+A heading, paragraph, code block or list command over several blocks passes over frontmatter, comments and raw blocks. The blocks it converts keep their ids and attributes.
 
 Frontmatter, footnotes and link, abbreviation and citation definitions stand only in the document. When an edit puts a quote or a list around one, the save writes frontmatter at the start of the document and the other definitions right behind the block. A link whose definition was deleted is written with its destination, an abbreviation as plain text.
 
@@ -94,6 +94,15 @@ Typing and pasting use the Carve 0.2 spellings. `*x*` makes bold text and `/x/` 
 `toggleBulletList`, `toggleOrderedList` and `toggleTaskList` keep the document's structure. Over a selection that mixes lists with other blocks, each list converts in place with its nested lists, each paragraph becomes an item, and headings, code blocks and quotes stay where they are and split the list. When every list in the selection already has the target type, the toggle unwraps them one level. Inside a list of another type, the toggle converts that list instead of nesting a new one.
 
 `setLink` without a selection inserts the destination as linked text. `alignColumn('left' | 'center' | 'right')` aligns the table column at the cursor, and new rows and columns keep the alignment.
+
+A comment, a raw block and frontmatter show their text in a field of its own (`textarea.carve-source`), so no edit of the text around one can reach into it. Enter on the selected block goes into the field, Escape selects the block again, and the arrow keys leave the field at its ends. Undo and redo in the field are the editor's. Backspace or Delete beside such a block selects it first, and a second press deletes it. Typing over a selected one does nothing. The text is the node's `value`:
+
+```js
+editor.commands.insertContent({ type: 'carveComment', attrs: { value: 'Check this date' } })
+editor.commands.updateAttributes('carveRawBlock', { value: '<hr>' })
+```
+
+The line of a figure that holds its image or display formula takes no text and no marks. Typing beside the image starts a paragraph before or behind the figure.
 
 The kit refuses edits that Carve cannot hold, such as a line break in a table cell, a caption, a block title or a definition term, and it keeps attributes, ids and task states when lists and quotes are lifted, joined or split. `CarveKit.configure({ editingRules: false })` turns these rules off, along with `alignColumn` and the live labels; the host then has to keep the document writable itself.
 
@@ -129,6 +138,8 @@ CarveKit.configure({
   labels: {
     frontmatter: 'Dokument-Metadaten',
     untitled: 'Ohne Titel',
+    comment: 'Kommentar',
+    rawBlock: 'Rohausgabe',
     tabs: { rename: 'Reiter umbenennen', add: 'Reiter hinzufügen' },
     codeBlocks: { rename: 'Codeblock umbenennen' },
   },
@@ -139,6 +150,27 @@ The Tiptap entry exports the full English map as `DEFAULT_CARVE_LABELS` and its 
 Both groups accept `rename` for the input's accessible name, `renameHint` for the tooltip, and
 `moveLeft`, `moveRight`, `add` and `remove` for the buttons' accessible names.
 Use `carveFrontmatter.fields` for field labels and placeholders.
+
+## Editor JSON from 0.2.7 and earlier
+
+Editor JSON changed in two places. The text of comments, raw blocks and frontmatter was their content and is now their `value`, and the image or display formula of a figure stood in a `paragraph` and now stands in a `carveMedia`. Carve source and the document tree are the same as before.
+
+The kit converts old JSON given as an editor's `content` or to `setContent`, and `proseMirrorToTree` and `serializeToCarve` read both shapes. Call `migrateProseMirrorJson` for JSON that goes elsewhere, such as `insertContent` or a collaborative document:
+
+```js
+import { migrateProseMirrorJson } from '@markup-carve/carve-grammars/tiptap'
+
+const current = migrateProseMirrorJson(stored)
+```
+
+It returns current JSON as it is, so it can run on every load. Code that reads the new JSON needs both changes. A reader that only knows the old shape finds no text in these three blocks and does not know `carveMedia`.
+
+Host code changes where it:
+
+- reads or writes the content of these three nodes: use `attrs.value` (`node.textContent` still gives the text);
+- puts the cursor into one of them: select the node, or focus its field;
+- styles `pre.carve-comment > code` and the like inside the editor: the text is in `textarea.carve-source`. `getHTML()` writes the same `<pre><code>` as before;
+- expects a `paragraph` as the first child of a figure with an image: it is a `carveMedia`.
 
 ## Content from a stock Tiptap editor
 
