@@ -235,6 +235,7 @@ behind.destroy()
 for (const [first, offset, saved] of [
     ['First\n\nbetween\n\n', 5, 'First\n\n'],
     ['> First\n\n', 0, ''],
+    ['> First\n>\n> second\n\n', 0, ''],
     ['- zero\n- First\n\n', 0, '- zero\n\n'],
     ['```\nFirst\n```\n\n![m](m.png)\n^ mid\n\n', 2, '```\nFi\n```\n\n'],
 ]) {
@@ -254,8 +255,25 @@ for (const [first, offset, saved] of [
 const refused = mount('![a](a.png)\n^ First\n\n' + figure)
 placeBeforeFigure(refused, 'First')
 refused.view.pasteHTML('<hr>')
+refused.view.pasteHTML('<p></p>')
 assert.equal(serializeToCarve(refused.getJSON(), { engine }), '![a](a.png)\n^ First\n\n' + figure)
 refused.destroy()
+const emptyPaste = mount('First\n\n' + figure)
+placeBeforeFigure(emptyPaste, 'First')
+emptyPaste.view.pasteHTML('<p></p>')
+emptyPaste.setEditable(false)
+emptyPaste.view.dom.dispatchEvent(new window.ClipboardEvent('cut', { clipboardData: new window.DataTransfer(), bubbles: true, cancelable: true }))
+assert.equal(serializeToCarve(emptyPaste.getJSON(), { engine }), 'First\n\n' + figure)
+emptyPaste.destroy()
+const platform = Object.getOwnPropertyDescriptor(globalThis.navigator, 'platform')
+Object.defineProperty(globalThis.navigator, 'platform', { value: 'MacIntel', configurable: true })
+const mac = mount('First\n\n' + figure)
+placeBeforeFigure(mac, 'First')
+press('Alt-Backspace')(mac)
+assert.equal(serializeToCarve(mac.getJSON(), { engine }), 'Fi\n\n' + figure)
+mac.destroy()
+if (platform) Object.defineProperty(globalThis.navigator, 'platform', platform)
+else delete globalThis.navigator.platform
 
 // Each step keeps a document of its own, so the number of steps must not grow with the selected blocks.
 const long = mount('First\n\n' + 'p\n\n'.repeat(50) + 'Last\n')

@@ -1,4 +1,4 @@
-import { Extension } from '@tiptap/core';
+import { Extension, isiOS, isMacOS } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
@@ -225,35 +225,39 @@ function clearBefore(tr, whole = false) {
     const { $from, $to } = tr.selection;
     const shared = $from.sharedDepth($to.pos);
     const depth = figureDepth($from);
-    const end = depth ? $from.after(depth) : $from.end();
     let caret = $from.pos;
-    deleteBetween(tr, end, $to.pos);
+    // From the back, without overlaps: Tiptap maps each step again when a command presses a key.
     if (whole && $from.parentOffset === 0) {
         let top = depth || $from.depth;
-        while (top - 1 > shared && $from.index(top - 1) === 0 && $from.after(top) + 1 === $from.after(top - 1)) top--;
+        while (top - 1 > shared && $from.index(top - 1) === 0) top--;
         caret = $from.before(top);
+        deleteBetween(tr, $from.after(top), $to.pos);
         tr.delete(caret, $from.after(top));
     } else if (depth) {
+        deleteBetween(tr, $from.after(depth), $to.pos);
         // A figure keeps its image or formula when the selection starts behind it.
         const line = $from.parentOffset ? $from.parent.cut(0, $from.parentOffset) : $from.parent.type.create();
-        tr.replaceWith($from.before(depth), end, line);
+        tr.replaceWith($from.before(depth), $from.after(depth), line);
         caret = $from.before(depth) + 1 + $from.parentOffset;
-    } else tr.delete($from.pos, end);
+    } else {
+        deleteBetween(tr, $from.end(), $to.pos);
+        tr.delete($from.pos, $from.end());
+    }
     return tr.setSelection(Selection.near(tr.doc.resolve(Math.min(caret, tr.doc.content.size)), $from.parentOffset ? -1 : 1));
 }
 
 const clearSelection = (tr) => (endsAtFigure(tr.selection) ? clearBefore(tr) : tr.deleteSelection());
 
 function pasteToFigure(view, slice) {
-    if (!slice.size || !endsAtFigure(view.state.selection)) return false;
-    view.dispatch(clearBefore(view.state.tr).replaceSelection(slice).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
+    if (!endsAtFigure(view.state.selection)) return false;
+    if (slice.size) view.dispatch(clearBefore(view.state.tr).replaceSelection(slice).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
     return true;
 }
 
 // The browser's own cut deletes the selection as it is.
 function cutToFigure(view, event) {
     const { selection, tr } = view.state;
-    if (!endsAtFigure(selection) || !event.clipboardData) return false;
+    if (!view.editable || !endsAtFigure(selection) || !event.clipboardData) return false;
     const { dom, text } = view.serializeForClipboard(selection.content());
     event.preventDefault();
     event.clipboardData.clearData();
@@ -294,6 +298,8 @@ export const CarveEditingRules = Extension.create({
             'Shift-Backspace': remove,
             Delete: remove,
             'Mod-Delete': remove,
+            // The other deletion keys of Tiptap's keymap there.
+            ...(isMacOS() || isiOS() ? Object.fromEntries(['Ctrl-h', 'Alt-Backspace', 'Ctrl-d', 'Ctrl-Alt-Backspace', 'Alt-Delete', 'Alt-d'].map((key) => [key, remove])) : {}),
             'Shift-Enter': guarded,
             'Mod-Enter': guarded,
             Enter: () => {
