@@ -693,7 +693,13 @@ check('%% one\n\n```=html\ntwo\n```\n', ({ view, editor }) => {
 // Content the host wants checked is refused beside a figure as elsewhere.
 check(figure, ({ positions, commands }) => {
     commands.setNodeSelection(positions('image')[0]);
-    if (commands.insertContent('<unknown>keep</unknown>', { errorOnInvalidContent: true })) throw Error('invalid content was inserted');
+    let refused = false;
+    try {
+        commands.insertContent('<unknown>keep</unknown>', { errorOnInvalidContent: true });
+    } catch {
+        refused = true;
+    }
+    if (!refused) throw Error('invalid content was inserted');
 });
 // A symbol a transaction puts into the line itself is refused.
 check(figure, ({ positions, view }) => {
