@@ -81,6 +81,16 @@ check('| Foo | < |\n| abc | def |\n', ({ at, editor }) => {
     assert.ok(editor.chain().alignColumn('right').addRowAfter().run())
     return '| Foo | < |\n| abc |{>} def |\n| |{>} |\n'
 })
+check('|= A |\n| 1 | 2 | 3 |\n', ({ at, editor }) => {
+    const cells = []
+    editor.state.doc.descendants((node, pos) => { if (/^table(Cell|Header)$/.test(node.type.name)) cells.push(pos) })
+    const third = cells[2] + 2
+    editor.commands.insertContentAt(third, 'Z')
+    at('2')
+    assert.ok(editor.commands.alignColumn('right'))
+    editor.commands.deleteRange({ from: third, to: third + 1 })
+    return '|= A |\n| 1 |{>} 2 | 3 |\n'
+})
 check('|= A |= B |= C |\n| X |\n', ({ at, editor }) => {
     const cells = []
     editor.state.doc.descendants((node, pos) => { if (node.type.name === 'tableCell') cells.push(pos) })
