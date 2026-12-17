@@ -49,6 +49,18 @@ for (const [source, saved] of [
     editor.destroy()
 }
 
+// Only the image changes, also when the writer refuses the whole document for it.
+for (const [source, alt, saved] of [
+    ['{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![a](a.png)\n', 'one\n\ntwo', '{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![one two](a.png)\n'],
+    ['x ![a](a.png) y\n', 'one\n  two\n\nthree', 'x ![one\ntwo\nthree](a.png) y\n'],
+]) {
+    const editor = open(source)
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') editor.commands.setNodeSelection(pos) })
+    editor.commands.updateAttributes('image', { alt })
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), saved)
+    editor.destroy()
+}
+
 // A reference that names a heading. With `source`, a save writes the edited paragraph without the heading.
 {
     const heading = (change) => (editor) => {

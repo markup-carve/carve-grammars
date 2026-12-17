@@ -524,17 +524,42 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
 }
 
 /**
+ * `engine.write(tree)`, with the line feeds in the alt texts it refuses read again: without the whitespace around them
+ * where that is enough, else as a space, as for an image on a line of its own or in a cell. Only images change, since
+ * the writer can name the whole document for one of them. Repairs `tree` in place.
+ */
+function writeAlts(engine, tree, options) {
+    for (const feed of ['\n', ' ']) {
+        try {
+            return engine.write(tree, options);
+        } catch (error) {
+            const images = new Set();
+            for (const { path } of Array.isArray(error?.diagnostics) ? error.diagnostics : []) {
+                const node = nodeAt(tree, String(path ?? '').replace(/\/(?:alt|role)$/, ''));
+                // A paragraph has its role from the image in it.
+                for (const image of String(path).endsWith('/role') ? node?.children ?? [] : [node]) {
+                    if (image?.type === 'image' && image.alt?.includes('\n')) images.add(image);
+                }
+            }
+            if (images.size === 0) throw error;
+            for (const image of images) image.alt = image.alt.replace(LINE_FEEDS, feed);
+        }
+    }
+    return engine.write(tree, options);
+}
+
+/**
  * `engine.write(tree)`, with the line feeds it refuses read again. The HTML input stream turns a lone
  * CR, which is content (C2-B-010), into a line feed (C2-H-195 row 1). Code first loses the spaces and
  * tabs around it, as a code span reads its line ends; where that has no spelling either (C2-W-016),
  * and in a cell's text that no data table can spell, it reads as a space, as the importer reads a
- * cell. So does one in the alt text of an image on a line of its own. Repairs `tree` in place.
+ * cell. Repairs `tree` in place.
  */
 function writeLineFeeds(engine, tree, options) {
     for (const round of [0, 1]) {
         let refused;
         try {
-            return engine.write(tree, options);
+            return writeAlts(engine, tree, options);
         } catch (error) {
             if (!Array.isArray(error?.diagnostics)) throw error;
             refused = new Set();
@@ -548,20 +573,12 @@ function writeLineFeeds(engine, tree, options) {
                     ['line', 'line_block', 'text', 'code'].includes(nodeAt(tree, pointer)?.type);
                 if (nearby.size === 0 && (lineLoss || valueLoss)) lineFedInLineBlock(tree, pointer, nearby);
                 for (const node of nearby) refused.add(node);
-                // An image in a cell, or the one that gives its paragraph the role.
-                const holder = nodeAt(tree, pointer.replace(/\/(?:alt|role)$/, ''));
-                for (const image of holder === undefined ? [] : [holder, ...holder.children ?? []]) {
-                    if (/\/(?:alt|role)$/.test(pointer) && image.type === 'image' && image.alt?.includes('\n')) refused.add(image);
-                }
             }
             if (refused.size === 0) throw error;
         }
-        for (const node of refused) {
-            const key = node.type === 'image' ? 'alt' : 'value';
-            node[key] = node[key].replace(LINE_FEEDS, round === 0 && node.type === 'code' ? '\n' : ' ');
-        }
+        for (const node of refused) node.value = node.value.replace(LINE_FEEDS, round === 0 && node.type === 'code' ? '\n' : ' ');
     }
-    return engine.write(tree, options);
+    return writeAlts(engine, tree, options);
 }
 
 /**
