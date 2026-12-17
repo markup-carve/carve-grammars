@@ -1918,7 +1918,7 @@ function textMetadata(mark, ctx) {
 
 /** Whether the alt text of a reference image is still its key, which is written as in the source. */
 function namesItself({ key, alt }) {
-    const name = (text) => text.replace(/\s+/g, ' ').trim();
+    const name = (text) => text.replace(/[ \t\n]+/g, ' ').replace(/^ | $/g, '');
     return name(String(key).replace(/\\([!-/:-@[-`{-~])/g, '$1')) === name(alt ?? '');
 }
 

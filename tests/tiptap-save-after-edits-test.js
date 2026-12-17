@@ -102,6 +102,12 @@ for (const [source, saved] of [
     for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
     editor.destroy()
 }
+// A no-break space is no space to a name.
+{
+    const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })
+    json.content[0].content.find(({ type }) => type === 'image').attrs.alt = 'a\u00a0b'
+    assert.strictEqual(serializeToCarve(json, { engine }), 'x ![a\u00a0b][a b] y\n\n[a b]: /u\n')
+}
 
 // A reference that names a heading. With `source`, a save writes the edited paragraph without the heading.
 {
