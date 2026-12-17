@@ -254,7 +254,12 @@ export function copiedText(slice, { state: { selection, schema }, options }) {
     // Text copied from inside one block has the blocks around it open on both sides. They are not copied themselves.
     let copied = slice.content;
     for (let depth = 0; depth < Math.min(openStart, openEnd) && copied.childCount === 1; depth++) copied = copied.firstChild.content;
-    if (!copied.content.some(holdsHidden) || copied.content.every(unseen)) return null;
+    // A selection can end at the start of a block, or begin at the end of one, with nothing of it copied.
+    const blocks = [...copied.content];
+    const untouched = (node) => !node.isLeaf && !node.type.spec.tableRole && !node.type.spec.code && node.content.content.every(untouched);
+    if (openEnd && blocks.length > 1 && untouched(blocks.at(-1))) blocks.pop();
+    if (openStart && blocks.length > 1 && untouched(blocks[0])) blocks.shift();
+    if (!blocks.some(holdsHidden) || blocks.every(unseen)) return null;
     const { blockSeparator = '\n\n' } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
     const serializers = getTextSerializersFromSchema(schema);
     const doc = schema.topNodeType.create(null, slice.content);
