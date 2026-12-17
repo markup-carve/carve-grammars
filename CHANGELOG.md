@@ -13,6 +13,7 @@ All notable changes to `carve-grammars` are documented here.
 
 - A comment line of a figure can be deleted, and the figure keeps its caption. (#1143)
 - Backspace or Delete beside a comment, raw block or frontmatter selects it first. A second press deletes it. (#1143)
+- What you type, paste or insert while a comment, raw block or frontmatter is selected goes behind it. It used to replace the block. (#1143)
 
 ## [0.2.7] - 2026-12-17
 
