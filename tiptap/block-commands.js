@@ -1,5 +1,5 @@
 import { createNodeFromContent, Extension, extensions, getNodeType } from '@tiptap/core';
-import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { AllSelection, EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
@@ -248,7 +248,7 @@ export const CarveBlockCommands = Extension.create({
                     const line = doc.resolve(position.to).end();
                     const place = (pos) => (pos < outside.from || pos >= outside.to ? moved.map(pos) : pos >= position.to && pos <= line ? end + pos - position.to : end);
                     if (selection instanceof NodeSelection && selection.from >= position.to && selection.to <= line) tr.setSelection(NodeSelection.create(tr.doc, place(selection.from)));
-                    else if (selection.from < outside.to && selection.to > outside.from) tr.setSelection(TextSelection.between(tr.doc.resolve(place(selection.anchor)), tr.doc.resolve(place(selection.head))));
+                    else if (!(selection instanceof AllSelection) && selection.from < outside.to && selection.to > outside.from) tr.setSelection(TextSelection.between(tr.doc.resolve(place(selection.anchor)), tr.doc.resolve(place(selection.head))));
                 }
                 return inserted;
             },

@@ -805,6 +805,13 @@ for (const [node, text] of [['image'], ['text', 'Cap'], ['carveInline']]) {
         } else commands.insertContent('!');
     }, `abc${node === 'carveInline' ? '' : '!'}\n%% why\n\nBody\n`);
 }
+// A selection of the whole document stays one.
+check('%% one\n\n![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
+    const [image] = positions('image');
+    commands.selectAll();
+    commands.insertContentAt({ from: image, to: image + 1 }, 'abc', { updateSelection: false });
+    commands.deleteSelection();
+}, '\n');
 // A range a command names is replaced, also one position before a selected block.
 check('%% one\n\n%% two\n\nText\n', ({ commands }) => {
     commands.setNodeSelection(1);

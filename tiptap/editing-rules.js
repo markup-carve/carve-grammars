@@ -304,6 +304,8 @@ export const CarvePasteFallback = Extension.create({
 
 /** The paragraphs opened for an input method, with the state before. */
 const opened = new WeakMap();
+/** The views whose paragraph was opened when the input had already begun. */
+const late = new WeakSet();
 
 /** Opens a paragraph for an input method beside a selected block or a figure, whose line holds no text. */
 function openForInput(view) {
@@ -312,12 +314,28 @@ function openForInput(view) {
     return false;
 }
 
+function openLate(view) {
+    const before = opened.get(view);
+    openForInput(view);
+    if (opened.get(view) !== before) late.add(view);
+    return false;
+}
+
+/** Takes out what the browser left of the input in a paragraph opened late: there it can lose track of its first letters. */
+function dropLeftovers(view, text) {
+    const { selection: { empty, $from }, tr } = view.state;
+    const left = $from.parent.textContent.length - text.length;
+    if (!empty || !$from.depth || left <= 0 || !$from.parent.textContent.endsWith(text)) return;
+    view.dispatch(tr.delete($from.start(), $from.start() + left).setMeta('composition', view.input?.compositionID));
+}
+
 /** Removes that paragraph again when nothing was written, as after a canceled input. The view reads the last input a moment later. */
-function closeUnused(view) {
+function closeUnused(view, { data } = {}) {
     const before = opened.get(view);
     if (before) setTimeout(() => {
         if (view.isDestroyed || view.composing || opened.get(view) !== before) return;
         opened.delete(view);
+        if (late.delete(view) && typeof data === 'string') dropLeftovers(view, data);
         const { selection: { empty, $from }, tr } = view.state;
         if (empty && $from.depth && !$from.parent.content.size) tr.delete($from.before(), $from.after());
         // Something was written, perhaps without an input method. What one writes elsewhere later is a step of its own.
@@ -473,7 +491,7 @@ export const CarveEditingRules = Extension.create({
                     // Most browsers announce an input method with this key before it starts, when the caret can still move.
                     keydown: (view, event) => event.keyCode === 229 && !view.composing && openForInput(view),
                     keyup: (view) => !view.composing && closeUnused(view),
-                    compositionstart: openForInput,
+                    compositionstart: openLate,
                     compositionend: closeUnused,
                 },
                 handleTextInput(view, from, to, text) {
