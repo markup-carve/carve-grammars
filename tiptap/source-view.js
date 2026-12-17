@@ -101,19 +101,25 @@ export function sourceField({ node, editor, getPos }, label) {
     // The editor can turn read-only while the field has the focus.
     const sync = () => { if (field.readOnly === editor.isEditable) render(); };
     editor.on('update', sync);
-    field.addEventListener('input', () => {
-        commit(field.value);
-        render();
-    });
     // The document's history holds these edits; the browser's own would record its undo as one more edit.
     const travel = (history) => {
         if (typeof editor.commands[history] !== 'function') return false;
         if (editor.isEditable) editor.commands[history]();
         return true;
     };
+    const historyOf = (event) => ({ historyUndo: 'undo', historyRedo: 'redo' })[event.inputType];
     field.addEventListener('beforeinput', (event) => {
-        const history = { historyUndo: 'undo', historyRedo: 'redo' }[event.inputType];
-        if (history && travel(history)) event.preventDefault();
+        if (historyOf(event) && travel(historyOf(event))) event.preventDefault();
+    });
+    field.addEventListener('input', (event) => {
+        // An undo that could not be canceled is taken back and runs in the document's history.
+        if (historyOf(event) && typeof editor.commands.undo === 'function') {
+            render();
+            travel(historyOf(event));
+            return;
+        }
+        commit(field.value);
+        render();
     });
     field.addEventListener('keydown', (event) => {
         if (event.isComposing) return;
