@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- A link or image whose address holds a space, a tab or a line feed saves from the Tiptap kit. The whitespace is removed at the edges and percent-encoded elsewhere, as the HTML import does. It used to throw.
+
 ## [0.2.8] - 2026-12-17
 
 Editing around figures and tables in the Tiptap kit no longer damages the block next to the selection.
