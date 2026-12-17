@@ -5,7 +5,7 @@ import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
 import { figureDepth, outsideFigure } from './figure-edits.js';
 import { migrateProseMirrorJson } from './migrate.js';
-import { sourceSelected } from './source-view.js';
+import { roomBehindSource, sourceSelected } from './source-view.js';
 import { Fragment } from '@tiptap/pm/model';
 
 /** Blocks whose text readers do not see. Commands pass over them. */
@@ -139,7 +139,7 @@ export const CarveBlockCommands = Extension.create({
         const rules = this.options.editingRules;
         // The stock commands delete an atom beside the caret at once. Refusing leaves it to the next command of the
         // key, which selects the block.
-        const joining = (name, side) => () => (props) => !besideData(props.state, side) && stock[name]()(props);
+        const joining = (name, side) => () => (props) => !(rules && besideData(props.state, side)) && stock[name]()(props);
         return {
             joinBackward: joining('joinBackward', -1),
             joinForward: joining('joinForward', 1),
@@ -153,8 +153,11 @@ export const CarveBlockCommands = Extension.create({
                 return stock.insertContentAt(outside.from + 1, content, options)(props);
             },
             // Content goes behind a selected block whose text readers do not see, not over it.
-            insertContent: (value, options) => (props) => props.commands.insertContentAt(rules && sourceSelected(props.tr) ? props.tr.selection.to
-                : { from: props.tr.selection.from, to: props.tr.selection.to }, value, options),
+            insertContent: (value, options) => ({ tr, commands }) => {
+                const { from, to } = tr.selection;
+                if (!rules || !sourceSelected(tr)) return commands.insertContentAt({ from, to }, value, options);
+                return roomBehindSource(tr) && commands.insertContentAt(to, value, options);
+            },
             clearNodes: () => (props) => {
                 if (!rules) return stock.clearNodes()(props);
                 if (props.dispatch) clearBlocks(props.tr);

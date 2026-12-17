@@ -26,10 +26,16 @@ export function leaveSource(transactions, old, state) {
     return state.tr.setSelection(text ?? new GapCursor(state.doc.resolve(selection.to))).setMeta('addToHistory', false);
 }
 
+/** Whether a paragraph can stand behind the selected block. A definition list, for one, holds none. */
+export function roomBehindSource({ selection: { $to } }) {
+    return $to.parent.canReplaceWith($to.index(), $to.index(), $to.doc.type.schema.nodes.paragraph);
+}
+
 /** Starts a paragraph with the text behind a selected block, so that typing does not replace it. */
 export function writeBehindSource(view, text) {
     const { state } = view;
     if (!sourceSelected(state)) return false;
+    if (!roomBehindSource(state)) return true;
     const { to } = state.selection;
     const tr = state.tr.insert(to, state.schema.nodes.paragraph.create(null, text ? state.schema.text(text) : null));
     view.dispatch(tr.setSelection(TextSelection.create(tr.doc, to + 1 + text.length)).scrollIntoView());
@@ -40,7 +46,8 @@ export function writeBehindSource(view, text) {
 export function pasteBehindSource(view, slice) {
     const { state } = view;
     if (!sourceSelected(state) || !slice.size) return false;
-    const { to } = state.selection;
+    const { to, $to } = state.selection;
+    if (!roomBehindSource(state) && !$to.parent.canReplace($to.index(), $to.index(), slice.content)) return true;
     const tr = state.tr.replaceRange(to, to, slice);
     const end = tr.mapping.map(to);
     view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(end), -1)).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
@@ -114,6 +121,8 @@ export function sourceField({ node, editor, getPos }, label) {
     });
     field.addEventListener('keydown', (event) => {
         if (event.isComposing) return;
+        // A host can switch the editor back without an event.
+        field.readOnly = !editor.isEditable;
         const { selectionStart: start, selectionEnd: end, value } = field;
         const history = (event.ctrlKey || event.metaKey) && !event.altKey ? { z: event.shiftKey ? 'redo' : 'undo', y: 'redo' }[event.key.toLowerCase()] : undefined;
         // The document's history holds these edits; the browser's own would undo them a second time.

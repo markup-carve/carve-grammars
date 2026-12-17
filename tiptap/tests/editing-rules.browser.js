@@ -614,6 +614,17 @@ check('%% note\n\nVisible\n', ({ commands }) => {
     commands.setNodeSelection(0);
     commands.insertContent('x');
 }, '%% note\n\nx\n\nVisible\n');
+// A definition list has no place for a paragraph behind its comment.
+for (const act of [({ view }) => view.someProp('handleTextInput', handler => handler(view, 0, 1, 'x')), ({ commands }) => commands.insertContent('x'), ({ paste }) => paste('', 'x')]) {
+    check(':: term\n\n%% note\n: desc\n', (tools) => {
+        tools.commands.setNodeSelection(tools.positions('carveComment')[0]);
+        act(tools);
+    });
+}
+check('%% note\n\nVisible\n', ({ positions, commands }) => {
+    commands.setTextSelection(positions('text', 'Visible')[0]);
+    if (!commands.joinBackward()) throw Error('the rules apply although they are off');
+}, 'Visible\n', { editingRules: false });
 // A command right after loading, before the editor reports that it was created.
 for (const source of ['---\ntitle: T\n---\n\nBody\n', '---\ntitle: T\n---\n']) {
     const fresh = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
@@ -740,6 +751,10 @@ check('%% note\n\nVisible\n', ({ view, editor }) => {
     if (field.value !== 'note') throw Error('the field shows text the document does not have');
     editor.setEditable(true);
     if (field.readOnly) throw Error('the field stays read-only');
+    editor.setEditable(false);
+    editor.setEditable(true, false);
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    if (field.readOnly) throw Error('the field stays read-only after a silent change');
 });
 // A document that starts with such a block opens with the cursor in the first text.
 for (const source of ['---\ntitle: T\n---\n\nVisible\n', '%% note\n\n- Visible\n']) {
