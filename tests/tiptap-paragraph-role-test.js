@@ -72,14 +72,6 @@ const replaced = treeToProseMirror(tree('image', node, { type: 'soft_break' }, {
 replaced.content[0].content.splice(2, 1, { type: 'text', text: ' more' })
 assert.equal(save(replaced), '![a](x)\nmore\n')
 
-// Deleting the definition of its image leaves the role.
-const referenced = tree('image', { ...node, key: 'k', refForm: 'full' }, { type: 'soft_break' }, { type: 'comment', form: 'braced', value: 'c' })
-referenced.children.push({ type: 'link_reference_definition', key: 'k', href: 'x' })
-const detached = treeToProseMirror(referenced)
-detached.content.pop()
-const [unlinked] = proseMirrorToTree(detached).children
-assert.deepEqual([unlinked.role, unlinked.children[0].key], ['image', undefined])
-
 // A caption needs the role, also in JSON saved by an earlier version.
 const captioned = tree('image', node, { type: 'soft_break' }, { type: 'comment', form: 'braced', value: 'c' })
 captioned.children[0].caption = { type: 'caption', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'C' }] }] }
@@ -87,6 +79,9 @@ const figure = treeToProseMirror(captioned)
 assert.deepEqual(proseMirrorToTree(figure).children, captioned.children)
 delete figure.content[0].content[0].attrs.carve.$anyForm
 assert.deepEqual(proseMirrorToTree(figure).children, captioned.children)
+// Only the line the caption stands under needs it.
+const [body] = figure.content[0].content
+assert.equal(proseMirrorToTree({ ...figure, content: [...figure.content, body] }).children[1].role, undefined)
 
 // A host's own image node keeps the same roles.
 const mapping = {

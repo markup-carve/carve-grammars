@@ -855,7 +855,7 @@ function detachReferences(tree, { defined, captions }) {
         } else if ((node.href ?? node.src) !== undefined) {
             for (const key of ['key', 'namespace', 'refForm']) delete node[key];
             // On one line now, the image can be a block of its own.
-            if (node.type === 'image' && parent?.type === 'paragraph' && parent.role === undefined) Object.assign(parent, withRole(parent, captions.has(parent)));
+            if (node.type === 'image' && parent?.type === 'paragraph') Object.assign(parent, withRole(parent, captions.has(parent), parent.caption !== undefined));
         }
     }
 }
