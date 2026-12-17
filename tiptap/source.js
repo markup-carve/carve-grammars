@@ -413,12 +413,12 @@ function writeWithDefinitions(engine, tree, document, options) {
 }
 
 /** The nodes of `type` in `nodes` and below, without the content of included files, which has definitions of its own. */
-function nodesOf(type, nodes, found = []) {
+function nodesOf(type, nodes, found = [], included = false) {
     for (const node of nodes) {
         if (node === null || typeof node !== 'object') continue;
         if (node.type === type) found.push(node);
         const { children, ...rest } = node;
-        nodesOf(type, Object.values(node.type === 'include' ? rest : node).filter((value) => value !== null && typeof value === 'object'), found);
+        nodesOf(type, Object.values(node.type === 'include' && !included ? rest : node).filter((value) => value !== null && typeof value === 'object'), found, included);
     }
     return found;
 }
@@ -491,19 +491,26 @@ function readdress(engine, source, { renamed, parse, loaded }, original) {
     if (renamed.size === 0) return false;
     const named = [...renamed].filter(([link, { key, href }]) => (loaded.has(link) || before.has(`${key}\n${href}`)));
     if (named.length === 0 || typeof engine.parse !== 'function') return false;
-    let read;
-    let shown = null;
-    try {
-        // A footnote in a name would bring back the headings of a note that nothing else refers to.
-        if (named.some(([, { key }]) => key.includes('[^'))) {
-            const blocks = withoutUnusedNotes(engine.parse(source, parse).children ?? []);
-            shown = new Set(nodesOf('heading', blocks).map(({ attrs, generatedId }) => `#${attrs?.id ?? generatedId}`));
+    // A footnote in a name would bring back the headings of a note that nothing else refers to, and change which
+    // heading another name finds, so such a name is read on its own.
+    const noted = named.filter(([, { key }]) => key.includes('[^'));
+    const groups = [named.filter((entry) => !noted.includes(entry)), ...noted.map((entry) => [entry])].filter(({ length }) => length > 0);
+    const addresses = new Map();
+    for (const group of groups) {
+        let blocks;
+        try {
+            blocks = engine.parse(source + group.map(([, { key }]) => `\n[${key}][]\n`).join(''), parse).children ?? [];
+        } catch {
+            return false;
         }
-        read = engine.parse(source + named.map(([, { key }]) => `\n[${key}][]\n`).join(''), parse);
-    } catch {
-        return false;
+        const probes = blocks.slice(-group.length);
+        if (probes.some(({ type }) => type !== 'paragraph')) return false;
+        // Only a heading the document shows without the probe, included ones too.
+        const shown = noted.includes(group[0])
+            ? new Set(nodesOf('heading', withoutUnusedNotes(blocks.slice(0, -group.length)), [], true).map(({ attrs, generatedId }) => `#${attrs?.id ?? generatedId}`))
+            : null;
+        for (const { key, href } of linksOf(probes)) if (shown === null || shown.has(href)) addresses.set(key, href);
     }
-    const addresses = new Map(linksOf([read]).filter(({ href }) => shown === null || shown.has(href)).map(({ key, href }) => [key, href]));
     const moved = named.filter(([link, { key }]) => addresses.get(key) !== undefined && destination(addresses.get(key), link) !== link.href);
     for (const [link, { key }] of moved) link.href = destination(addresses.get(key), link);
     return moved.length > 0;

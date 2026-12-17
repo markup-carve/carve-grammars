@@ -234,6 +234,14 @@ for (const name of ['[^n]', '[^ n ]', '\\[^x [^n]']) {
     const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace(/"text":"rt (\[\^x )?"/, '"text":"edited"').replace('"id":"a"', '"id":"b"'))
     for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes('[edited[^n]](#b)'), serializeToCarve(json, options))
 }
+// A heading in an included file is a target too, at the address it has after the edit.
+{
+    const parse = { includes: () => ({ id: 'inc.crv', text: '= rt\n' }) }
+    const json = carveToProseMirror('x [rt [^n]][] y\n\n[^n]: Hey\n\n{{ inc.crv }}\n', { engine, parse })
+    json.content[0].content.find(({ text }) => text === 'rt ').text = 'edited'
+    json.content.splice(1, 0, { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'rt!' }] })
+    assert.ok(serializeToCarve(json, { engine, parse }).includes('[edited[^n]](#rt-2)'), serializeToCarve(json, { engine, parse }))
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })
