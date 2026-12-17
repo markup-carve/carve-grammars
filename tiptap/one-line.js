@@ -209,7 +209,8 @@ export function pasteIntoCells(view, slice) {
         shift = at - to;
     }
     tr.setSelection(CellSelection.create(tr.doc, moved.get(selection.$anchorCell.pos), moved.get(selection.$headCell.pos)));
-    view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
+    // Without `uiEvent`: for it Tiptap runs its paste rules from the first to the last change, over cells not selected too.
+    view.dispatch(tr.setMeta('paste', true).scrollIntoView());
     return true;
 }
 
@@ -231,19 +232,16 @@ export function copiedText(slice, { state: { doc, selection, schema }, options }
     if (!found || slice.content.content.every(unseen)) return null;
     const { blockSeparator = '\n\n' } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
     const stock = getTextSerializersFromSchema(schema);
+    const inline = { ...stock, carveInline: (props) => (isHidden(props.node) ? '' : stock.carveInline(props)) };
     const ranges = [...selection.ranges].sort((a, b) => a.$from.pos - b.$from.pos);
     const read = (textSerializers) => ranges
         .map(({ $from, $to }) => getTextBetween(doc, { from: $from.pos, to: $to.pos }, { blockSeparator, textSerializers }))
         .join(blockSeparator);
     // Stands in for a hidden block until it is cut out with its separator, so it must not occur in the text.
-    const all = read(stock);
+    const all = read(inline);
     let cut = '\uE000';
     while (all.includes(cut)) cut += '\uE000';
-    const text = read({
-        ...stock,
-        ...Object.fromEntries([...hidden].map((name) => [name, () => cut])),
-        carveInline: (props) => (isHidden(props.node) ? '' : stock.carveInline(props)),
-    });
+    const text = read({ ...inline, ...Object.fromEntries([...hidden].map((name) => [name, () => cut])) });
     // An empty result would hand over to Tiptap's serializer, which takes the hidden text along.
     return text.replaceAll(blockSeparator + cut, '').replaceAll(cut + blockSeparator, '').replaceAll(cut, '') || ' ';
 }

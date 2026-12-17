@@ -1032,6 +1032,15 @@ check('Text %% secret\n', ({ view, copy, positions }) => {
     if (all.trim() !== 'Text') throw Error(JSON.stringify(all));
     if (!copy(positions('carveInline')[0])[1].includes('secret')) throw Error('a comment copied alone has no text');
 });
+check('\uE000{% secret %}\uE000\n\n%% secret\n', ({ view, copy }) => {
+    const text = copy(0, view.state.doc.content.size)[1];
+    if (text.trim() !== '\uE000\uE000') throw Error(JSON.stringify(text));
+});
+check('| a | \\*x* |\n| b | \\*x* |\n| c | d |\n', ({ positions, commands, paste }) => {
+    const cells = positions('tableCell');
+    commands.setCellSelection({ anchorCell: cells[0], headCell: cells[4] });
+    paste('', 'X');
+}, '| X | \\*x* |\n| X | \\*x* |\n| X | d |\n');
 check('a\uE000b\uE000\uE000c\n\n%% secret\n', ({ view, copy }) => {
     const text = copy(0, view.state.doc.content.size)[1];
     if (text.trim() !== 'a\uE000b\uE000\uE000c') throw Error(JSON.stringify(text));
