@@ -1,6 +1,6 @@
 import { Editor, Extension } from '@tiptap/core';
 import * as engine from '@markup-carve/carve';
-import { DOMParser as ModelParser, Fragment, Slice } from '@tiptap/pm/model';
+import { DOMParser as ModelParser, DOMSerializer, Fragment, Slice } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { ReplaceAroundStep } from '@tiptap/pm/transform';
@@ -928,6 +928,59 @@ check('![a](a.png)\n%% why\n^ Cap\n\nBody\n', ({ editor, positions, commands, ke
     key('Backspace');
     if (editor.state.doc !== doc) throw Error('the line break is an edit');
     commands.undo();
+});
+// What readers do not see is not shown where a copy is pasted into another program, and comes back in the editor.
+for (const source of [
+    'See {% secret %} this\n', '![X](a.png){% secret %}\n', 'One\n\n%% secret\n\nTwo\n', '%%%\nsecret\n\nsecret 2\n%%%\n\nTwo\n',
+    '---\ntitle: secret\n---\n\nText\n', 'One\n\n```=html\n<b>secret</b>\n```\n\nTwo\n', '![a](a.png)\n%% secret\n^ Cap\n\nTwo\n',
+    '- One\n\n  %% secret\n\n  Two\n', '| a{% secret %} | b |\n| c | d |\n',
+]) {
+    check(source, ({ commands, copy, paste }) => {
+        commands.selectAll();
+        const [html, text] = copy();
+        const shown = document.createElement('div');
+        shown.innerHTML = html;
+        if (/secret/.test(shown.textContent + text)) throw Error(`${source} shows ${shown.textContent} and ${text}`);
+        commands.selectAll();
+        commands.deleteSelection();
+        paste(html, text);
+    });
+}
+// A span that has the class of a comment is none.
+check('One [word]{.carve-inline-comment} two\n\n%% secret\n', ({ commands, copy }) => {
+    commands.selectAll();
+    if (!copy()[0].includes('word')) throw Error('the word is gone');
+});
+// Nor is a link that holds a comment.
+check('[outer [inner{% hi %}](b)](a)\n\n%% secret\n', ({ commands, copy }) => {
+    commands.selectAll();
+    const [html] = copy();
+    if (!/>b</.test(html)) throw Error(html);
+});
+// A block the selection only touches is not copied with the comment.
+check('One\n\n%% secret\n\n# Two\n', ({ positions, commands, copy }) => {
+    const copied = copy(positions('text', 'One')[0] + 3, positions('text', 'Two')[0]);
+    if (!copied.every((part) => />secret<|^secret$/.test(part.trim()))) throw Error(`copied ${copied}`);
+});
+// A serializer of the host still writes the copy, here without classes.
+check('One {% inline %}\n\n%% secret\n', ({ editor, commands, copy }) => {
+    const plain = DOMSerializer.fromSchema(editor.schema);
+    const clipboardSerializer = { serializeFragment(...args) {
+        const dom = plain.serializeFragment(...args);
+        dom.querySelector('p').id = 'host';
+        for (const element of dom.querySelectorAll('[class]')) element.removeAttribute('class');
+        return dom;
+    } };
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer } }));
+    commands.selectAll();
+    const [html] = copy();
+    if (!html.includes('id="host"') || />(secret|inline)</.test(html)) throw Error(html);
+});
+// On its own it is what was meant to be copied.
+check('%% secret\n\nText\n', ({ commands, copy }) => {
+    commands.setNodeSelection(0);
+    const copied = copy();
+    if (!copied.every((part) => /secret/.test(part))) throw Error(`copied ${copied}`);
 });
 // Safari names the field of a selected block as the target of a copy or cut, also without the focus in it.
 for (const [source, type] of [['%% one\n\nText\n', 'carveComment'], ['---\ntitle: T\n---\n\nText\n', 'carveFrontmatter']]) {

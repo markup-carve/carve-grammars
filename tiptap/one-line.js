@@ -1,5 +1,5 @@
 import { getTextSerializersFromSchema } from '@tiptap/core';
-import { Fragment, Slice } from '@tiptap/pm/model';
+import { DOMSerializer, Fragment, Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
 import { asParagraph, figureBody, plainInline } from './figure-edits.js';
@@ -239,11 +239,8 @@ const unseen = perNode((node) => {
     return (node.type.name === 'paragraph' || holdsHidden(node)) && node.content.content.every(unseen);
 });
 
-/**
- * The plain text of a copy without the comments, raw blocks and frontmatter in it, or null when it holds none or nothing
- * else. Otherwise the text of Tiptap's `getTextBetween`, which has no way to pass over a node.
- */
-export function copiedText(slice, { state: { selection, schema }, options }) {
+/** The blocks of a copy, without the ones around it and those the selection only touches. */
+function copiedBlocks(slice, selection) {
     const { openStart, openEnd } = slice;
     // Text copied from inside one block has the blocks around it open on both sides. They are not copied themselves.
     let copied = slice.content;
@@ -257,6 +254,16 @@ export function copiedText(slice, { state: { selection, schema }, options }) {
     };
     if (blocks.length > 1 && untouched(blocks.at(-1), openEnd - around, selection.$to)) blocks.pop();
     if (blocks.length > 1 && untouched(blocks[0], openStart - around, selection.$from)) blocks.shift();
+    return blocks;
+}
+
+/**
+ * The plain text of a copy without the comments, raw blocks and frontmatter in it, or null when it holds none or nothing
+ * else. Otherwise the text of Tiptap's `getTextBetween`, which has no way to pass over a node.
+ */
+export function copiedText(slice, { state: { selection, schema }, options }) {
+    const { openStart, openEnd } = slice;
+    const blocks = copiedBlocks(slice, selection);
     if (!blocks.some(holdsHidden) || blocks.every(unseen)) return null;
     const { blockSeparator = '\n\n' } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
     const serializers = getTextSerializersFromSchema(schema);
@@ -288,6 +295,38 @@ export function copiedText(slice, { state: { selection, schema }, options }) {
     };
     // An empty result would hand over to Tiptap's serializer, which takes the hidden text along.
     return ranges.map(read).join(blockSeparator) || ' ';
+}
+
+const HIDDEN = ['comment', 'raw_block', 'frontmatter'].map((type) => `pre[data-carve-type="${type}"]`).join();
+
+/**
+ * Serializes a copy. The text readers do not see goes along as data, so that a mail program does not show it, unless
+ * nothing else is copied. `noteCopy` takes the slice, whose open sides the serializer is not given.
+ */
+export function copySerializer(editor) {
+    let hide = false;
+    const serializer = {
+        serializeFragment(fragment, ...rest) {
+            const { schema, view } = editor;
+            const host = view.someProp('clipboardSerializer', (other) => (other === serializer ? undefined : other));
+            const dom = (host ?? DOMSerializer.fromSchema(schema)).serializeFragment(fragment, ...rest);
+            if (!hide) return dom;
+            for (const block of dom.querySelectorAll(HIDDEN)) {
+                block.setAttribute('data-carve-value', block.textContent);
+                block.textContent = '';
+                block.style.display = 'none';
+            }
+            // An inline comment has its text in `data-carve` already.
+            for (const inline of dom.querySelectorAll('span[data-carve-type="inline"][data-carve]')) {
+                if (JSON.parse(inline.getAttribute('data-carve'))?.type === 'comment') inline.textContent = '';
+            }
+            return dom;
+        },
+    };
+    const noteCopy = (slice, { selection }) => {
+        hide = !copiedBlocks(slice, selection).every(unseen);
+    };
+    return { serializer, noteCopy };
 }
 
 export function pasteLine(view, slice, clear) {

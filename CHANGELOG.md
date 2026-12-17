@@ -31,6 +31,7 @@ All notable changes to `carve-grammars` are documented here.
 
 ### Improvements
 
+- Text copied from the Tiptap editor no longer shows comments, raw blocks and frontmatter in another program, such as a mail. They come back when pasted into the editor. Copied on their own, they are still shown. (#1163)
 - A comment line of a figure can be deleted, and the figure keeps its caption. (#1143)
 - Backspace or Delete beside a comment, raw block or frontmatter selects it first. A second press deletes it. (#1143)
 - What you type, paste or insert while a comment, raw block or frontmatter is selected goes behind it. It used to replace the block. (#1143)

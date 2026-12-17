@@ -4,7 +4,7 @@ import * as View from '@tiptap/pm/view';
 import Link from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, copiedText, holdsCells, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
+import { enterLine, lineDepth, copiedText, copySerializer, holdsCells, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
 import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineComment, media, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
@@ -465,15 +465,18 @@ export const CarveEditingRules = Extension.create({
         };
     },
     addProseMirrorPlugins() {
+        const { serializer, noteCopy } = copySerializer(this.editor);
         return [new Plugin({
             filterTransaction: allowed,
             props: {
                 clipboardParser: clipboardParser(this.editor),
                 transformPasted,
+                clipboardSerializer: serializer,
                 clipboardTextSerializer: (slice) => copiedText(slice, this.editor),
                 decorations: insertionPoint,
                 // A copied caption number carries the number it shows now, for a paste that writes it as text.
                 transformCopied(slice, view) {
+                    noteCopy(slice, view.state);
                     const numbers = displayedCaptionNumbers(view.state.doc);
                     const live = (fragment) => {
                         const out = [];

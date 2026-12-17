@@ -221,7 +221,7 @@ function sourceNode(name, treeType, label) {
         atom: true,
         selectable: true,
         addOptions: () => ({ labels: {} }),
-        addAttributes: carveAttributes({ value: { default: '', validate: 'string', parseHTML: htmlText, rendered: false } }),
+        addAttributes: carveAttributes({ value: { default: '', validate: 'string', parseHTML: (element) => element.getAttribute('data-carve-value') ?? htmlText(element), rendered: false } }),
         // Makes the text the node's `textContent`, as it was while it was content.
         extendNodeSchema: (extension) => (extension.name === name ? { leafText: sourceText } : {}),
         parseHTML: () => [{ tag: `pre[data-carve-type="${treeType}"]`, priority: OWN }],
