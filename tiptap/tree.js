@@ -854,6 +854,7 @@ function detachReferences(tree, { defined, captions }) {
             for (const key of ['key', 'namespace', 'expansion']) delete node[key];
         } else if ((node.href ?? node.src) !== undefined) {
             for (const key of ['key', 'namespace', 'refForm']) delete node[key];
+            for (const key of ['href', 'src']) if (node[key] !== undefined) node[key] = destination(node[key], node);
             // On one line now, the image can be a block of its own.
             if (node.type === 'image' && parent?.type === 'paragraph') Object.assign(parent, withRole(parent, captions.has(parent), parent.caption !== undefined));
         }
@@ -1686,7 +1687,7 @@ function savedMarkValues(mark, mapping) {
     const values = treeFields(mark.attrs?.carve);
     for (const name of spec?.owned ?? []) {
         const value = mark.attrs?.[name];
-        if (value !== null && value !== undefined) values[name] = value;
+        if (value !== null && value !== undefined) values[name] = name === 'href' ? destination(value, values) : value;
     }
     return values;
 }

@@ -46,4 +46,17 @@ editor.chain().selectAll().setLink({ href: 'my page.html' }).run()
 assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), '[word](my%20page.html)\n')
 editor.destroy()
 
+// Two spellings of one address are one link, also where the edit covers part of it.
+const part = carveToProseMirror('[ab](my%20page)\n', { engine })
+const [whole] = part.content[0].content
+const [mark] = whole.marks
+part.content[0].content = [{ ...whole, text: 'a' }, { ...whole, text: 'b', marks: [{ ...mark, attrs: { ...mark.attrs, href: 'my page' } }] }]
+assert.strictEqual(serializeToCarve(part, { engine }), '[ab](my%20page)\n')
+
+// A reference whose definition is gone has an address of its own.
+const detached = carveToProseMirror('[t][r]\n\n[r]: /old\n', { engine })
+detached.content.length = 1
+detached.content[0].content[0].marks[0].attrs.href = '/new path'
+assert.strictEqual(serializeToCarve(detached, { engine }), '[t](/new%20path)\n')
+
 console.log('tiptap destination whitespace: ok')
