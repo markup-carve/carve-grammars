@@ -307,6 +307,8 @@ export const CarvePasteFallback = Extension.create({
 const opened = new WeakMap();
 /** The views whose paragraph was opened when the input had already begun. Another input ends that. */
 const late = new WeakSet();
+/** The views whose input ended since. */
+const ended = new WeakSet();
 const forget = (view) => { if (!view.composing) late.delete(view); };
 
 /** Opens a paragraph for an input method beside a selected block or a figure, whose line holds no text. */
@@ -320,6 +322,9 @@ function openLate(view) {
     const before = opened.get(view);
     openForInput(view);
     if (opened.get(view) !== before) late.add(view);
+    // A later input in that paragraph writes there in full.
+    else if (ended.has(view)) late.delete(view);
+    ended.delete(view);
     return false;
 }
 
@@ -335,8 +340,11 @@ function dropLeftovers(view, text, before) {
 
 /** Removes that paragraph again when nothing was written, as after a canceled input. The view reads the last input a moment later. */
 function closeUnused(view, { data } = {}) {
+    if (typeof data === 'string') ended.add(view);
     const before = opened.get(view);
     if (before) setTimeout(() => {
+        // Another input began in the paragraph: what is in it now can be written already.
+        if (view.composing) late.delete(view);
         if (view.isDestroyed || view.composing || opened.get(view) !== before) return;
         opened.delete(view);
         if (late.delete(view) && typeof data === 'string') dropLeftovers(view, data, before);
@@ -488,6 +496,8 @@ export const CarveEditingRules = Extension.create({
                     cut: cutToFigure,
                     beforeinput(view, event) {
                         forget(view);
+                        // Some write the result of an input as plain text, without ending it.
+                        if (view.composing && event.inputType === 'insertText') ended.add(view);
                         if (event.inputType !== 'insertText' || !event.data || !view.editable) return false;
                         if (!writeBehindSource(view, event.data) && !besideFigure(view, event.data)) return false;
                         event.preventDefault();
