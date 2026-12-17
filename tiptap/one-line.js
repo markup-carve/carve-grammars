@@ -226,18 +226,23 @@ export function pasteIntoCells(view, slice) {
 
 const isHidden = (node) => hidden.has(node.type.name) || (node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment');
 
-/** Whether readers see nothing of a node: a comment, raw block or frontmatter, an empty paragraph, or a wrapper around such nodes. */
-function unseen(node) {
-    if (isHidden(node)) return true;
-    if (node.type.name === 'paragraph') return node.content.content.every(unseen);
-    return holdsHidden(node) && node.content.content.every(unseen);
-}
+// Nodes never change, and reading selected cells asks about the same table once per cell.
+const perNode = (test) => {
+    const known = new WeakMap();
+    return (node) => {
+        if (!known.has(node)) known.set(node, test(node));
+        return known.get(node);
+    };
+};
 
-function holdsHidden(node) {
-    let found = isHidden(node);
-    node.descendants((child) => { found ||= isHidden(child); });
-    return found;
-}
+const holdsHidden = perNode((node) => isHidden(node) || node.content.content.some(holdsHidden));
+
+/** Whether readers see nothing of a node: a comment, raw block or frontmatter, an empty paragraph, or a quote or list around such nodes. */
+const unseen = perNode((node) => {
+    if (isHidden(node)) return true;
+    if (node.type.spec.tableRole) return false;
+    return (node.type.name === 'paragraph' || holdsHidden(node)) && node.content.content.every(unseen);
+});
 
 /**
  * The plain text of a copy without the comments, raw blocks and frontmatter in it, or null when it holds none or nothing

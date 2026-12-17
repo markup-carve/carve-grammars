@@ -1022,7 +1022,7 @@ check('---\ntitle: T\n---\n\nOne\n\n%% secret\n\n- a\n\n  %% inner\n\n  b\n\n```
     if (!html.includes('secret')) throw Error('the comment is gone from the copy');
     if (copy(positions('carveComment')[0])[1] !== 'secret') throw Error('a comment copied alone has no text');
 });
-for (const source of ['| | |\n\n%% secret\n', '```\n```\n\n%% secret\n']) {
+for (const source of ['| | |\n\n%% secret\n', '| {% secret %} |\n\n%% secret\n', '```\n```\n\n%% secret\n']) {
     check(source, ({ view, copy }) => {
         if (copy(0, view.state.doc.content.size)[1].includes('secret')) throw Error('the comment is in the text');
     });
