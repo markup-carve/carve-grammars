@@ -323,8 +323,14 @@ function pastedAddress(editor, view, event, slice) {
     return allows(address, { defaultValidate, protocols, defaultProtocol }) ? address : null;
 }
 
-/** Whether two addresses are the same but for the slash of an empty path. */
-const sameAddress = (one, other) => one === other || one === `${other}/` || `${one}/` === other;
+/** Whether two addresses are the same for a browser, which adds the slash of an empty path. */
+function sameAddress(one, other) {
+    try {
+        return one === other || new URL(one).href === new URL(other).href;
+    } catch {
+        return false;
+    }
+}
 
 /** An address pasted over selected text links that text. Tiptap's own handler for it comes after the rules for a cell, caption or title. */
 function pasteLink(editor, view, event, slice) {
@@ -345,9 +351,9 @@ function pasteLink(editor, view, event, slice) {
     }
     if (!content.childCount || !content.content.every((node) => node.isText)) return false;
     const href = pastedAddress(editor, view, event, slice);
-    // A copied link can lead elsewhere than its text says, and a footnote is more than an address.
+    // A copied link can lead elsewhere than its text says, and a footnote is more than an address. Plain text comes with the bold or italic of the selection.
     const { link } = schema.marks;
-    if (!content.content.every(({ marks }) => marks.every(({ type, attrs }) => type === link && sameAddress(attrs.href, href)))) return false;
+    if (!content.content.every(({ marks }) => marks.every(({ type, attrs }) => ['bold', 'italic'].includes(type.name) || (type === link && sameAddress(attrs.href, href))))) return false;
     if (!href || !stock.setMark(link, { href })({ editor, view, state: view.state, tr, dispatch: () => undefined })) return false;
     view.dispatch(tr);
     return true;

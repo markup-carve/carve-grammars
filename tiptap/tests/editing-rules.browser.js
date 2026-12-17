@@ -1281,9 +1281,15 @@ check('| header | marker |\n| x |\n\n{table}\n```csv\nA,B\na1,b1\na2,"b\nc"\n```
     commands.setTextSelection(positions('tableCell')[5] + 2);
     commands.insertContent('z');
 }, '| header |{>} marker |\n| x |\n\n{table}\n```csv\nA,B\nx,z\na2,"b\nc"\n```\n');
+check('| *a word b* | c |\n', ({ positions, commands, paste }) => {
+    const from = positions('text', 'a word b')[0] + 2;
+    commands.setTextSelection({ from, to: from + 4 });
+    paste('', 'https://example.com/');
+}, '| *a [word](https://example.com/) b* | c |\n');
 // A link to another place than its text says goes in as it is, and so does a footnote.
 for (const [source, length, saved] of [
     ['[https://example.com/](https://other.example.org/)', 20, '[https://example.com/](https://other.example.org/)'],
+    ['[https://example.com/doc](https://example.com/doc/)', 23, '[https://example.com/doc](https://example.com/doc/)'],
     ['^[https://example.com/]', 20, '^[https://example.com/]'],
     ['[https://example.com](https://example.com/)', 19, null],
 ]) {
