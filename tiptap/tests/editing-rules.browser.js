@@ -1205,6 +1205,11 @@ check('{table aligns=bad}\n```csv\nA,B\n```\n', ({ select, commands }) => {
     select('A');
     commands.alignColumn('left');
 });
+// A new address over a reference link replaces the reference.
+check('| [word][r] | c |\n\n[r]: /old\n', ({ select, paste }) => {
+    select('word', true);
+    paste('', 'https://example.com/');
+}, '| [word](https://example.com/) | c |\n\n[r]: /old\n');
 // Two lines are no address.
 check('| word | c |\n', ({ select, paste }) => {
     select('word', true);
