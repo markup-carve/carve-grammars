@@ -328,10 +328,11 @@ export function copySerializer(editor) {
     // By content, since a host's plugin can serialize other content, or the same, on the way.
     const noted = new WeakMap();
     let writing = false;
+    let last = null;
     const serializer = {
         serializeFragment(fragment, ...rest) {
             // Content that a host changed after the note has no open sides here, where the blocks around it are empty.
-            const hide = noted.get(fragment) ?? !fragment.content.every(blank);
+            const hide = noted.get(fragment) ?? (last?.content.eq(fragment) ? last.hide : !fragment.content.every(blank));
             // A host can pass an element that holds an earlier copy.
             const earlier = new Set(rest[1]?.querySelectorAll('*'));
             const { schema, view } = editor;
@@ -344,7 +345,7 @@ export function copySerializer(editor) {
             } finally {
                 writing = host === null;
             }
-            if (!hide || host === null) return dom;
+            if (!hide) return dom;
             for (const block of dom.querySelectorAll(HIDDEN)) {
                 if (earlier.has(block)) continue;
                 // One that is hidden already keeps its value.
@@ -361,9 +362,11 @@ export function copySerializer(editor) {
     };
     const noteCopy = (slice, { selection }) => {
         const hide = !copiedBlocks(slice, selection).every(unseen);
+        last = null;
         // The view leaves out blocks around the copy that are open on both sides.
         for (let { content } = slice; ; content = content.firstChild.content) {
             noted.set(content, hide);
+            last ??= { content, hide };
             if (content.childCount !== 1) return;
         }
     };

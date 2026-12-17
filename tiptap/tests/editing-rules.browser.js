@@ -1049,6 +1049,26 @@ check('%% secret\n\nText\n', ({ editor, commands, copy }) => {
     other.destroy();
     if (/>secret</.test(html) || !html.includes('data-carve-value="secret"')) throw Error(html);
 });
+// A copied empty code block is content when a plugin rebuilds the copy.
+check('```\n```\n\n%% secret\n\nText\n', ({ editor, view, copy }) => {
+    editor.registerPlugin(new Plugin({ props: { transformCopied: (slice) => new Slice(Fragment.from([...slice.content.content]), slice.openStart, slice.openEnd) } }));
+    let end = 0;
+    view.state.doc.forEach((node, offset) => { if (node.type.name !== 'paragraph') end = offset + node.nodeSize; });
+    const [html] = copy(0, end);
+    if (/>secret</.test(html)) throw Error(html);
+});
+// A copy that the host's serializer makes inside its own is filtered too.
+check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
+    let inner = '';
+    const found = view.someProp('clipboardSerializer');
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer: { serializeFragment(...args) {
+        inner = view.serializeForClipboard(view.state.doc.slice(0, view.state.doc.content.size)).dom.innerHTML;
+        return found.serializeFragment(...args);
+    } } } }));
+    commands.selectAll();
+    copy();
+    if (/>secret</.test(inner)) throw Error(inner);
+});
 // The host's serializer can write with the one it found.
 check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
     const found = view.someProp('clipboardSerializer');
