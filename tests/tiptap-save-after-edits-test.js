@@ -35,6 +35,174 @@ const all = (command, ...args) => (editor) => {
     editor.commands[command](...args)
 }
 
+// A reference that names a heading. With `source`, a save writes the edited paragraph without the heading.
+{
+    const heading = (change) => (editor) => {
+        const { doc, tr } = editor.state
+        doc.forEach((node, pos, index) => { if (index === 0) editor.view.dispatch(change(tr, pos, node)) })
+    }
+    const remove = heading((tr, pos, node) => tr.delete(pos, pos + node.nodeSize))
+    const rename = heading((tr, pos, node) => tr.insertText('New', pos + 1, pos + node.nodeSize - 1))
+    const newId = heading((tr, pos, node) => tr.setNodeAttribute(pos, 'carve', { ...node.attrs.carve, attrs: { id: 'b' } }))
+    const typed = (editor) => { after(editor, 'end'); type(editor, 'Z') }
+    for (const [source, edit, expected] of [
+        ['# Head\n\nx [Head][] end\n', typed, '# Head\n\nx [Head][] endZ\n'],
+        ['# Head\n\nx [t][Head] [t][r] end\n\n[r]: /u\n', typed, '# Head\n\nx [t][Head] [t][r] endZ\n\n[r]: /u\n'],
+        ['# Head\n\n- [Head][]{.k} end\n', typed, '# Head\n\n- [Head][]{.k} endZ\n'],
+        ['# Head\n\nx [Head][] end\n', remove, 'x [Head](#Head) end\n'],
+        ['# Head\n\nx [*b* t][Head] end\n', remove, 'x [*b* t](#Head) end\n'],
+        ['{id="my id"}\n# Head\n\nx [t][Head] end\n', remove, 'x [t](#my%20id) end\n'],
+        ['# Head\n\nx [Head][] end\n', rename, '# New\n\nx [Head](#Head) end\n'],
+        ['# Head\n\n# Head\n\nx [Head][] end\n', remove, '# Head\n\nx [Head][] end\n'],
+        ['{#a}\n# Head\n\nx [t][Head] end\n', newId, '{#b}\n# Head\n\nx [t][Head] end\n'],
+    ]) {
+        for (const options of [{ engine }, { engine, source }]) {
+            const editor = open(source)
+            edit(editor)
+            assert.strictEqual(serializeToCarve(editor.getJSON(), options).replace(/^=/gm, '#'), expected, `${source} ${options.source ? 'with' : 'without'} source`)
+            editor.destroy()
+        }
+    }
+    const saves = (source, edit, expected, settings = {}) => {
+        for (const options of [{ engine, ...settings }, { engine, source, ...settings }]) {
+            const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine, ...settings }) })
+            edit(editor)
+            assert.strictEqual(serializeToCarve(editor.getJSON(), options).replace(/^=/gm, '#'), expected)
+            editor.destroy()
+        }
+    }
+    // An address a host sets wins over the reference.
+    const address = (editor) => {
+        after(editor, 'Head', -1)
+        editor.chain().extendMarkRange('link').updateAttributes('link', { href: 'https://new.example' }).run()
+    }
+    saves('x [Head][] y\n\n[Head]: /original\n', address, 'x [Head](https://new.example) y\n\n[Head]: /original\n')
+    saves('Top\n\nx [Head][] y\n\n# Head\n', address, 'Top\n\nx [Head](https://new.example) y\n\n# Head\n')
+    // A definition in an included file is not one of the document.
+    saves('# Head\n\nx [Head][] y\n\n{{ inc.crv }}\n', remove, 'x [Head](#Head) y\n\n{{ inc.crv }}\n',
+        { parse: { includes: () => ({ id: 'inc.crv', text: '[Head]: /other\n\nin [Head][] z\n' }) } })
+    // Tiptap empties an address it does not allow, here on the way through its HTML. The reference stays.
+    const throughHtml = (editor) => { editor.commands.setContent(editor.getHTML()) }
+    saves('[T][k]\n\n[k]: doi:10.1000/foo\n', throughHtml, '[T][k]\n\n[k]: doi:10.1000/foo\n')
+    // JSON from a kit that did not note the address: the source tells that it was not changed.
+    {
+        const source = '{#a}\n# Head\n\nx [t][Head] end\n'
+        const editor = open(source)
+        newId(editor)
+        const old = JSON.parse(JSON.stringify(editor.getJSON(), (name, value) => (name === '$address' ? undefined : value)))
+        assert.strictEqual(serializeToCarve(old, { engine, source }), '{#b}\n= Head\n\nx [t][Head] end\n')
+        structuredClone(proseMirrorToTreeWithOrigins(editor.getJSON()))
+        editor.destroy()
+    }
+    // The address in a link from a host's own mark can be its edit.
+    {
+        const mapping = { marks: { ref: {
+            fromTree: (node) => (node.type === 'link' ? { type: 'ref', attrs: { link: { ...node, children: null } } } : null),
+            toTree: (mark) => ({ ...mark.attrs.link }),
+        } } }
+        const source = '# Head\n\nx [t][Head] end\n'
+        const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine, mapping })).replace('"href":"#Head"', '"href":"/new"'))
+        for (const options of [{ engine, mapping }, { engine, mapping, source }]) {
+            assert.strictEqual(serializeToCarve(json, options).replace(/^=/gm, '#'), '# Head\n\nx [t](/new) end\n')
+        }
+    }
+    // A host's mark can leave out the address of a reference, which follows from its key.
+    {
+        const mapping = { marks: { ref: {
+            fromTree: (node) => (node.type === 'link' ? { type: 'ref', attrs: { key: node.key } } : null),
+            toTree: (mark) => ({ type: 'link', key: mark.attrs.key, namespace: 'link', refForm: 'full' }),
+        } } }
+        const source = '\n\n# Head\n\nx [t][Head] end\n\n\n'
+        assert.strictEqual(serializeToCarve(carveToProseMirror(source, { engine, mapping }), { engine, mapping, source }), source)
+    }
+    // An empty one is none either.
+    {
+        const mapping = { marks: { ref: {
+            fromTree: (node) => (node.type === 'link' ? { type: 'ref', attrs: { link: { ...node, children: null } } } : null),
+            toTree: (mark) => ({ ...mark.attrs.link, href: '' }),
+        } } }
+        const source = 'x [t][Head]\n\n[Head]: /path\n'
+        for (const options of [{ engine, mapping }, { engine, mapping, source }]) assert.strictEqual(serializeToCarve(carveToProseMirror(source, { engine, mapping }), options), source)
+    }
+    // The host's parse options name a heading other than the writer does.
+    {
+        const parse = { headingIds: 'lower' }
+        const json = JSON.parse(JSON.stringify(carveToProseMirror('{#old}\n# Head\n\nx [Head][]\n', { engine, parse })).replace('"attrs":{"id":"old"},', ''))
+        assert.strictEqual(serializeToCarve(json, { engine, parse }), '= Head\n\nx [Head][]\n')
+    }
+    // An emptied address is none, for a reference without a definition too.
+    {
+        const json = JSON.parse(JSON.stringify(carveToProseMirror('x [k][]\n', { engine })).replace('"href":null', '"href":""'))
+        assert.ok(JSON.stringify(json).includes('"href":""'))
+        assert.strictEqual(serializeToCarve(json, { engine }), 'x [k][]\n')
+    }
+    // The caption of an include is the document's own.
+    {
+        const source = '# Head\n\n{{ a.js @code:js }}\n^ cap [Head][] end\n'
+        const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('cap ', 'new '))
+        assert.strictEqual(serializeToCarve(json, { engine, source }), source.replace('cap', 'new'))
+        json.content.shift()
+        assert.strictEqual(serializeToCarve(json, { engine, source }), '{{ a.js @code:js }}\n^ new [Head](#Head) end\n')
+    }
+    // A name with brackets has no full reference.
+    {
+        const source = '# Array[0]\n\nx [Array[0]][]\n'
+        const json = carveToProseMirror(source, { engine })
+        json.content.shift()
+        for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(json, options), 'x [Array[0]](#Array-0)\n')
+    }
+    // An abbreviation of the document does not get in the way.
+    {
+        const source = '# Head\n\nSee [Head][]\n\n*[x]: abbr\n'
+        const json = carveToProseMirror(source, { engine })
+        json.content.shift()
+        for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(json, options), 'See [Head](#Head)\n\n*[x]: abbr\n')
+    }
+    // JSON of an older kit, in which Tiptap emptied an address it does not allow.
+    {
+        const source = '[T][k]\n\n[k]: doi:10.1000/foo\n'
+        const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace(/,"\$address":"[^"]*"/, '').replace(/"href":"doi:[^"]*"/, '"href":""'))
+        assert.ok(!JSON.stringify(json.content[0]).includes('doi:'))
+        for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(json, options), source)
+    }
+    // Another block that only the loaded source can spell does not keep the address from being saved.
+    {
+        const table = '| a | b |\n+ | c\\ |\n+ | d |\n'
+        const source = `# Head\n\nx [Head][]\n\n${table}`
+        const json = carveToProseMirror(source, { engine })
+        json.content.shift()
+        json.content[0].content[0].text = 'y '
+        assert.strictEqual(serializeToCarve(json, { engine, source }), `y [Head](#Head)\n\n${table}`)
+        // A paragraph with a definition elsewhere still tells what its headings are.
+        const defined = `{#a}\n# Head\n\nx [t][Head] [r][]\n\n[r]: /u\n\n${table}`
+        const other = JSON.parse(JSON.stringify(carveToProseMirror(defined, { engine })).replace('"id":"a"', '"id":"b"'))
+        assert.strictEqual(serializeToCarve(other, { engine, source: defined }).replace('= Head', '# Head'), defined.replace('#a', '#b'))
+        // A reference in the block without a spelling follows its heading too.
+        const inside = `{#a}\n# Head\n\n${table.replace('a |', '[Head][] |')}`
+        const moved = JSON.parse(JSON.stringify(carveToProseMirror(inside, { engine })).replace('"id":"a"', '"id":"b"'))
+        assert.strictEqual(serializeToCarve(moved, { engine, source: inside }).replace('= Head', '# Head'), inside.replace('#a', '#b'))
+        // Without its heading it stays as written there, and is inlined elsewhere.
+        const both = `${inside}\nx [Head][]\n`
+        const gone = carveToProseMirror(both, { engine })
+        gone.content.shift()
+        assert.strictEqual(serializeToCarve(gone, { engine, source: both }), both.replace('{#a}\n# Head\n\n', '').replace('x [Head][]', 'x [Head](#a)'))
+        // So does one whose other heading stands in such a block.
+        const two = `{#a}\n# Head\n\nx [Head][]\n\n> {#b}\n> # Head\n>\n${table.trimEnd().replace(/^/gm, '> ')}\n`
+        const rest = carveToProseMirror(two, { engine })
+        rest.content.shift()
+        assert.strictEqual(serializeToCarve(rest, { engine, source: two }), two.replace('{#a}\n# Head\n\n', ''))
+        // A reference without an address gets one when a heading takes its name.
+        const open = `# Old\n\nx [Head][]\n\n${table}`
+        const named = JSON.parse(JSON.stringify(carveToProseMirror(open, { engine })).replace('"text":"Old"', '"text":"Head"'))
+        assert.strictEqual(serializeToCarve(named, { engine, source: open }).replace('= Head', '# Head'), open.replace('Old', 'Head'))
+    }
+    // Without a parser nothing tells whether the heading is still there.
+    const editor = open('{#a}\n# Head\n\nx [t][Head] end\n')
+    newId(editor)
+    assert.throws(() => serializeToCarve(editor.getJSON(), { engine: { write: engine.write } }), /loss/)
+    editor.destroy()
+}
+
 for (const [name, source, edit, expected] of [
     // Tiptap copies the attributes of what the selection stands in: the document, a list, a code block.
     ['heading over everything', 'Hello *b*.\n\nTwo\n', all('toggleHeading', { level: 1 }), '= Hello *b*.\n\n= Two\n'],

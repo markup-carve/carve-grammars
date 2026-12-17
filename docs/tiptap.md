@@ -85,7 +85,7 @@ Every node and mark has a `carve` attribute. It holds the tree fields the editor
 
 A heading, paragraph, code block or list command over several blocks passes over frontmatter, comments and raw blocks. The blocks it converts keep their ids and attributes. With the cursor inside one, the command converts it.
 
-Frontmatter, footnotes and link, abbreviation and citation definitions stand only in the document. When an edit puts a quote or a list around one, the save writes frontmatter at the start of the document and the other definitions right behind the block. A link whose definition was deleted is written with its destination, an abbreviation as plain text.
+Frontmatter, footnotes and link, abbreviation and citation definitions stand only in the document. When an edit puts a quote or a list around one, the save writes frontmatter at the start of the document and the other definitions right behind the block. A link whose definition was deleted is written with its destination, an abbreviation as plain text. A reference link to a heading that was renamed or deleted is written with the address it had, so `[Head][]` becomes `[Head](#Head)`. `serializeToCarve` does this when the engine has `parse`; a tree from `proseMirrorToTree` still holds the reference. A new `href` on a reference link makes it an inline link; an empty one does not, since Tiptap empties an address whose scheme it does not allow.
 
 ## Editing
 

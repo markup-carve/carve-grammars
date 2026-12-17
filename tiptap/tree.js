@@ -334,7 +334,10 @@ function saveMapped(pm, entry, position, ctx, ptr) {
 function saveMappedMark(mark, entry) {
     if (entry.as === undefined) {
         if (typeof entry.toTree !== 'function') throw new TypeError(`proseMirrorToTree: the mapping of the ProseMirror mark "${mark.type}" has no toTree`);
-        return { ...entry.toTree(mark), children: [] };
+        const node = { ...entry.toTree(mark), children: [] };
+        // As in `markNode`: an empty address of a reference is none.
+        if (node.type === 'link' && node.key !== undefined && node.href === '') delete node.href;
+        return node;
     }
     return { type: 'span', attrs: mappedAttrs(entry, mark.attrs), children: [] };
 }
@@ -392,9 +395,10 @@ function referencesOf(tree) {
     return found;
 }
 
-/** Marks a reference that has a definition; one without names a heading, or comes from a host's own tree. */
+/** Marks a reference that has a definition; one without names a heading, or comes from a host's own tree. A link also notes its address, which a host can change. */
 function markDefined(node, carve, state) {
     if (state.defined.has(node)) carve.$defined = true;
+    if (node.type === 'link' && node.key !== undefined) carve.$address = node.href ?? null;
     return carve;
 }
 
@@ -405,9 +409,12 @@ function heldReferences(node, carve, state) {
     return carve;
 }
 
-/** Notes on a saved node which of its references had a definition. */
+/** Notes on a saved node which of its references had a definition. The editor changes none of their addresses. */
 function restoreHeld(node, held, ctx) {
-    if (Array.isArray(held)) for (const [at, reference] of referencesOf(node).entries()) if (held.includes(at)) ctx.defined.add(reference.node);
+    for (const [at, reference] of referencesOf(node).entries()) {
+        ctx.loaded?.add(reference.node);
+        if (Array.isArray(held) && held.includes(at)) ctx.defined.add(reference.node);
+    }
     return node;
 }
 
@@ -824,7 +831,7 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     if (given?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const doc = withoutCrLf(given, mappingOf(options.mapping));
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), caption: false };
+    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), loaded: options.loaded, caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -1147,7 +1154,7 @@ function splitLine(line, ctx) {
             for (const ancestor of ancestors) {
                 if (ancestor.copy === null) {
                     ancestor.copy = tag({ ...ancestor.node, children: [] }, ctx, ctx.from.get(ancestor.node));
-                    if (ctx.defined.has(ancestor.node)) ctx.defined.add(ancestor.copy);
+                    for (const noted of [ctx.defined, ctx.loaded]) if (noted?.has(ancestor.node)) noted.add(ancestor.copy);
                     if (ancestor.written && ancestor.copy.attrs?.id !== undefined) {
                         const { id: _id, ...attrs } = ancestor.copy.attrs;
                         if (Object.keys(attrs).length > 0) ancestor.copy.attrs = attrs;
@@ -1854,7 +1861,7 @@ const DESTINATION_SPACE = /[ \t\r\n]/;
  * elsewhere (C2-M-050). A lone CR is no line ending (C2-B-010): a parsed destination can hold one and keeps it.
  * A reference keeps the address it resolved to, as a heading id can hold a space.
  */
-function destination(url, node) {
+export function destination(url, node) {
     if (node.key !== undefined || typeof url !== 'string' || !/[ \t\n]/.test(url)) return url;
     let start = 0;
     let end = url.length;
@@ -1872,6 +1879,20 @@ function markNode(mark, ctx) {
     for (const key of spec.owned) if (mark.attrs?.[key] !== undefined && mark.attrs[key] !== null) node[key] = key === 'href' ? destination(mark.attrs[key], node) : mark.attrs[key];
     node.children = [];
     if (mark.attrs?.carve?.$defined === true) ctx.defined.add(node);
+    if (node.type === 'link' && node.key !== undefined) {
+        // JSON from an older version of the kit has no `$address`.
+        const address = mark.attrs.carve.$address;
+        // Tiptap empties an address whose scheme it does not allow.
+        if (!node.href) {
+            if (typeof address === 'string') node.href = address;
+            else delete node.href;
+        }
+        if (address === (node.href ?? null)) ctx.loaded?.add(node);
+        else if (address !== undefined) {
+            for (const key of ['key', 'namespace', 'refForm']) delete node[key];
+            node.href = destination(node.href, node);
+        }
+    }
     return node;
 }
 

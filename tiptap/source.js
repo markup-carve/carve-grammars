@@ -1,5 +1,5 @@
 import { restoreHeaders } from './table-headers.js';
-import { formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror } from './tree.js';
+import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror } from './tree.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -384,6 +384,21 @@ const SCOPED_DEFINITIONS = new Set(['abbreviation_def', 'link_reference_definiti
 function writeInScope(engine, tree, document, options) {
     try {
         return engine.write(document, options);
+    } catch {
+        // The writer checks the address of a reference against its heading, which stands in another run.
+        const addresses = linksOf(document.children).filter((link) => link.key !== undefined).map((link) => [link, link.href]);
+        for (const [link] of addresses) delete link.href;
+        try {
+            return writeWithDefinitions(engine, tree, document, options);
+        } finally {
+            for (const [link, href] of addresses) if (href !== undefined) link.href = href;
+        }
+    }
+}
+
+function writeWithDefinitions(engine, tree, document, options) {
+    try {
+        return engine.write(document, options);
     } catch (error) {
         const definitions = (tree.children ?? []).filter((node) => SCOPED_DEFINITIONS.has(node.type) && !document.children.includes(node));
         if (definitions.length === 0) throw error;
@@ -395,6 +410,95 @@ function writeInScope(engine, tree, document, options) {
     }
 }
 
+/** The nodes of `type` in `nodes` and below, without the content of included files, which has definitions of its own. */
+function nodesOf(type, nodes, found = []) {
+    for (const node of nodes) {
+        if (node === null || typeof node !== 'object') continue;
+        if (node.type === type) found.push(node);
+        const { children, ...rest } = node;
+        nodesOf(type, Object.values(node.type === 'include' ? rest : node).filter((value) => value !== null && typeof value === 'object'), found);
+    }
+    return found;
+}
+const linksOf = (nodes) => nodesOf('link', nodes);
+
+/** Whether the top-level `child` of `tree` has a spelling. */
+function writable(engine, tree, child, options) {
+    try {
+        writeInScope(engine, tree, { ...tree, children: [child] }, options);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * The keys of `lost` references that still name a heading. Asked of a document with only the headings, included files and
+ * definitions of `tree`, since other blocks may have no spelling.
+ */
+function namedHeadings(engine, tree, lost, options, parse) {
+    const targets = ['heading', 'include'].flatMap((type) => nodesOf(type, tree.children)).map(({ caption: _caption, ...node }) => node);
+    const definitions = tree.children.filter((node) => SCOPED_DEFINITIONS.has(node.type));
+    const references = lost.map((link) => ({ type: 'paragraph', children: [link] }));
+    const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...definitions, ...references] }, options);
+    let source;
+    try {
+        source = write(targets);
+    } catch {
+        source = write(targets.filter((node) => writable(engine, tree, node, options)));
+    }
+    return new Set(linksOf([engine.parse(source, parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key }) => key));
+}
+
+/**
+ * `engine.write(tree)`, with the references whose heading an edit took away. One whose key still names a heading
+ * stays. Another becomes an inline link to the address it had. Repairs `tree` in place.
+ * Only a parser tells the two apart.
+ */
+function writeSpellable(engine, tree, { write: options, parse, loaded }, original) {
+    let error;
+    try {
+        return writeLineFeeds(engine, tree, options);
+    } catch (refused) {
+        error = refused;
+    }
+    const lost = new Map();
+    for (const { code, path } of Array.isArray(error?.diagnostics) ? error.diagnostics : []) {
+        if (code !== 'field-unspellable' || !String(path).endsWith('/href')) continue;
+        const link = nodeAt(tree, String(path).slice(0, -'/href'.length));
+        if (link?.type === 'link' && link.key !== undefined && typeof link.href === 'string') lost.set(link, link.href);
+    }
+    if (lost.size === 0 || typeof engine.parse !== 'function') throw error;
+    for (const link of lost.keys()) delete link.href;
+    let named;
+    try {
+        named = namedHeadings(engine, tree, [...lost.keys()], options, parse);
+    } catch {
+        for (const [link, href] of lost) link.href = href;
+        throw error;
+    }
+    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
+    const inlined = new Map();
+    for (const [link, href] of lost) {
+        // The writer derives the address of a heading by rules of its own, so the reference goes without one.
+        if (named.has(link.key) && (loaded.has(link) || before.has(`${link.key}\n${href}`))) continue;
+        const { key, namespace, refForm } = link;
+        inlined.set(link, { key, namespace, refForm, href });
+        for (const field of ['key', 'namespace', 'refForm']) delete link[field];
+        link.href = destination(href, link);
+    }
+    try {
+        return writeLineFeeds(engine, tree, options);
+    } catch (refused) {
+        // A block that only the loaded source can spell has to stay as it is there, with its reference.
+        for (const child of inlined.size ? tree.children : []) {
+            const links = linksOf([child]).filter((link) => inlined.has(link));
+            if (links.length && !writable(engine, tree, child, options)) for (const link of links) Object.assign(link, inlined.get(link));
+        }
+        throw refused;
+    }
+}
+
 /**
  * `engine.write(tree)`, with the line feeds it refuses read again. The HTML input stream turns a lone
  * CR, which is content (C2-B-010), into a line feed (C2-H-195 row 1). Code first loses the spaces and
@@ -402,7 +506,7 @@ function writeInScope(engine, tree, document, options) {
  * and in a cell's text that no data table can spell, it reads as a space, as the importer reads a
  * cell. Repairs `tree` in place.
  */
-function writeSpellable(engine, tree, options) {
+function writeLineFeeds(engine, tree, options) {
     for (const round of [0, 1]) {
         let refused;
         try {
@@ -449,7 +553,10 @@ export function serializeToCarve(doc, options = {}) {
     const explicit = new Set();
     const formats = new Map();
     const given = requireEngine(options.engine, ['write']);
-    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats });
+    // The reference links whose address is the one they were loaded with.
+    const loaded = new WeakSet();
+    const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats, loaded });
+    const settings = { ...options, loaded };
     tightenLists(tree);
     const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {
@@ -457,15 +564,21 @@ export function serializeToCarve(doc, options = {}) {
             const write = () => engine.write(document, settings);
             return restoreHeaders(write(), document, explicit, write);
         } });
-        return serializeTree(tree, origins, writer, options);
+        return serializeTree(tree, origins, writer, settings);
     }
-    return serializeTree(tree, origins, engine, options);
+    return serializeTree(tree, origins, engine, settings);
 }
 
 function serializeTree(tree, origins, engine, options) {
-    if (typeof options.source !== 'string') return writeSpellable(engine, tree, options.write);
+    if (typeof options.source !== 'string') return writeSpellable(engine, tree, options);
     requireEngine(engine, ['parse']);
-    const equal = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
+    const same = typeof engine.treesEqual === 'function' ? engine.treesEqual : sameTree;
+    // The engine compares a reference by its key, so a new address from a host's own mark is compared here.
+    const equal = (node, other) => {
+        if (!same(node, other)) return false;
+        const old = linksOf([other]);
+        return linksOf([node]).every((link, at) => link.key === undefined || link.href === undefined || options.loaded.has(link) || link.href === old[at]?.href);
+    };
     const host = overriding(engine, { treesEqual: equal });
     const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
     const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
@@ -477,12 +590,12 @@ function serializeTree(tree, origins, engine, options) {
     }
     let full;
     try {
-        full = writeSpellable(engine, tree, options.write);
+        full = writeSpellable(engine, tree, options, original);
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
             const kept = splice(tree, origins, original, openers, options.source, host, options.write);
-            if (kept !== null && equal(engine.parse(kept, options.parse), tree)) return kept;
+            if (kept !== null && equal(tree, engine.parse(kept, options.parse))) return kept;
         } catch {
             throw error;
         }
