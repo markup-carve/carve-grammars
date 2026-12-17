@@ -1919,6 +1919,12 @@ function textMetadata(mark, ctx) {
     return metadata;
 }
 
+/** Whether the alt text of a reference image is still its key, which is written as in the source. */
+function namesItself({ key, alt }) {
+    const name = (text) => text.replace(/[ \t\n]+/g, ' ').replace(/^ | $/g, '');
+    return name(String(key).replace(/\\([!-/:-@[-`{-~])/g, '$1')) === name(alt ?? '');
+}
+
 function saveLeafOf(pm, ctx, ptr) {
     const host = ctx.mapping.nodes.get(pm.type);
     if (host !== undefined) return saveMapped(pm, host, 'inline', ctx, ptr);
@@ -1939,6 +1945,8 @@ function saveLeafOf(pm, ctx, ptr) {
                 const value = pm.attrs?.[attr];
                 if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : value;
             }
+            // Here the alt text is the name of the reference, so another one needs the form that has both.
+            if (['collapsed', 'shortcut'].includes(node.refForm) && !namesItself(node)) node.refForm = 'full';
             return node;
         }
         case 'carveMath': return { type: 'math', ...treeFields(carve), display: pm.attrs?.display === true, value: pm.attrs?.value ?? '' };
