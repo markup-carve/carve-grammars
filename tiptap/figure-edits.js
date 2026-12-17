@@ -312,6 +312,18 @@ function movedInto(doc, mapping, start, end, from, to) {
     return found;
 }
 
+// Whether an edit replaced a range that began before `start` and reached it, in positions of the old document.
+function reachedInto(transactions, start) {
+    let reached = false;
+    const before = new Mapping();
+    for (const map of transactions.flatMap(tr => tr.mapping.maps)) {
+        const back = before.invert();
+        map.forEach((from, to) => { reached ||= to > from && back.map(from, -1) < start && back.map(to, -1) >= start; });
+        before.appendMap(map);
+    }
+    return reached;
+}
+
 // An edit across blocks can leave content in a caption that was never part of it.
 function foreign(caption, previous) {
     let found = false;
@@ -333,14 +345,15 @@ function liftedOffset(line, offset, numbers) {
     return lifted;
 }
 
-function replacement(node, previous, schema, numbers, moved) {
+function replacement(node, previous, schema, numbers, moved, reached) {
     const body = node.firstChild;
     const oldType = previous?.type.name === 'carveCaptioned' ? previous.firstChild.type.name : null;
     const result = [];
     if (!body.isTextblock || body.content.size) result.push(body);
     if (oldType === 'table' && !result.length) return [];
     // The caption goes with its image only when the edit left it alone: what a selection spared of it stays as text.
-    if (oldType === 'carveMedia' && ['paragraph', 'carveMedia'].includes(body.type.name) && !moved() && !foreign(node.lastChild, previous.lastChild)
+    // A caption can look untouched after it, when the new text is what the old one lost.
+    if (oldType === 'carveMedia' && ['paragraph', 'carveMedia'].includes(body.type.name) && !reached() && !moved() && !foreign(node.lastChild, previous.lastChild)
         && (result.length || node.lastChild.eq(previous.lastChild))) {
         // Deleting the media can leave its trailing comment lines behind.
         if (body.firstChild?.type.name === 'carveSoftBreak' && body.childCount > 1 && comment(body.child(1))) return [];
@@ -467,7 +480,8 @@ export function repairFigures(transactions, old, state) {
         now.appendMapping(tr.mapping);
         const caption = pos + 1 + node.firstChild.nodeSize;
         const blocks = replacement(node, previous, state.schema, numbers,
-            () => movedInto(old.doc, now, origin, origin + previous.nodeSize, caption, caption + node.lastChild.nodeSize));
+            () => movedInto(old.doc, now, origin, origin + previous.nodeSize, caption, caption + node.lastChild.nodeSize),
+            () => reachedInto(transactions, origin + 1 + previous.firstChild.nodeSize + 2));
         const { from } = tr.selection;
         // A body that stays keeps its position, so repairs computed on the edit still map onto it.
         if (blocks[0] === node.firstChild) {

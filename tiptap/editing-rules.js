@@ -13,6 +13,18 @@ import { pasteBehindSource, sourceSelected, writeBehindSource } from './source-v
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
 
+// ProseMirror fits what is left behind a range that starts after a figure's image into the figure's caption.
+function restInCaption(tr, $from, to, mapping) {
+    const depth = figureDepth($from);
+    if (!depth || !$from.parentOffset || to <= $from.after(depth)) return false;
+    const rest = tr.doc.resolve(mapping.map(to, 1));
+    const figure = mapping.map($from.before(depth), -1);
+    for (let at = rest.depth; at > 0; at--) {
+        if (rest.node(at).type.name === 'carveCaption' && rest.before(at - 1) === figure) return true;
+    }
+    return false;
+}
+
 function staysInContext(tr, state) {
     // ProseMirror deletes the selection for a paste without content.
     if (sourceSelected(state) && tr.getMeta('paste') && tr.mapping.mapResult(state.selection.from).deletedAfter) return false;
@@ -27,13 +39,14 @@ function staysInContext(tr, state) {
         if (!mapped.sameParent(tr.doc.resolve(tr.mapping.map($from.end(), 1)))) return false;
     }
     const depth = figureDepth($from);
-    // ProseMirror fits what is left behind a selection that starts after the image into the figure's caption.
-    if (depth && $from.parentOffset > 0 && $to.pos > $from.after(depth)) {
-        const rest = tr.doc.resolve(tr.mapping.map($to.pos, 1));
-        for (let at = rest.depth; at > 0; at--) {
-            if (rest.node(at).type.name === 'carveCaption' && rest.before(at - 1) === tr.mapping.map($from.before(depth), -1)) return false;
-        }
-    }
+    if (restInCaption(tr, $from, $to.pos, tr.mapping)) return false;
+    // A command can replace another range than the one that was selected.
+    const spilled = tr.steps.some((step, index) => {
+        let found = false;
+        step.getMap().forEach((from, to) => { found ||= restInCaption(tr, tr.docs[index].resolve(from), to, tr.mapping.slice(index)); });
+        return found;
+    });
+    if (spilled) return false;
     if (depth && $from.sameParent($to)) {
         const left = tr.doc.resolve(tr.mapping.map($from.start(), -1));
         const right = tr.doc.resolve(tr.mapping.map($from.end(), 1));

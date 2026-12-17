@@ -88,13 +88,15 @@ function insertAcross({ state, tr, dispatch }, { from, to }, content, inline, { 
             if (applyPasteRules) tr.setMeta('applyPasteRules', inserted);
             if (updateSelection) return;
             const moved = tr.mapping.slice(earlier);
-            // The rest of the last block is written anew, so a caret in it counts from the block's end.
-            // What was replaced has no place of its own any more. The caret goes behind the new content.
-            // The image or formula that stays is written anew as well, as a paragraph.
-            const kept = (pos) => pos >= $from.start() && pos < from;
+            const caret = tr.selection.from;
+            // The image or formula that stays is written anew, as a paragraph.
+            const kept = (pos) => pos >= $from.start() && (pos < from || (pos === from && !selection.empty && selection.to === from));
             const place = (pos) => {
                 if (kept(pos)) return moved.map($from.before(figureDepth($from)), -1) + 1 + pos - $from.start();
-                return pos >= from && pos <= $to.end() ? moved.map($to.after()) - 1 - ($to.end() - Math.max(pos, to)) : moved.map(pos);
+                if (pos < from || pos > $to.end()) return moved.map(pos);
+                // What was replaced has no place of its own any more. The rest of the last block is written anew too, so
+                // a place in it counts from the block's end.
+                return pos < to || (pos === to && selection.from < to) ? caret : moved.map($to.after()) - 1 - ($to.end() - pos);
             };
             if (selection instanceof NodeSelection && (kept(selection.from) || (selection.from >= to && selection.from < $to.end()))) tr.setSelection(NodeSelection.create(tr.doc, place(selection.from)));
             else if (!(selection instanceof TextSelection)) tr.setSelection(selection.map(tr.doc, moved));

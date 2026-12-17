@@ -1325,6 +1325,32 @@ check(figure + '\nText\n', ({ view, commands, positions }) => {
     if (!view.state.selection.empty) throw Error(`${view.state.selection.from} to ${view.state.selection.to}`);
     commands.insertContent('!');
 }, 'Z!ext\n');
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
+    const range = { from: positions('image')[0], to: positions('text', 'Body')[0] };
+    commands.setTextSelection(range);
+    commands.insertContentAt(range, 'X', { updateSelection: false });
+    commands.insertContent('!');
+}, 'X!\n\nBody\n');
+// The part of a caption that was not selected stays, also when the new text is the letter that went.
+for (const [content, expected] of [['C', 'Cap'], ['X', 'Xap'], [{ type: 'carveMath', attrs: { display: false, value: 'x' } }, '$`x`\n\nap']]) {
+    check('![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
+        commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Cap')[0] + 1 });
+        commands.insertContent(content);
+    }, `${expected}\n\nBody\n`);
+}
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Cap')[0] });
+    commands.insertContent({ type: 'carveMath', attrs: { display: false, value: 'x' } });
+}, '$`x`\n\nCap\n\nBody\n');
+// Text of a list does not become the caption of the figure before it, whatever range a command names.
+for (const edit of [
+    (editor, range) => editor.chain().setTextSelection(range).insertContent('X').run(),
+    (editor, range) => editor.commands.insertContentAt(range, 'X'),
+]) {
+    check('![a](a.png)\n^ Cap\n\n- Body\n', ({ editor, positions }) => {
+        edit(editor, { from: positions('image')[0] + 1, to: positions('text', 'Body')[0] + 1 });
+    });
+}
 check('%% note\n\n' + figure + '\nText\n', ({ view, commands, positions }) => {
     commands.setNodeSelection(positions('carveComment')[0]);
     commands.insertContentAt({ from: positions('image')[0], to: positions('text', 'Text')[0] + 1 }, 'Z', { updateSelection: false });
