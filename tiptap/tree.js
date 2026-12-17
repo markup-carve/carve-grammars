@@ -866,6 +866,7 @@ function detachReferences(tree, { defined, captions }) {
             for (const key of ['key', 'namespace', 'expansion']) delete node[key];
         } else if ((node.href ?? node.src) !== undefined) {
             for (const key of ['key', 'namespace', 'refForm']) delete node[key];
+            for (const key of ['href', 'src']) if (node[key] !== undefined) node[key] = destination(node[key], node);
             // On one line now, the image can be a block of its own.
             if (node.type === 'image' && parent?.type === 'paragraph') Object.assign(parent, withRole(parent, captions.has(parent), parent.caption !== undefined));
         }
@@ -1704,7 +1705,7 @@ function savedMarkValues(mark, mapping) {
     const values = treeFields(mark.attrs?.carve);
     for (const name of spec?.owned ?? []) {
         const value = mark.attrs?.[name];
-        if (value !== null && value !== undefined) values[name] = value;
+        if (value !== null && value !== undefined) values[name] = name === 'href' ? destination(value, values) : value;
     }
     return values;
 }
@@ -1821,13 +1822,29 @@ function saveInlines(content, ctx, base, textblock = false) {
     return root.children;
 }
 
+const DESTINATION_SPACE = /[ \t\r\n]/;
+
+/**
+ * A destination holds no whitespace (C2-I-067): as in the HTML import, whitespace is removed at the edges and percent-encoded
+ * elsewhere (C2-M-050). A lone CR is no line ending (C2-B-010): a parsed destination can hold one and keeps it.
+ * A reference keeps the address it resolved to, as a heading id can hold a space.
+ */
+function destination(url, node) {
+    if (node.key !== undefined || typeof url !== 'string' || !/[ \t\n]/.test(url)) return url;
+    let start = 0;
+    let end = url.length;
+    while (start < end && DESTINATION_SPACE.test(url[start])) start++;
+    while (end > start && DESTINATION_SPACE.test(url[end - 1])) end--;
+    return url.slice(start, end).replace(/[ \t\r\n]/g, encodeURIComponent);
+}
+
 function markNode(mark, ctx) {
     const host = ctx.mapping.marks.get(mark.type);
     if (host !== undefined) return saveMappedMark(mark, host);
     const spec = TREE_OF_MARK.get(mark.type);
     if (spec === undefined) throw new TypeError(`proseMirrorToTree: no Carve node for the ProseMirror mark "${mark.type}"`);
     const node = { type: spec.tree, ...treeFields(mark.attrs?.carve) };
-    for (const key of spec.owned) if (mark.attrs?.[key] !== undefined && mark.attrs[key] !== null) node[key] = mark.attrs[key];
+    for (const key of spec.owned) if (mark.attrs?.[key] !== undefined && mark.attrs[key] !== null) node[key] = key === 'href' ? destination(mark.attrs[key], node) : mark.attrs[key];
     node.children = [];
     if (mark.attrs?.carve?.$defined === true) ctx.defined.add(node);
     return node;
@@ -1871,7 +1888,7 @@ function saveLeafOf(pm, ctx, ptr) {
             if (carve.$defined === true) ctx.defined.add(node);
             for (const [attr, key] of [['src', 'src'], ['alt', 'alt'], ['title', 'tooltip']]) {
                 const value = pm.attrs?.[attr];
-                if (typeof value === 'string') node[key] = value;
+                if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : value;
             }
             return node;
         }

@@ -184,6 +184,8 @@ The way back also reads what a Tiptap setup without the kit's own content makes:
 
 The loader and the serializer round-trip every 0.2 conformance example and clause case: parse, load, edit nothing, serialize gives the same tree.
 
+A Carve destination holds no whitespace. A save removes spaces, tabs and line feeds at the edges of a link's `href` and an image's `src` and percent-encodes them elsewhere, so `setLink({ href: 'my page.html' })` saves as `[text](my%20page.html)`.
+
 ## Application nodes and marks
 
 A node or mark of the host's own extensions, with no Carve node in the kit, is an error on save (`no Carve node for the ProseMirror inline "placeholderToken"`). Pass `mapping` to give it one. The same table goes to the way in and the way back: `treeToProseMirror(tree, { mapping })`, `carveToProseMirror(source, { engine, mapping })`, `proseMirrorToTree(json, { mapping })` and `serializeToCarve(json, { engine, mapping })`.
