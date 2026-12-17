@@ -527,7 +527,7 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
 
 const spaced = (alt) => alt.replace(LINE_FEEDS, ' ');
 
-const LINES = new Set(['paragraph', 'heading', 'title']);
+const LINES = new Set(['paragraph', 'heading', 'title', 'line']);
 
 /** The images with a line feed in their alt text, by the paragraph, heading or title they are in, or by its parent elsewhere. */
 function fedImages(node, found = new Map(), block = null) {
@@ -539,7 +539,7 @@ function fedImages(node, found = new Map(), block = null) {
 }
 
 /** Whether the writer can spell a block of its own with these `children`; with `alone`, without the line feeds of other text in them. */
-function writableBlock(engine, tree, { type, level }, children, options, alone = true) {
+function writableBlock(engine, tree, { type, level }, children, options, alone) {
     const copy = (node) => {
         if (Array.isArray(node)) return node.map(copy);
         if (node === null || typeof node !== 'object') return node;
@@ -552,9 +552,12 @@ function writableBlock(engine, tree, { type, level }, children, options, alone =
 
 /** Gives the `images` of a block alt texts that the writer can spell there, with as many of their line feeds as it can keep. */
 function repairAlts(engine, tree, block, images, options) {
-    const fits = (alone) => writableBlock(engine, tree, block, block.children ?? images, options, alone);
-    if (fits(false) || fits()) return;
-    const between = (alt) => writableBlock(engine, tree, {}, [{ type: 'text', value: 'x ' }, { type: 'image', alt }, { type: 'text', value: ' y' }], options);
+    // A line of verse holds no line feed.
+    if (block.type === 'line') return images.forEach((image) => { image.alt = spaced(image.alt); });
+    // As it stands first, since another text can start a table without its line feeds.
+    const fits = () => [false, true].some((alone) => writableBlock(engine, tree, block, block.children ?? images, options, alone));
+    if (fits()) return;
+    const between = (alt) => writableBlock(engine, tree, {}, [{ type: 'text', value: 'x ' }, { type: 'image', alt }, { type: 'text', value: ' y' }], options, false);
     for (const image of images) image.alt = [image.alt, image.alt.replace(LINE_FEEDS, '\n')].find(between) ?? spaced(image.alt);
     if (fits()) return;
     // One only fails with what is beside it.

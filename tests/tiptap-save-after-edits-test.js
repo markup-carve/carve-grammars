@@ -55,6 +55,7 @@ for (const [source, alt, saved] of [
     ['{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![a](a.png)\n', 'one\n\ntwo', '{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![one\ntwo](a.png)\n'],
     ['![a](a.png)\n', 'a\n| q |\nb', '![a | q | b](a.png)\n'],
     ['::: note "![a](a.png)"\nBody.\n:::\n', 'a\nb', '::: note "![a b](a.png)"\nBody.\n:::\n'],
+    ['::: |\nx ![a](a.png) y\n:::\n', 'a\nb', '::: |\nx ![a b](a.png) y\n:::\n'],
     ['| b |\n^ ![a](a.png)\n', 'a\n| q |\nb', '| b |\n^ ![a | q | b](a.png)\n'],
     ['x ![a](a.png) y\n', 'one\n  two\n\nthree', 'x ![one\ntwo\nthree](a.png) y\n'],
     // A line that would start a table, also only with the text behind the image.
@@ -84,6 +85,7 @@ for (const [source, edit, saved] of [
     ['![a](x)\n\nx ![a](x) |\n', ([first, second]) => { first.attrs.alt = 'a\n| q |\nb'; second.attrs.alt = 'a\n| b' }, '![a | q | b](x)\n\nx ![a | b](x) |\n'],
     ['[a][] ![a](x) |\n\n[a]: https://x\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '[a][] ![a | b](x) |\n\n[a]: https://x\n'],
     ['![c\n| d](x) `x\ny` |\n\n| ![a](b) |\n', ([, second]) => { second.attrs.alt = 'a\nb' }, '![c\n| d](x) `x\ny` |\n\n| ![a b](b) |\n'],
+    ['![a](x) ![c\n| d](b) `a\nb` | x\n', ([first]) => { first.attrs.alt = 'a\n\nb' }, '![a\nb](x) ![c\n| d](b) `a\nb` | x\n'],
     ['`a` ![c\nd](a.png) x\n\n![b](b.png)\n', ([, second], code) => { second.attrs.alt = 'a\nb'; code.text = 'a\n\nb' }, '`a\nb` ![c\nd](a.png) x\n\n![a\nb](b.png)\n'],
 ]) {
     const json = carveToProseMirror(source, { engine })
