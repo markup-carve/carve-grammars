@@ -26,7 +26,10 @@ function withEdit(stored, value) {
     while (start < shorter && asLines(old[start]) === text[start]) start++;
     let end = 0;
     while (end < shorter - start && asLines(old.at(-1 - end)) === text.at(-1 - end)) end++;
-    return old.slice(0, start).join('') + text.slice(start, text.length - end) + old.slice(old.length - end).join('');
+    const rest = text.slice(start, text.length - end) + old.slice(old.length - end).join('');
+    const kept = old.slice(0, start).join('');
+    // Before a line feed, a CR of its own would become a part of that line ending.
+    return (rest.startsWith('\n') ? kept.replace(/\r$/, '\n') : kept) + rest;
 }
 
 /** Whether a comment, raw block or frontmatter is selected as a whole. */

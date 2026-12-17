@@ -65,6 +65,12 @@ const all = (command, ...args) => (editor) => {
     write(editor, field.value.replace('b', 'xy'))
     assert.strictEqual(stored(), before.replace('b', 'xy'))
     editor.destroy()
+    // A new line behind a carriage return is not taken for a part of it.
+    const other = open('%% x\n\nText\n')
+    other.view.dispatch(other.state.tr.setNodeMarkup(0, undefined, { ...other.state.doc.firstChild.attrs, value: 'a\rb' }))
+    write(other, 'a\n\nb')
+    assert.strictEqual(other.view.dom.querySelector('textarea.carve-source').value, 'a\n\nb')
+    other.destroy()
 }
 
 // The editor's blur command also takes the focus from a field.
