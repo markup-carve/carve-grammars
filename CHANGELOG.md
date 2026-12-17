@@ -11,7 +11,7 @@ All notable changes to `carve-grammars` are documented here.
 - A paragraph with a reference link to a heading saves after an edit when `serializeToCarve` gets the loaded `source`. It used to throw. (#1161)
 - A document saves after the heading of a reference link was renamed or deleted. The link keeps the address it had: `[Head][]` is written as `[Head](#Head)`. (#1161, markup-carve/carve#8296)
 - An address that a host sets on a reference link with `updateAttributes` is saved as an inline link. (#1161)
-- An address pasted over selected text in a table cell, a caption or a block title links that text. Since 0.2.6 it replaced it. (#1162)
+- An address pasted over selected plain, bold or italic text in a table cell, a caption or a block title links that text. Since 0.2.6 it replaced it. (#1162)
 - `alignColumn` keeps a CSV or TSV table in its format, with `aligns` on the table. The table used to be written with pipes, which dropped spaces and line feeds at the edges and inside of cells. (#1162)
 - `alignColumn` in a table without a header also counts for the cells a short row lacks, once they get text. (#1162)
 

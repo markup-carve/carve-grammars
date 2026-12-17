@@ -1205,11 +1205,6 @@ check('{table aligns=bad}\n```csv\nA,B\n```\n', ({ select, commands }) => {
     select('A');
     commands.alignColumn('left');
 });
-// A new address over a reference link replaces the reference.
-check('| [word][r] | c |\n\n[r]: /old\n', ({ select, paste }) => {
-    select('word', true);
-    paste('', 'https://example.com/');
-}, '| [word](https://example.com/) | c |\n\n[r]: /old\n');
 // Nor is one the host does not let a link have, or a comment copied as a whole.
 check('| word | c |\n', ({ select, paste }) => {
     select('word', true);
@@ -1223,10 +1218,6 @@ check('| word | c |\n', ({ select, paste }) => {
     select('word', true);
     paste('', 'https://two words');
 }, '| [https://two](https://two) words | c |\n', { link: { isAllowedUri: (url) => Boolean(new URL(url)) } });
-check('| [word](/old) | c |\n', ({ select, paste }) => {
-    select('word', true);
-    paste('', 'https://example.com/');
-}, '| [word](https://example.com/) | c |\n', { link: { isAllowedUri: (url) => url.startsWith('https:') } });
 // Tiptap links the new text itself then, with a protocol that depends on its version.
 check('| word | c |\n', ({ select, commands, paste }) => {
     select('word', true);
@@ -1234,22 +1225,6 @@ check('| word | c |\n', ({ select, commands, paste }) => {
     select('example.com', true);
     commands.unsetLink();
 }, '| example.com | c |\n', { link: { defaultProtocol: 'gopher', isAllowedUri: (url, { defaultValidate }) => defaultValidate(url) } });
-// A new address for a part of a link leaves the id with the rest.
-check('| [word](/old){#foo .x} | c |\n', ({ positions, commands, paste }) => {
-    const [from] = positions('text', 'word');
-    commands.setTextSelection({ from, to: from + 2 });
-    paste('', 'https://example.com/');
-}, '| [wo](https://example.com/){.x}[rd](/old){#foo .x} | c |\n');
-check('| foo *bar baz*{#foo} | c |\n', ({ positions, commands, paste }) => {
-    const from = positions('text', 'foo ')[0];
-    commands.setTextSelection({ from, to: from + 7 });
-    paste('', 'https://example.com/');
-}, '| [foo *bar*](https://example.com/){* baz*}{#foo} | c |\n');
-check('| *foo bar baz*{#foo} | c |\n', ({ positions, commands, paste }) => {
-    const from = positions('text', 'foo bar baz')[0] + 4;
-    commands.setTextSelection({ from, to: from + 3 });
-    paste('', 'https://example.com/');
-}, '| *foo [bar](https://example.com/) baz*{#foo} | c |\n');
 // A host can dispatch on its own in Tiptap 3, each change once.
 let dispatched = 0;
 check('| word | c |\n', ({ select, paste }) => {
@@ -1263,13 +1238,23 @@ check('| word | c |\n', ({ select, paste }) => {
         this.updateState(this.state.apply(tr));
     },
 });
-// A link cannot hold a footnote.
-for (const [length, saved] of [[8, '| ^[[https://example.com/](https://example.com/)] | c |\n'], [3, '| ^[[bar](https://example.com/)] blah | c |\n']]) {
-    check('| ^[bar] blah | c |\n', ({ positions, commands, paste }) => {
-        const from = positions('text', 'bar')[0];
+check('| foo *bar baz* | c |\n', ({ positions, commands, paste }) => {
+    const from = positions('text', 'foo ')[0];
+    commands.setTextSelection({ from, to: from + 7 });
+    paste('', 'https://example.com/');
+}, '| [foo *bar*](https://example.com/){* baz*} | c |\n');
+// Over anything but plain, bold or italic text the address replaces what is selected: a link does not fit a footnote, and would split the others.
+for (const [cell, text, length, saved] of [
+    ['^[one]^[two]', 'one', 6, '^[[https://example.com/](https://example.com/)]'],
+    ['[word](/old){#a}', 'word', 2, '[https://example.com/](https://example.com/)[rd](/old){#a}'],
+    ['[a *word*{#a}](/old)', 'word', 2, '[a ](/old)[https://example.com/](https://example.com/)[*rd*{#a}](/old)'],
+    ['*word*{#a}', 'word', 2, '*[https://example.com/](https://example.com/)rd*{#a}'],
+]) {
+    check(`| ${cell} | c |\n`, ({ positions, commands, paste }) => {
+        const from = positions('text', text)[0];
         commands.setTextSelection({ from, to: from + length });
         paste('', 'https://example.com/');
-    }, saved);
+    }, `| ${saved} | c |\n`);
 }
 check('| word | c |\n\n%% https://example.com/\n', ({ positions, select, copy, paste }) => {
     const [html, text] = copy(positions('carveComment')[0]);

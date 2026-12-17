@@ -8,7 +8,7 @@ import { enterLine, lineDepth, copiedText, holdsCells, isHidden, pasteIntoCells,
 import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
-import { anchorPlugin, withoutId } from './anchor-rules.js';
+import { anchorPlugin } from './anchor-rules.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
@@ -323,39 +323,16 @@ function pastedAddress(editor, view, event, slice) {
     return allows(address, { defaultValidate, protocols, defaultProtocol }) ? address : null;
 }
 
-/** A link over a part of another link or of formatted text splits it. The id stays with the part outside. */
-function keepMarkIds(tr, from, to) {
-    const $from = tr.doc.resolve(from);
-    const [inside, outside] = [[], []];
-    $from.parent.forEach((node, offset) => {
-        const pos = $from.start() + offset;
-        (pos >= from && pos < to ? inside : outside).push({ node, pos });
-    });
-    const idOf = ({ attrs }) => attrs.carve?.attrs?.id;
-    const same = (mark) => ({ node }) => node.marks.some((other) => other.type === mark.type && idOf(other) === idOf(mark));
-    for (const { node, pos } of inside) {
-        for (const mark of node.marks) {
-            // Formatting around the whole link stays in one piece.
-            if (!idOf(mark) || !outside.some(same(mark)) || (mark.type.name !== 'link' && inside.every(same(mark)))) continue;
-            tr.addMark(pos, pos + node.nodeSize, mark.type.create(withoutId(mark)));
-        }
-    }
-    return tr;
-}
-
 /** An address pasted over selected text links that text. Tiptap's own handler for it comes after the rules for a cell, caption or title. */
 function pasteLink(editor, view, event, slice) {
     const { selection, selection: { from, to }, doc, schema, tr } = view.state;
     if (!(selection instanceof TextSelection) || selection.empty || holdsCells(slice) || !lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
-    // A link cannot hold a footnote, for one, but can stand in an inline footnote.
+    // Only over plain, bold or italic text: a link does not fit everything else (a footnote), or would split it (an id, another link).
     let plain = true;
-    const notes = new Set();
     doc.nodesBetween(from, to, (node) => {
-        if (!node.isInline) return;
-        plain &&= node.isText || ['image', 'hardBreak', 'carveSoftBreak'].includes(node.type.name);
-        notes.add(node.marks.some(({ type }) => type.name === 'carveInlineFootnote'));
+        if (node.isInline) plain &&= node.isText && node.marks.every(({ type, attrs }) => ['bold', 'italic'].includes(type.name) && !attrs.carve?.attrs);
     });
-    if (!plain || notes.size > 1) return false;
+    if (!plain) return false;
     // Tiptap reads lines as one text.
     let { content } = slice;
     for (let depth = 0; content.childCount === 1 && !content.firstChild.isLeaf; depth++) {
@@ -366,7 +343,7 @@ function pasteLink(editor, view, event, slice) {
     if (!content.childCount || !content.content.every((node) => node.isText)) return false;
     const href = pastedAddress(editor, view, event, slice);
     if (!href || !stock.setMark(schema.marks.link, { href })({ editor, view, state: view.state, tr, dispatch: () => undefined })) return false;
-    view.dispatch(keepMarkIds(tr, from, to));
+    view.dispatch(tr);
     return true;
 }
 
