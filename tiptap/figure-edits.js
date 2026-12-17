@@ -171,7 +171,8 @@ function selectionEnd($to, depth, $from) {
     return previous && previous.to > $from.pos ? previous.$to : $to;
 }
 
-export function pasteAcrossFigure(view, slice) {
+/** With `written`, the slice is text that takes the place of the image, with the id and classes of its line. */
+export function pasteAcrossFigure(view, slice, written = false) {
     const { selection, schema } = view.state;
     const { $from } = selection;
     const depth = figureDepth($from);
@@ -210,6 +211,10 @@ export function pasteAcrossFigure(view, slice) {
     } else if (rest.length) {
         kept = $to.parent.copy(Fragment.from(rest));
         blocks.push(kept);
+    }
+    const { carve } = $from.parent.attrs;
+    if (written && carve?.attrs && !$from.parentOffset && pasted && blocks[0].type.name === 'paragraph') {
+        blocks[0] = blocks[0].type.create({ ...blocks[0].attrs, carve: { ...blocks[0].attrs.carve, attrs: carve.attrs } }, blocks[0].content);
     }
     // The media kept: its line stays, without the caption the selection reached into.
     if ($from.parentOffset > 0) blocks.unshift(asParagraph(figure.firstChild.cut(0, $from.parentOffset)));

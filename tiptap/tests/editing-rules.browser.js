@@ -830,6 +830,31 @@ for (const [side, expected] of [[0, ':smile:\n\nthor\n\nBody\n'], [1, '![a](a.pn
         commands.insertContentAt({ from: positions('image')[0] + side, to: positions('text', 'Author')[0] + 2 }, symbol);
     }, expected);
 }
+// Text over a figure's image and the start of the next block keeps the id and classes, typed or inserted.
+for (const typed of [true, false]) {
+    check('{#fig .wide}\n![a](a.png)\n^ Cap\n\nBody\n\nSee </#fig>.\n', ({ view, positions, commands }) => {
+        const [from, to] = [positions('image')[0], positions('text', 'Body')[0] + 1];
+        commands.setTextSelection({ from, to });
+        if (typed) view.someProp('handleTextInput', (handler) => handler(view, from, to, 'Z'));
+        else commands.insertContent('Z');
+    }, '{#fig .wide}\nZody\n\nSee </#fig>.\n');
+}
+// A paragraph inserted at a figure's image goes beside the figure, as text does.
+for (const value of ['<p>New</p>', { type: 'paragraph', content: [{ type: 'text', text: 'New' }] }]) {
+    for (const [side, saved] of [[0, 'New\n\n![a](a.png)\n^ Cap\n\nBody\n'], [1, '![a](a.png)\n^ Cap\n\nNew\n\nBody\n']]) {
+        check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
+            commands.setTextSelection(positions('image')[0] + side);
+            commands.insertContent(value);
+        }, saved);
+    }
+}
+// A selected figure that the range only reaches up to stays selected.
+check('![a](a.png)\n^ Cap\n\n![b](b.png)\n^ Two\n', ({ view, positions, commands }) => {
+    const [from, to] = positions('image');
+    commands.setNodeSelection(positions('carveCaptioned')[1]);
+    commands.insertContentAt({ from, to }, 'Z', { updateSelection: false });
+    if (view.state.selection.node?.type.name !== 'carveCaptioned') throw Error('the second figure is no longer selected');
+}, 'Z\n\n![b](b.png)\n^ Two\n');
 // Typing over a figure and the start of the next block runs no paste rules over the rest.
 for (const side of [0, 1]) {
     check('![a](a.png)\n^ Cap\n\nBody \\*x* tail\n', ({ view, positions, commands }) => {

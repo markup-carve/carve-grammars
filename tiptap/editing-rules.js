@@ -397,7 +397,7 @@ export const CarveEditingRules = Extension.create({
                     if ((from === to || $from.pos === from) && besideFigure(view, text)) return true;
                     // Over a selection that leaves the figure, text goes where a paste does. It is none to the host's paste rules.
                     const typed = { state: view.state, dispatch: (tr) => view.dispatch(tr.setMeta('paste', undefined).setMeta('uiEvent', undefined)) };
-                    if (figureDepth($from) && $to.pos > $from.after(figureDepth($from)) && pasteAcrossFigure(typed, new Slice(Fragment.from(schema.text(text, storedMarks)), 0, 0))) return true;
+                    if (figureDepth($from) && $to.pos > $from.after(figureDepth($from)) && pasteAcrossFigure(typed, new Slice(Fragment.from(schema.text(text, storedMarks)), 0, 0), true)) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
                     view.dispatch(view.state.tr.insertText(text, from, to));
                     return true;

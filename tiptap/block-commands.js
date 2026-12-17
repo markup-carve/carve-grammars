@@ -102,13 +102,13 @@ function insertAcross({ state, tr, dispatch }, { from, to }, content, inline, { 
                 return pos < to || (pos === to && selection.from < to) ? caret : moved.map($to.after()) - 1 - ($to.end() - pos);
             };
             // A selected node that was replaced, as a whole or in part, leaves the caret where the new content ends.
-            const replaced = selection.from >= $from.before(figureDepth($from)) && !kept(selection.from) && selection.from < to;
+            const replaced = selection.from >= $from.before(figureDepth($from)) && !kept(selection.from) && selection.from < to && moved.mapResult(selection.from).deletedAfter;
             if (selection instanceof NodeSelection && replaced) tr.setSelection(TextSelection.create(tr.doc, caret));
             else if (selection instanceof NodeSelection && (kept(selection.from) || (selection.from >= to && selection.from < $to.end()))) tr.setSelection(NodeSelection.create(tr.doc, place(selection.from)));
             else if (!(selection instanceof TextSelection)) tr.setSelection(selection.map(tr.doc, moved));
             else tr.setSelection(TextSelection.between(tr.doc.resolve(place(selection.anchor)), tr.doc.resolve(place(selection.head))));
         },
-    }, new Slice(added, 0, 0));
+    }, new Slice(added, 0, 0), true);
 }
 
 /** Whether the caret's block stands right before or behind a data block or a block the kit keeps whole. An empty block that can go is removed instead. */
@@ -210,8 +210,9 @@ export const CarveBlockCommands = Extension.create({
                 const inFigure = rules && figureDepth(props.tr.doc.resolve(position.from ?? position));
                 const nodes = (inFigure || beside !== null) && parsed(content, props.editor, options);
                 const inline = inFigure && nodes && props.state.schema.nodes.paragraph.validContent(nodes) ? nodes : null;
-                // A single paragraph is text for the line.
-                if (beside !== null && nodes?.firstChild?.isBlock && !(nodes.childCount === 1 && nodes.firstChild.type.name === 'paragraph')) {
+                // A single paragraph is text for a caption or in place of the image, but has no place in the image's line.
+                const caret = position.from === undefined || position.from === position.to;
+                if (beside !== null && nodes?.firstChild?.isBlock && ((inFigure && caret) || nodes.childCount > 1 || nodes.firstChild.type.name !== 'paragraph')) {
                     if (!props.tr.docChanged) props.tr.setMeta('carveRange', { from: beside, to: beside });
                     return stock.insertContentAt(beside, content, options)(props);
                 }
