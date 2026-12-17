@@ -492,24 +492,27 @@ function readdress(engine, source, { renamed, parse, loaded }, original) {
     const named = [...renamed].filter(([link, { key, href }]) => (loaded.has(link) || before.has(`${key}\n${href}`)));
     if (named.length === 0 || typeof engine.parse !== 'function') return false;
     // A footnote in a name would bring back the headings of a note that nothing else refers to, and change which
-    // heading another name finds, so such a name is read on its own.
-    const noted = named.filter(([, { key }]) => key.includes('[^'));
-    const groups = [named.filter((entry) => !noted.includes(entry)), ...noted.map((entry) => [entry])].filter(({ length }) => length > 0);
+    // heading another name finds, so each such name is read on its own.
+    const noted = [...new Set(named.map(([, { key }]) => key).filter((key) => key.includes('[^')))];
+    const groups = [[...new Set(named.map(([, { key }]) => key).filter((key) => !key.includes('[^')))], ...noted.map((key) => [key])];
+    // The headings the saved document shows, included ones too, by address.
+    const headings = (blocks) => new Map(nodesOf('heading', withoutUnusedNotes(blocks), [], true).reverse()
+        .map((node) => [`#${node.attrs?.id ?? node.generatedId}`, JSON.stringify(nodesOf('text', [node]).map(({ value }) => value))]));
     const addresses = new Map();
-    for (const group of groups) {
+    let shown = null;
+    for (const group of groups.filter(({ length }) => length > 0)) {
         let blocks;
         try {
-            blocks = engine.parse(source + group.map(([, { key }]) => `\n[${key}][]\n`).join(''), parse).children ?? [];
+            if (group[0].includes('[^')) shown ??= headings(engine.parse(source, parse).children ?? []);
+            blocks = engine.parse(source + group.map((key) => `\n[${key}][]\n`).join(''), parse).children ?? [];
         } catch {
             return false;
         }
         const probes = blocks.slice(-group.length);
         if (probes.some(({ type }) => type !== 'paragraph')) return false;
-        // Only a heading the document shows without the probe, included ones too.
-        const shown = noted.includes(group[0])
-            ? new Set(nodesOf('heading', withoutUnusedNotes(blocks.slice(0, -group.length)), [], true).map(({ attrs, generatedId }) => `#${attrs?.id ?? generatedId}`))
-            : null;
-        for (const { key, href } of linksOf(probes)) if (shown === null || shown.has(href)) addresses.set(key, href);
+        // A probe can give a heading another address; the one found must be the same heading in the saved document.
+        const found = group[0].includes('[^') ? headings(blocks.slice(0, -group.length)) : null;
+        for (const { key, href } of linksOf(probes)) if (found === null || (found.has(href) && found.get(href) === shown.get(href))) addresses.set(key, href);
     }
     const moved = named.filter(([link, { key }]) => addresses.get(key) !== undefined && destination(addresses.get(key), link) !== link.href);
     for (const [link, { key }] of moved) link.href = destination(addresses.get(key), link);
