@@ -1426,7 +1426,7 @@ function loadedInline(saved) {
 function withRole({ role: loaded, ...node }, inline) {
     // The role paragraph's source cannot hold the blank text.
     const kept = node.children.filter((child) => !isBlankText(child));
-    const only = roleTarget(kept);
+    const only = roleTarget(kept, loaded);
     if (only === undefined) return node;
     // A loaded role stays with its shape. An image alone in a caption is inline content there. `$inline` is a loaded paragraph without one, such as a wrapped reference label (C2-B-197).
     const role = only.type === loaded || (onOneLine(only) && !inline)
@@ -1438,10 +1438,10 @@ function isBlankText(node) {
     return node.type === 'text' && /^[ \t]*$/.test(node.value) && Object.keys(node).length === 2;
 }
 
-/** The one image or display math, when only comment lines follow it (C2-A-136, C2-A-184). */
-function roleTarget([first, ...rest]) {
+/** The one image or display math, when only comment lines follow it (C2-A-136, C2-A-184). Behind one that has its role already, a comment may have any form. */
+function roleTarget([first, ...rest], loaded) {
     const comments = rest.length % 2 === 0 &&
-        rest.every((node, at) => (at % 2 === 0 ? node.type === 'soft_break' : node.type === 'comment' && node.form === 'line'));
+        rest.every((node, at) => (at % 2 === 0 ? node.type === 'soft_break' : node.type === 'comment' && (node.form === 'line' || first.type === loaded)));
     return comments && (first?.type === 'image' || (first?.type === 'math' && first.display === true)) ? first : undefined;
 }
 

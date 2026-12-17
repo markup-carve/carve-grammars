@@ -59,6 +59,7 @@ for (const loaded of [
     tree(undefined, { type: 'text', value: ' ' }, node),
     tree('image', { ...node, alt: 'a\nb' }),
     tree('math', { type: 'math', display: true, value: 'x\ny' }),
+    tree('image', node, { type: 'soft_break' }, { type: 'comment', form: 'braced', value: 'c' }),
     tree(undefined, { type: 'math', display: true, value: 'x' }),
 ]) assert.deepEqual(proseMirrorToTree(treeToProseMirror(loaded)).children, loaded.children)
 
