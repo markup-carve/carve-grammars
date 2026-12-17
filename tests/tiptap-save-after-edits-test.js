@@ -272,6 +272,13 @@ for (const [source, alt, saved] of [
     editor.destroy()
 }
 
+// An alt text that the writer can spell stays when the code beside it needs a repair.
+{
+    const json = carveToProseMirror('`a` ![one\ntwo](a.png) x\n', { engine })
+    json.content[0].content[0].text = 'a\n\nb'
+    assert.match(serializeToCarve(json, { engine }), /!\[one\ntwo\]/)
+}
+
 // A reference that names a heading. With `source`, a save writes the edited paragraph without the heading.
 {
     const heading = (change) => (editor) => {

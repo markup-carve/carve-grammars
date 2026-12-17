@@ -533,16 +533,19 @@ function writeAlts(engine, tree, options) {
         try {
             return engine.write(tree, options);
         } catch (error) {
-            const images = new Set();
+            const images = new Map();
             for (const { path } of Array.isArray(error?.diagnostics) ? error.diagnostics : []) {
-                const node = nodeAt(tree, String(path ?? '').replace(/\/(?:alt|role)$/, ''));
-                // A paragraph has its role from the image in it.
-                for (const image of String(path).endsWith('/role') ? node?.children ?? [] : [node]) {
-                    if (image?.type === 'image' && image.alt?.includes('\n')) images.add(image);
+                const [, pointer, field] = /^(.*?)(\/alt|\/role)?$/.exec(String(path ?? ''));
+                const node = nodeAt(tree, pointer);
+                // A paragraph has its role from the image in it. An image named without a field can be refused for what is beside it.
+                for (const image of field === '/role' ? node?.children ?? [] : [node]) {
+                    if (image?.type !== 'image' || !image.alt?.includes('\n')) continue;
+                    const alt = image.alt.replace(LINE_FEEDS, field ? feed : '\n');
+                    if (alt !== image.alt || field) images.set(image, alt);
                 }
             }
             if (images.size === 0) throw error;
-            for (const image of images) image.alt = image.alt.replace(LINE_FEEDS, feed);
+            for (const [image, alt] of images) image.alt = alt;
         }
     }
     return engine.write(tree, options);
