@@ -121,6 +121,13 @@ const all = (command, ...args) => (editor) => {
         assert.ok(JSON.stringify(json).includes('"href":""'))
         assert.strictEqual(serializeToCarve(json, { engine }), 'x [k][]\n')
     }
+    // JSON of an older kit, in which Tiptap emptied an address it does not allow.
+    {
+        const source = '[T][k]\n\n[k]: doi:10.1000/foo\n'
+        const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace(/,"\$address":"[^"]*"/, '').replace(/"href":"doi:[^"]*"/, '"href":""'))
+        assert.ok(!JSON.stringify(json.content[0]).includes('doi:'))
+        for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(json, options), source)
+    }
     // Another block that only the loaded source can spell does not keep the address from being saved.
     {
         const table = '| a | b |\n+ | c\\ |\n+ | d |\n'
@@ -133,6 +140,10 @@ const all = (command, ...args) => (editor) => {
         const defined = `{#a}\n# Head\n\nx [t][Head] [r][]\n\n[r]: /u\n\n${table}`
         const other = JSON.parse(JSON.stringify(carveToProseMirror(defined, { engine })).replace('"id":"a"', '"id":"b"'))
         assert.strictEqual(serializeToCarve(other, { engine, source: defined }).replace('= Head', '# Head'), defined.replace('#a', '#b'))
+        // A reference in the block without a spelling follows its heading too.
+        const inside = `{#a}\n# Head\n\n${table.replace('a |', '[Head][] |')}`
+        const moved = JSON.parse(JSON.stringify(carveToProseMirror(inside, { engine })).replace('"id":"a"', '"id":"b"'))
+        assert.strictEqual(serializeToCarve(moved, { engine, source: inside }).replace('= Head', '# Head'), inside.replace('#a', '#b'))
         // A reference without an address gets one when a heading takes its name.
         const open = `# Old\n\nx [Head][]\n\n${table}`
         const named = JSON.parse(JSON.stringify(carveToProseMirror(open, { engine })).replace('"text":"Old"', '"text":"Head"'))

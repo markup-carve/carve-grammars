@@ -459,7 +459,12 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
     for (const link of lost.keys()) delete link.href;
     const addresses = new Map();
     try {
-        for (const { key, href } of linksOf([engine.parse(writeWritable(engine, tree, options), parse)])) {
+        // A reference of its own for each key, as the block with the lost one may have no spelling.
+        const references = [...lost.keys()].map(({ key, namespace }) => ({
+            type: 'paragraph', children: [{ type: 'link', key, namespace, refForm: 'full', children: [{ type: 'text', value: 'x' }] }],
+        }));
+        const probe = { ...tree, children: [...tree.children, ...references] };
+        for (const { key, href } of linksOf([engine.parse(writeWritable(engine, probe, options), parse)])) {
             if (key !== undefined && href !== undefined) addresses.set(key, href);
         }
     } catch {
