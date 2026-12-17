@@ -1,5 +1,6 @@
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
+import { closeHistory } from '@tiptap/pm/history';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Mapping, ReplaceAroundStep } from '@tiptap/pm/transform';
 
@@ -10,8 +11,9 @@ const uncaptionable = new Set([
     'carveCitationDefinition', 'carveComment', 'carveRawBlock', 'carveFrontmatter',
 ]);
 export const media = node => node.type.name === 'image' || (node.type.name === 'carveMath' && node.attrs.display);
-// Only a comment that ends its line (`%%`) has a place behind a figure's image, not one in braces.
-const comment = node => node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment' && node.attrs.carve.form !== 'braced';
+const comment = node => node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment';
+// New behind a figure's image, only a comment that ends its line (`%%`) has a spelling, not one in braces.
+export const lineComment = node => comment(node) && node.attrs.carve.form !== 'braced';
 
 export function figureDepth($pos) {
     const depth = $pos.depth - 1;
@@ -23,9 +25,9 @@ export function figureDepth($pos) {
 export const asParagraph = node => node.type.name === 'carveMedia' ? node.type.schema.nodes.paragraph.create(node.attrs, node.content) : node;
 
 /** Whether a media line holds an inline node that is no comment, such as a symbol. */
-export function holdsOther(line) {
+export function holdsOther(line, fits = comment) {
     let other = false;
-    line.forEach(child => { other ||= child.type.name === 'carveInline' && !comment(child); });
+    line.forEach(child => { other ||= child.type.name === 'carveInline' && !fits(child); });
     return other;
 }
 
@@ -36,7 +38,7 @@ export function outsideFigure(doc, position, content) {
     const depth = figureDepth($from);
     if (!depth || to > $from.end() || !content.childCount) return null;
     let fits = true;
-    content.forEach(child => { fits &&= media(child) || comment(child) || child.type.name === 'carveSoftBreak'; });
+    content.forEach(child => { fits &&= media(child) || lineComment(child) || child.type.name === 'carveSoftBreak'; });
     if (fits || !content.firstChild.isInline || (content.childCount === 1 && content.firstChild.type.name === 'hardBreak')) return null;
     if (from < to) return $from.parentOffset === 0 ? { from: $from.before(depth), to: $from.after(depth), rest: $from.parent.content.cut(to - $from.start()), attrs: $from.parent.attrs } : null;
     const at = $from.parentOffset ? $from.after(depth) : $from.before(depth);
@@ -74,7 +76,7 @@ export function besideFigure(view, text, composing = false) {
         if ($from.parentOffset || !empty) at = tr.mapping.map($from.after(depth));
         tr.insert(at, paragraph);
     }
-    if (composing) tr.setMeta('addToHistory', false);
+    if (composing) closeHistory(tr);
     view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1 + text.length)).scrollIntoView());
     return true;
 }

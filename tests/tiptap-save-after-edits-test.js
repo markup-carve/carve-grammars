@@ -70,7 +70,26 @@ const all = (command, ...args) => (editor) => {
     other.view.dispatch(other.state.tr.setNodeMarkup(0, undefined, { ...other.state.doc.firstChild.attrs, value: 'a\rb' }))
     write(other, 'a\n\nb')
     assert.strictEqual(other.view.dom.querySelector('textarea.carve-source').value, 'a\n\nb')
+    // Before a CRLF it is a line of its own in the field.
+    other.view.dispatch(other.state.tr.setNodeMarkup(0, undefined, { ...other.state.doc.firstChild.attrs, value: 'a\r\r\nb' }))
+    write(other, 'a\n\nbc')
+    assert.strictEqual(other.state.doc.firstChild.attrs.value, 'a\r\r\nbc')
+    // HTML can have its lines apart by a tag.
+    other.commands.setContent('<pre data-carve-type="comment"><code>a<br>b</code></pre>')
+    assert.strictEqual(other.state.doc.firstChild.attrs.value, 'a\nb')
     other.destroy()
+}
+
+// A loaded figure with a comment in braces keeps its caption when something else changes.
+{
+    const tree = engine.parse('![a](a.png)\n%% x\n^ Cap\n\nText\n')
+    tree.children[0].children[2].form = 'braced'
+    const editor = new Editor({ element: document.createElement('div'), extensions: [CarveKit], content: treeToProseMirror(tree) })
+    after(editor, 'Text')
+    type(editor, 'x')
+    assert.strictEqual(editor.state.doc.firstChild.type.name, 'carveCaptioned')
+    assert.ok(editor.state.doc.textContent.includes('Cap'))
+    editor.destroy()
 }
 
 // The editor's blur command also takes the focus from a field.
@@ -117,7 +136,16 @@ for (const [source, type] of [['![a](a.png)\n^ Cap\n\nText\n', 'image'], [':: te
     await new Promise((done) => { setTimeout(done, 100) })
     assert.deepStrictEqual(editor.getJSON(), before)
     assert.strictEqual(editor.state.selection.from, at)
-    assert.ok(!editor.can().undo() && editor.commands.redo())
+    assert.ok(!editor.can().undo())
+    // What is written goes with its paragraph in one step.
+    const { history$: steps } = editor.state
+    key('keydown')
+    editor.view.dispatch(editor.state.tr.insertText('西'))
+    await new Promise((done) => { setTimeout(done, 100) })
+    editor.commands.undo()
+    assert.deepStrictEqual(editor.getJSON(), before)
+    editor.view.dispatch(editor.state.tr.setMeta('history$', { historyState: steps }))
+    assert.ok(editor.commands.redo())
     assert.match(serializeToCarve(editor.getJSON(), { engine }), /Hello/)
     editor.destroy()
 }

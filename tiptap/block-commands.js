@@ -3,7 +3,7 @@ import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
-import { besideFigureAt, figureDepth, holdsOther, outsideFigure, pasteAcrossFigure } from './figure-edits.js';
+import { besideFigureAt, figureDepth, holdsOther, lineComment, outsideFigure, pasteAcrossFigure } from './figure-edits.js';
 import { migrateProseMirrorJson } from './migrate.js';
 import { behindSource, inEditor, sourceSelected } from './source-view.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
@@ -76,7 +76,7 @@ function insertAcross({ state, tr, dispatch }, { from, to }, content, inline, { 
     const { doc } = tr;
     const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
     // Up to the figure's own caption the stock command writes text, but loses another inline node to the image's line.
-    if (!$to.parent.isTextblock || (to <= $from.after(figureDepth($from)) && ($from.sameParent($to) || !holdsOther(inline)))) return false;
+    if (!$to.parent.isTextblock || (to <= $from.after(figureDepth($from)) && ($from.sameParent($to) || !holdsOther(inline, lineComment)))) return false;
     if (!dispatch) return true;
     // Plain text goes in as it is, as in the stock command.
     const literal = typeof content === 'string' && inline.content.every((node) => node.isText && !node.marks.length);

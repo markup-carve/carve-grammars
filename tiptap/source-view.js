@@ -56,8 +56,7 @@ export function openBehindSource(tr, text = '') {
 export function writeBehindSource(view, text) {
     const { tr } = view.state;
     if (!openBehindSource(tr, text)) return false;
-    // A paragraph an input method may leave empty is no step to undo.
-    if (!text) tr.setMeta('addToHistory', false);
+    if (!text) closeHistory(tr);
     view.dispatch(tr.scrollIntoView());
     return true;
 }
@@ -196,7 +195,7 @@ export function sourceField({ node, editor, getPos }, label) {
     };
     const render = (updated = current) => {
         current = updated;
-        const value = asLines(sourceText(current));
+        const value = asLines(typeof current.attrs.value === 'string' ? current.attrs.value : '');
         // Setting the value moves the caret, so only a change from outside sets it.
         if (field.value !== value) {
             const { value: old, selectionEnd: caret } = field;

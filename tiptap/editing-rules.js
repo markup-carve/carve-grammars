@@ -318,7 +318,11 @@ function closeUnused(view) {
         const { selection: { empty, $from }, tr } = view.state;
         if (!empty || !$from.depth || $from.parent.content.size) return;
         tr.delete($from.before(), $from.after());
-        if (tr.doc.eq(before.doc)) view.dispatch(tr.setSelection(Selection.fromJSON(tr.doc, before.selection.toJSON())).setMeta('addToHistory', false));
+        if (!tr.doc.eq(before.doc)) return;
+        // With the document of before, its steps to undo and redo fit again.
+        const history = view.state.plugins.find(({ key }) => key === 'history$');
+        if (history) tr.setMeta(history, { historyState: history.getState(before) });
+        view.dispatch(tr.setSelection(Selection.fromJSON(tr.doc, before.selection.toJSON())));
     }, 50);
     return false;
 }

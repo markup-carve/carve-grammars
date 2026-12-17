@@ -203,6 +203,13 @@ function textblockNode(name, treeType, { group = 'block', tag = 'p' } = {}) {
     });
 }
 
+/** The text of a block's HTML, where a `<br>` is a line feed. */
+function htmlText(element) {
+    const copy = element.cloneNode(true);
+    for (const line of copy.querySelectorAll('br')) line.replaceWith('\n');
+    return copy.textContent;
+}
+
 /** A block that readers do not see. Its text is an attribute, edited in a field (see source-view.js). */
 function sourceNode(name, treeType, label) {
     const className = `carve-${treeType.replace(/_/g, '-')}`;
@@ -214,7 +221,7 @@ function sourceNode(name, treeType, label) {
         atom: true,
         selectable: true,
         addOptions: () => ({ labels: {} }),
-        addAttributes: carveAttributes({ value: { default: '', validate: 'string', parseHTML: (element) => element.textContent, rendered: false } }),
+        addAttributes: carveAttributes({ value: { default: '', validate: 'string', parseHTML: htmlText, rendered: false } }),
         // Makes the text the node's `textContent`, as it was while it was content.
         extendNodeSchema: (extension) => (extension.name === name ? { leafText: sourceText } : {}),
         parseHTML: () => [{ tag: `pre[data-carve-type="${treeType}"]`, priority: OWN }],
