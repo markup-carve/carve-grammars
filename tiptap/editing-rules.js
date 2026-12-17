@@ -1,9 +1,10 @@
 import { Extension, isiOS, isMacOS } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import * as View from '@tiptap/pm/view';
+import { isAllowedUri } from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, copiedText, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
+import { enterLine, lineDepth, copiedText, isHidden, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
@@ -302,14 +303,27 @@ export const CarvePasteFallback = Extension.create({
     addProseMirrorPlugins: () => [new Plugin({ props: { handlePaste: (view, event, slice) => pasteToFigure(view, slice) }, appendTransaction: collapseAtFigure })],
 });
 
+/** Whether the host lets a link have the pasted address, which the handler itself does not ask. */
+function allowedAddress(editor, text) {
+    const { isAllowedUri: allows, protocols, defaultProtocol = 'http' } = editor.extensionManager.extensions.find(({ name }) => name === 'link')?.options ?? {};
+    if (!allows) return true;
+    const address = /^[a-z][a-z\d+.-]*:/i.test(text) ? text : `${/^[^/]+@/.test(text) ? 'mailto:' : `${defaultProtocol}://`}${text}`;
+    return Boolean(allows(address, { defaultValidate: (url) => Boolean(isAllowedUri(url, protocols)), protocols, defaultProtocol }));
+}
+
 /** An address pasted over selected text links that text. Tiptap's own handler for it comes after the rules for a cell, caption or title. */
-function pasteLink(view, event, slice) {
+function pasteLink(editor, view, event, slice) {
     const { selection, plugins } = view.state;
     if (!(selection instanceof TextSelection) || selection.empty || !lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
     // That handler reads lines as one text.
     let { content } = slice;
-    while (content.childCount === 1 && !content.firstChild.isLeaf) content = content.firstChild.content;
+    for (let depth = 0; content.childCount === 1 && !content.firstChild.isLeaf; depth++) {
+        // A comment copied as a whole is no text.
+        if (isHidden(content.firstChild) && depth >= slice.openStart) return false;
+        content = content.firstChild.content;
+    }
     if (!content.childCount || !content.content.every((node) => node.isText)) return false;
+    if (!allowedAddress(editor, content.textBetween(0, content.size))) return false;
     const plugin = plugins.find(({ key }) => key.startsWith('handlePasteLink$'));
     return Boolean(plugin?.props.handlePaste?.call(plugin, view, event, slice));
 }
@@ -386,10 +400,8 @@ export const CarveEditingRules = Extension.create({
                     };
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
-                handlePaste(view, event, slice) {
-                    return pasteLink(view, event, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
-                        || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice);
-                },
+                handlePaste: (view, event, slice) => pasteLink(this.editor, view, event, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
+                        || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice),
                 handleDOMEvents: { cut: cutToFigure },
                 handleTextInput(view, from, to, text) {
                     if (from !== to && endsAtFigure(view.state.selection)) {

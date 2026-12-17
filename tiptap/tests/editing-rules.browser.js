@@ -1210,6 +1210,20 @@ check('| [word][r] | c |\n\n[r]: /old\n', ({ select, paste }) => {
     select('word', true);
     paste('', 'https://example.com/');
 }, '| [word](https://example.com/) | c |\n\n[r]: /old\n');
+// Nor is one the host does not let a link have, or a comment copied as a whole.
+check('| word | c |\n', ({ select, paste }) => {
+    select('word', true);
+    paste('', 'https://example.com/');
+}, '| https://example.com/ | c |\n', { link: { isAllowedUri: (url) => url.startsWith('https://docs.example.org/') } });
+check('| word | c |\n\n%% https://example.com/\n', ({ positions, select, copy, paste }) => {
+    const [html, text] = copy(positions('carveComment')[0]);
+    select('word', true);
+    paste(html, text);
+});
+check('{table Aligns=bad .x}\n```csv\nA,B\n```\n', ({ select, commands }) => {
+    select('A');
+    commands.alignColumn('right');
+}, '{.x table aligns=right}\n```csv\nA,B\n```\n');
 // Two lines are no address.
 check('| word | c |\n', ({ select, paste }) => {
     select('word', true);

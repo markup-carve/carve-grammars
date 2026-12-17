@@ -131,9 +131,9 @@ function setMarker(tr, start, { cell, at, align }, value) {
 function dropUnreadAligns(tr, start) {
     const { attrs } = tr.doc.nodeAt(start - 1);
     const { keyValues, ...rest } = attrs.carve.attrs ?? {};
-    if (!keyValues?.some(([key]) => key === 'aligns')) return;
+    if (!keyValues?.some(([key]) => key.toLowerCase() === 'aligns')) return;
     const { attrs: _attrs, ...carve } = attrs.carve;
-    const kept = keyValues.filter(([key]) => key !== 'aligns');
+    const kept = keyValues.filter(([key]) => key.toLowerCase() !== 'aligns');
     if (kept.length) rest.keyValues = kept;
     if (Object.keys(rest).length) carve.attrs = rest;
     tr.setNodeMarkup(start - 1, null, { ...attrs, carve });

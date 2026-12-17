@@ -225,7 +225,7 @@ export function pasteIntoCells(view, slice) {
     return true;
 }
 
-const isHidden = (node) => hidden.has(node.type.name) || (node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment');
+export const isHidden = (node) => hidden.has(node.type.name) || (node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment');
 
 // Nodes never change, and reading selected cells asks about the same table once per cell.
 const perNode = (test) => {
