@@ -33,8 +33,8 @@ for (const [given, saved] of [
     assert.strictEqual(serializeToCarve(image(given), { engine }), `![x](${saved})\n`, JSON.stringify(given))
 }
 
-// A parsed destination with a lone CR is saved as it was loaded.
-for (const source of ['[t](/a\rb)\n', '[t][r]\n\n[r]: /a\rb\n']) {
+// A parsed destination with a lone CR and a reference to a heading whose id holds a space are saved as loaded.
+for (const source of ['[t](/a\rb)\n', '[t][r]\n\n[r]: /a\rb\n', '{id="a b"}\n= Head\n\n[Head][] and [t][Head]\n']) {
     assert.strictEqual(serializeToCarve(carveToProseMirror(source, { engine }), { engine }), source)
 }
 

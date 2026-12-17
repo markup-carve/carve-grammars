@@ -1808,9 +1808,10 @@ const DESTINATION_SPACE = /[ \t\r\n]/;
 /**
  * A destination holds no whitespace (C2-I-067): as in the HTML import, whitespace is removed at the edges and percent-encoded
  * elsewhere (C2-M-050). A lone CR is no line ending (C2-B-010): a parsed destination can hold one and keeps it.
+ * A reference keeps the address it resolved to, as a heading id can hold a space.
  */
-function destination(url) {
-    if (typeof url !== 'string' || !/[ \t\n]/.test(url)) return url;
+function destination(url, node) {
+    if (node.key !== undefined || typeof url !== 'string' || !/[ \t\n]/.test(url)) return url;
     let start = 0;
     let end = url.length;
     while (start < end && DESTINATION_SPACE.test(url[start])) start++;
@@ -1824,7 +1825,7 @@ function markNode(mark, ctx) {
     const spec = TREE_OF_MARK.get(mark.type);
     if (spec === undefined) throw new TypeError(`proseMirrorToTree: no Carve node for the ProseMirror mark "${mark.type}"`);
     const node = { type: spec.tree, ...treeFields(mark.attrs?.carve) };
-    for (const key of spec.owned) if (mark.attrs?.[key] !== undefined && mark.attrs[key] !== null) node[key] = key === 'href' ? destination(mark.attrs[key]) : mark.attrs[key];
+    for (const key of spec.owned) if (mark.attrs?.[key] !== undefined && mark.attrs[key] !== null) node[key] = key === 'href' ? destination(mark.attrs[key], node) : mark.attrs[key];
     node.children = [];
     if (mark.attrs?.carve?.$defined === true) ctx.defined.add(node);
     return node;
@@ -1868,7 +1869,7 @@ function saveLeafOf(pm, ctx, ptr) {
             if (carve.$defined === true) ctx.defined.add(node);
             for (const [attr, key] of [['src', 'src'], ['alt', 'alt'], ['title', 'tooltip']]) {
                 const value = pm.attrs?.[attr];
-                if (typeof value === 'string') node[key] = key === 'src' ? destination(value) : value;
+                if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : value;
             }
             return node;
         }
