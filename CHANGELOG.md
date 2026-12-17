@@ -4,6 +4,11 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- An edit over a selection that ends right before a figure leaves that figure whole. Enter, Backspace, typing, cutting or pasting moved its image into the text before and left the caption as a paragraph. (#1158)
+- Enter over a selection of thousands of blocks is fast again. In 0.2.7 it took almost 2 seconds for 5,000 paragraphs. (#1158)
+
 ## [0.2.7] - 2026-12-17
 
 The Tiptap kit works on Tiptap 2 again and keeps more content when you paste and edit around figures, quotes and lists.

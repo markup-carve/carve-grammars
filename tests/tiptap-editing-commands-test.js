@@ -3,7 +3,7 @@ import { Window } from 'happy-dom'
 import * as carve from '@markup-carve/carve'
 
 const window = new Window({ url: 'http://localhost/' })
-for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'ClipboardEvent', 'DataTransfer']) {
+for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'ClipboardEvent', 'DataTransfer', 'KeyboardEvent']) {
     if (globalThis[name] === undefined) {
         Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name], configurable: true, writable: true })
     }
@@ -174,5 +174,59 @@ assert.equal('code' in getSchema([CarveKit]).marks, true)
 const configured = new Editor({ extensions: [CarveKit.configure({ starterKit: { code: { HTMLAttributes: { class: 'c' } } } })], content: carveToProseMirror('`x`\n', { engine }) })
 assert.match(configured.getHTML(), /<code[^>]* class="c"/)
 configured.destroy()
+
+// A selection that ends right before a figure's image leaves the figure whole, whatever replaces the text.
+const figure = '![b](b.png)\n^ Second\n'
+const placeBeforeFigure = (editor, text) => {
+    let from
+    let to
+    editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === text) from = pos + 2
+        if (node.type.name === 'image') to = pos
+    })
+    editor.commands.setTextSelection({ from, to })
+}
+const press = (key) => (editor) => editor.commands.keyboardShortcut(key)
+for (const [first, kept] of [
+    ['First\n\n', 'Fi'],
+    ['- First\n\n', '- Fi'],
+    ['![a](a.png)\n^ First\n\n', '![a](a.png)\n^ Fi'],
+    ['![a](a.png)\n^ First\n\nbetween\n\n***\n\n', '![a](a.png)\n^ Fi'],
+]) {
+    for (const [name, edit, added] of [
+        ['Enter', press('Enter'), ''],
+        ['Backspace', press('Backspace'), ''],
+        ['Delete', press('Delete'), ''],
+        ['typing', (editor) => {
+            const { from, to } = editor.state.selection
+            assert.ok(editor.view.someProp('handleTextInput', (f) => f(editor.view, from, to, 'X')))
+        }, 'X'],
+        ['one pasted line', (editor) => editor.view.pasteText('one'), 'one'],
+        ['two pasted lines', (editor) => editor.view.pasteText('one\n\ntwo'), kept.includes('^') ? 'one two' : kept.startsWith('-') ? 'one\n\n  two' : 'one\n\ntwo'],
+    ]) {
+        const editor = mount(first + figure)
+        placeBeforeFigure(editor, 'First')
+        edit(editor)
+        assert.equal(serializeToCarve(editor.getJSON(), { engine }), `${kept}${added}\n\n${figure}`, `${name} after ${JSON.stringify(first)}`)
+        editor.commands.undo()
+        assert.equal(serializeToCarve(editor.getJSON(), { engine }), first + figure, `${name} is one undo step`)
+        editor.destroy()
+    }
+}
+const cut = mount('First\n\nbetween\n\n' + figure)
+placeBeforeFigure(cut, 'First')
+cut.view.dom.dispatchEvent(new window.ClipboardEvent('cut', { clipboardData: new window.DataTransfer(), bubbles: true, cancelable: true }))
+assert.equal(serializeToCarve(cut.getJSON(), { engine }), `Fi\n\n${figure}`)
+cut.destroy()
+
+// Each step keeps a document of its own, so the number of steps must not grow with the selected blocks.
+const long = mount('First\n\n' + 'p\n\n'.repeat(50) + 'Last\n')
+let steps = 0
+long.on('transaction', ({ transaction }) => { steps += transaction.steps.length })
+long.commands.setTextSelection({ from: 3, to: long.state.doc.content.size - long.state.doc.lastChild.nodeSize + 1 })
+long.commands.keyboardShortcut('Enter')
+assert.equal(serializeToCarve(long.getJSON(), { engine }), 'Fi\n\nLast\n')
+assert.ok(steps < 5, `${steps} steps`)
+long.destroy()
 
 console.log('✓ Tiptap typing, paste and list toggles follow Carve 0.2')

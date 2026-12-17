@@ -1,7 +1,7 @@
 import { CellSelection } from '@tiptap/pm/tables';
 import { Extension } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
-import { Plugin, TextSelection } from '@tiptap/pm/state';
+import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
@@ -185,18 +185,18 @@ function allowed(tr, state) {
     return valid;
 }
 
-// Enter over a selection that ends where the next block starts: that block is already the new
-// line, so it stays as it is, with its task mark and attributes.
-function splitBefore(editor, { $from, $to }) {
-    if ($to.parentOffset > 0 || !$to.parent.content.size) return false;
+// Deletes up to the start of the block the selection ends at, which stays as it is.
+function deleteBefore(tr, { $from, $to }) {
     const depth = figureDepth($from);
-    if (lineDepth($to) || figureDepth($to) || (depth && $to.pos < $from.end(depth))) return false;
-    const { tr } = editor.state;
     const start = depth ? $from.after(depth) : $from.end();
     const between = [];
     tr.doc.nodesBetween(start, $to.pos, (node, pos) => {
-        if (pos < start || pos + node.nodeSize > $to.pos) return true;
-        between.push([pos, pos + node.nodeSize]);
+        const end = pos + node.nodeSize;
+        if (pos < start || end > $to.pos) return true;
+        // Neighbors go in one step: each step keeps a document of its own.
+        const last = between[between.length - 1];
+        if (last?.[1] === pos) last[1] = end;
+        else between.push([pos, end]);
         return false;
     });
     for (const [from, to] of between.reverse()) tr.delete(from, to);
@@ -204,8 +204,36 @@ function splitBefore(editor, { $from, $to }) {
     if (!depth) tr.delete($from.pos, $from.end());
     else if ($from.parentOffset) tr.replaceWith($from.before(depth), start, $from.parent.cut(0, $from.parentOffset));
     else tr.delete($from.before(depth), start);
+    return tr;
+}
+
+// Enter over a selection that ends where the next block starts: that block is already the new
+// line, so it stays as it is, with its task mark and attributes.
+function splitBefore(editor, selection) {
+    const { $from, $to } = selection;
+    if ($to.parentOffset > 0 || !$to.parent.content.size) return false;
+    const depth = figureDepth($from);
+    if (lineDepth($to) || (depth && $to.pos < $from.end(depth))) return false;
+    const tr = deleteBefore(editor.state.tr, selection);
     tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map($to.pos)));
     editor.view.dispatch(tr.scrollIntoView());
+    return true;
+}
+
+// Whether the selection ends right before the image or formula of a figure. The deletion would
+// join that image to the text before and leave its caption without a figure.
+function endsAtFigure(selection) {
+    const { $from, $to } = selection;
+    return selection instanceof TextSelection && !$from.sameParent($to) && $to.parentOffset === 0 && figureDepth($to) > 0;
+}
+
+function deleteToFigure(view) {
+    const { selection, tr } = view.state;
+    if (!endsAtFigure(selection)) return false;
+    const { $from, $to } = selection;
+    deleteBefore(tr, selection);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map($from.pos, -1)), figureDepth($from) && !$from.parentOffset ? 1 : -1));
+    view.dispatch(tr.ensureMarks($from.marksAcross($to) ?? []).scrollIntoView());
     return true;
 }
 
@@ -228,7 +256,13 @@ export const CarveEditingRules = Extension.create({
             const { $from } = this.editor.state.selection;
             return Boolean(lineDepth($from) || figureDepth($from));
         };
+        const remove = () => deleteToFigure(this.editor.view);
         return {
+            Backspace: remove,
+            'Mod-Backspace': remove,
+            'Shift-Backspace': remove,
+            Delete: remove,
+            'Mod-Delete': remove,
             'Shift-Enter': guarded,
             'Mod-Enter': guarded,
             Enter: () => {
@@ -278,8 +312,26 @@ export const CarveEditingRules = Extension.create({
                     };
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
-                handlePaste: (view, event, slice) => (view.state.selection instanceof CellSelection && !slice.size) || pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
+                handlePaste(view, event, slice) {
+                    if ((view.state.selection instanceof CellSelection && !slice.size) || pasteAcrossFigure(view, slice)) return true;
+                    if (slice.size) deleteToFigure(view);
+                    return pasteLine(view, slice) || pasteFigure(view, slice);
+                },
+                handleDOMEvents: {
+                    // Cutting copies the selection and then deletes it, so it ends before the figure.
+                    cut(view) {
+                        const { selection, doc, tr } = view.state;
+                        if (!endsAtFigure(selection)) return false;
+                        const end = Selection.findFrom(doc.resolve(selection.$to.before(figureDepth(selection.$to))), -1, true);
+                        if (end && end.to > selection.from) view.dispatch(tr.setSelection(TextSelection.create(doc, selection.from, end.to)));
+                        return false;
+                    },
+                },
                 handleTextInput(view, from, to, text) {
+                    if (from !== to && from === view.state.selection.from && deleteToFigure(view)) {
+                        if (!besideFigure(view, text)) view.dispatch(view.state.tr.insertText(text));
+                        return true;
+                    }
                     if (from === to && besideFigure(view, text)) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
                     view.dispatch(view.state.tr.insertText(text, from, to));
