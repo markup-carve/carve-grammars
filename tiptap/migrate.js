@@ -14,8 +14,11 @@ export function migrateProseMirrorJson(json) {
     if (json === null || typeof json !== 'object' || typeof json.toJSON === 'function') return json;
     if (SOURCES.has(json.type)) {
         if (!json.content?.length && json.attrs?.value !== undefined) return json;
-        const { content, ...node } = json;
-        return { ...node, attrs: { ...node.attrs, value: (content ?? []).map((child) => child.text ?? '').join('') } };
+        const { content: children = [], ...node } = json;
+        const value = json.attrs?.value ?? children.map((child) => child.text ?? '').join('');
+        // What such a block never held stays, for Tiptap's content check to report.
+        const content = children.filter((child) => child.type !== 'text' || child.marks?.length);
+        return { ...node, attrs: { ...node.attrs, value }, ...(content.length ? { content } : {}) };
     }
     if (!Array.isArray(json.content)) return json;
     const content = json.content.map(migrateProseMirrorJson);

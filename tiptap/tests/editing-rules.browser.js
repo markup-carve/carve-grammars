@@ -799,6 +799,11 @@ check('Text\n', ({ view, select, paste }) => {
     paste('<b>!</b>');
     if (calls !== 1) throw Error('the host parser did not run');
 }, 'Text{*!*}\n');
+// A paste without content leaves a selected block alone.
+check('---\ntitle: T\n---\n\nBody\n', ({ commands, paste }) => {
+    commands.setNodeSelection(0);
+    paste('<p><br></p>');
+});
 // Loading leaves the selection to the host.
 check('First\n\n%% note\n\nLast\n', ({ editor, positions }) => {
     const at = positions('carveComment')[0];

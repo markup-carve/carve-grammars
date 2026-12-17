@@ -8,12 +8,14 @@ import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, nestedGrou
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
-import { pasteBehindSource, writeBehindSource } from './source-view.js';
+import { pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
 
 function staysInContext(tr, state) {
+    // ProseMirror deletes the selection for a paste without content.
+    if (sourceSelected(state) && tr.getMeta('paste') && tr.mapping.mapResult(state.selection.from).deletedAfter) return false;
     const { $from, $to } = state.selection;
     // A block insertion can split a title into a shorter title and a body
     // without violating the schema. Keep edits inside the original line.

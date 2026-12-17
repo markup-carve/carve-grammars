@@ -72,4 +72,31 @@ assert.deepStrictEqual(migrateProseMirrorJson(note), note)
 // A paragraph that is no media line stays one.
 const other = { type: 'carveCaptioned', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }, { type: 'carveCaption' }] }
 assert.deepStrictEqual(migrateProseMirrorJson(other), other)
+// Blank text beside a figure's image, which 0.2.7 accepted.
+{
+    const image = { type: 'image', attrs: { src: 'a.png', alt: 'a' } }
+    const caption = { type: 'carveCaption', content: [{ type: 'text', text: 'C' }] }
+    const figure = (type, ...content) => ({ type: 'carveCaptioned', content: [{ type, content }, caption] })
+    for (const content of [[image, { type: 'text', text: ' ' }], [{ type: 'text', text: ' ' }, image]]) {
+        assert.deepStrictEqual(migrateProseMirrorJson(figure('paragraph', ...content)), figure('carveMedia', image))
+    }
+}
+// Content such a block never held is still invalid, and its text is kept where that is not checked.
+{
+    const broken = { type: 'carveComment', content: [{ type: 'text', text: 'note' }, { type: 'image', attrs: { src: 'a.png' } }] }
+    assert.deepStrictEqual(migrateProseMirrorJson(migrateProseMirrorJson(broken)), migrateProseMirrorJson(broken))
+    const editor = new Editor({ extensions: [CarveKit], content: '<p>x</p>' })
+    const before = JSON.stringify(editor.getJSON())
+    let refused = false
+    try {
+        refused = !editor.commands.insertContent(broken, { errorOnInvalidContent: true })
+    } catch {
+        refused = true
+    }
+    assert.ok(refused)
+    assert.strictEqual(JSON.stringify(editor.getJSON()), before)
+    editor.commands.setContent({ type: 'doc', content: [broken, { type: 'paragraph' }] })
+    assert.match(serializeToCarve(editor.getJSON(), { engine }), /^%% note$/m)
+    editor.destroy()
+}
 console.log('old editor JSON loads')

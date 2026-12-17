@@ -150,11 +150,13 @@ const PLACEHOLDER = { type: 'paragraph' };
 
 /** A figure's paragraph of one image or display formula, and the comment lines after it, as the `carveMedia` it is there. */
 export function asMedia(pm) {
-    const [media, ...rest] = pm?.content ?? [];
+    // Blank text beside the media is not saved.
+    const content = (pm?.content ?? []).filter((child) => child.type !== 'text' || child.text?.trim());
+    const [media, ...rest] = content;
     const fits = pm?.type === 'paragraph' && (media?.type === 'image' || (media?.type === 'carveMath' && media.attrs?.display === true))
         && !media.marks?.length && rest.length % 2 === 0
         && rest.every((child, at) => (at % 2 === 0 ? child.type === 'carveSoftBreak' : child.type === 'carveInline' && child.attrs?.carve?.type === 'comment'));
-    return fits ? { ...pm, type: 'carveMedia' } : pm;
+    return fits ? { ...pm, type: 'carveMedia', content } : pm;
 }
 
 function blockAtom(node, state) {
@@ -1171,7 +1173,7 @@ function splitLine(line, ctx) {
 /** Frontmatter and raw blocks end with a line feed; a comment of more than one line is a block comment. */
 function saveSource(pm, type, ctx) {
     // JSON of 0.2.7 and earlier, and of an engine that still writes it, has the text as content.
-    const node = { type, ...treeFields(carveOf(pm), type), value: pm.content?.length ? textOf(pm) : pm.attrs?.value ?? '' };
+    const node = { type, ...treeFields(carveOf(pm), type), value: pm.attrs?.value ?? textOf(pm) };
     if (type === 'comment') {
         if (carveOf(pm).$loose === true) {
             ctx.whole.add(node);
