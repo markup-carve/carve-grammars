@@ -131,6 +131,23 @@ for (const [source, saved] of [
     for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
     editor.destroy()
 }
+// The same for a link with another text, typed in the editor.
+for (const [source, saved] of [
+    ['x [rt][] y\n\n[rt]: /u\n', 'x [rst][rt] y\n\n[rt]: /u\n'],
+    ['x [rt] y\n\n[rt]: /u\n', 'x [rst][rt] y\n\n[rt]: /u\n'],
+    ['x [*rt*][] y\n\n[*rt*]: /u\n', 'x [*rst*][*rt*] y\n\n[*rt*]: /u\n'],
+    ['= rt\n\nx [rt][] y\n', '= rt\n\nx [rst][rt] y\n'],
+    ['x [rt][] y\n', 'x [rst][rt] y\n'],
+    // A name with brackets fits only where it is the text.
+    ['= rt [b]\n\nx [rt [b]][] y\n', '= rt [b]\n\nx [rst [b]](#rt-b) y\n'],
+]) {
+    const editor = open(source)
+    let start = 0
+    editor.state.doc.descendants((node, pos) => { if (node.marks.some(({ type }) => type.name === 'link')) start = pos })
+    editor.view.dispatch(editor.state.tr.insertText('s', start + 1))
+    for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
+    editor.destroy()
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })

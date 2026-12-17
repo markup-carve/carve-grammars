@@ -591,12 +591,33 @@ function repairAlts(engine, tree, block, images, options) {
  * else, such as a table. Only images change, since the writer can name the whole document for one of them. Repairs
  * `tree` in place.
  */
+/**
+ * Gives refused `[name][]` and `[name]` references whose text is no longer the name the form that has both. A name with
+ * brackets has no spelling there, so such a reference becomes inline. Returns whether one changed.
+ */
+function nameReferences(tree, diagnostics) {
+    let changed = false;
+    for (const { path } of diagnostics) {
+        const node = nodeAt(tree, String(path ?? '').replace(/\/key$/, ''));
+        if (!['link', 'image'].includes(node?.type)) continue;
+        const address = node.type === 'link' ? 'href' : 'src';
+        if (['collapsed', 'shortcut'].includes(node.refForm)) node.refForm = 'full';
+        else if (node.refForm === 'full' && String(path).endsWith('/key') && typeof node[address] === 'string') {
+            for (const field of ['key', 'namespace', 'refForm']) delete node[field];
+            node[address] = destination(node[address], node);
+        } else continue;
+        changed = true;
+    }
+    return changed;
+}
+
 function writeAlts(engine, tree, options) {
     for (;;) {
         try {
             return engine.write(tree, options);
         } catch (error) {
             if (!Array.isArray(error?.diagnostics)) throw error;
+            if (nameReferences(tree, error.diagnostics)) continue;
             const fed = fedImages(tree);
             const alts = new Map([...fed.values()].flat().map((image) => [image, image.alt]));
             for (const { path } of error.diagnostics) {
