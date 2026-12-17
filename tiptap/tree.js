@@ -464,6 +464,8 @@ function loadTextblock(node, state, extra = {}) {
     // A loaded empty paragraph is content; only one the editor made is a placeholder.
     if ((node.children ?? []).length === 0 && (NEEDS_CONTENT.has(name) || Object.keys(carve).length === 0)) carve.$empty = true;
     if (isLoose(node.children ?? [], carve.$type ?? node.type, state.caption)) carve.$loose = true;
+    // No source spells this role, so only its tree tells it from a comment added in the editor.
+    if (node.role !== undefined && (node.children ?? []).some((child) => child.type === 'comment' && child.form !== 'line')) carve.$loose = true;
     const attrs = { carve: carveAttr(carve) };
     for (const key of owned) attrs[key] = node[key];
     const content = loadInlines(node.children ?? [], state);
@@ -1189,7 +1191,7 @@ function saveTextblock(pm, ctx, ptr) {
     if (carve.$loose === true) ctx.whole.add(node);
     else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved) || (ctx.cellLine === pm && ctx.dataTable), ctx.caption);
     if (node.type !== 'paragraph') return node;
-    const out = withRole(node, ctx.caption || loadedInline(saved));
+    const out = withRole(node, ctx.caption || loadedInline(saved), carve.$loose === true);
     if (ctx.caption) ctx.captions.add(out);
     return out;
 }
@@ -1423,10 +1425,10 @@ function loadedInline(saved) {
 }
 
 /** The editor edits the content, so the role follows it: one image or display math, with at most blank text beside it. */
-function withRole({ role: loaded, ...node }, inline) {
+function withRole({ role: loaded, ...node }, inline, loose = false) {
     // The role paragraph's source cannot hold the blank text.
     const kept = node.children.filter((child) => !isBlankText(child));
-    const only = roleTarget(kept, loaded);
+    const only = roleTarget(kept, loose);
     if (only === undefined) return node;
     // A loaded role stays with its shape. An image alone in a caption is inline content there. `$inline` is a loaded paragraph without one, such as a wrapped reference label (C2-B-197).
     const role = only.type === loaded || (onOneLine(only) && !inline)
@@ -1438,10 +1440,10 @@ function isBlankText(node) {
     return node.type === 'text' && /^[ \t]*$/.test(node.value) && Object.keys(node).length === 2;
 }
 
-/** The one image or display math, when only comment lines follow it (C2-A-136, C2-A-184). Behind one that has its role already, a comment may have any form. */
-function roleTarget([first, ...rest], loaded) {
+/** The one image or display math, when only comment lines follow it (C2-A-136, C2-A-184). `loose`: a comment of any form. */
+function roleTarget([first, ...rest], loose) {
     const comments = rest.length % 2 === 0 &&
-        rest.every((node, at) => (at % 2 === 0 ? node.type === 'soft_break' : node.type === 'comment' && (node.form === 'line' || first.type === loaded)));
+        rest.every((node, at) => (at % 2 === 0 ? node.type === 'soft_break' : node.type === 'comment' && (loose || node.form === 'line')));
     return comments && (first?.type === 'image' || (first?.type === 'math' && first.display === true)) ? first : undefined;
 }
 

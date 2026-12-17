@@ -39,6 +39,9 @@ for (const source of [`${spelled}\n`, '$$`x`\n']) {
     assert.equal(save(loaded), source)
     loaded.content[0].content.push(text(' more'))
     assert.equal(save(loaded), source.replace('\n', ' more\n'))
+    const commented = load(source)
+    commented.content[0].content.push(...comment('braced', 'c'))
+    assert.equal(save(commented), `${source}{% c %}\n`)
 }
 
 // These paragraphs are ordinary although an image or display math is all they hold (C2-B-197).
