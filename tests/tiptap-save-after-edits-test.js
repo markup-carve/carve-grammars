@@ -121,6 +121,13 @@ const all = (command, ...args) => (editor) => {
         assert.ok(JSON.stringify(json).includes('"href":""'))
         assert.strictEqual(serializeToCarve(json, { engine }), 'x [k][]\n')
     }
+    // An abbreviation of the document does not get in the way.
+    {
+        const source = '# Head\n\nSee [Head][]\n\n*[x]: abbr\n'
+        const json = carveToProseMirror(source, { engine })
+        json.content.shift()
+        for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(json, options), 'See [Head](#Head)\n\n*[x]: abbr\n')
+    }
     // JSON of an older kit, in which Tiptap emptied an address it does not allow.
     {
         const source = '[T][k]\n\n[k]: doi:10.1000/foo\n'
@@ -144,6 +151,11 @@ const all = (command, ...args) => (editor) => {
         const inside = `{#a}\n# Head\n\n${table.replace('a |', '[Head][] |')}`
         const moved = JSON.parse(JSON.stringify(carveToProseMirror(inside, { engine })).replace('"id":"a"', '"id":"b"'))
         assert.strictEqual(serializeToCarve(moved, { engine, source: inside }).replace('= Head', '# Head'), inside.replace('#a', '#b'))
+        // So does one whose other heading stands in such a block.
+        const two = `{#a}\n# Head\n\nx [Head][]\n\n> {#b}\n> # Head\n>\n${table.trimEnd().replace(/^/gm, '> ')}\n`
+        const rest = carveToProseMirror(two, { engine })
+        rest.content.shift()
+        assert.strictEqual(serializeToCarve(rest, { engine, source: two }), two.replace('{#a}\n# Head\n\n', ''))
         // A reference without an address gets one when a heading takes its name.
         const open = `# Old\n\nx [Head][]\n\n${table}`
         const named = JSON.parse(JSON.stringify(carveToProseMirror(open, { engine })).replace('"text":"Old"', '"text":"Head"'))

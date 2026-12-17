@@ -410,29 +410,31 @@ function writeWithDefinitions(engine, tree, document, options) {
     }
 }
 
-/** The links of `nodes` and below, without those of included files, which have definitions of their own. */
-function linksOf(nodes, found = []) {
+/** The nodes of `type` in `nodes` and below, without those of included files, which have definitions of their own. */
+function nodesOf(type, nodes, found = []) {
     for (const node of nodes) {
         if (node === null || typeof node !== 'object' || node.type === 'include') continue;
-        if (node.type === 'link') found.push(node);
-        linksOf(Object.values(node).filter((value) => value !== null && typeof value === 'object'), found);
+        if (node.type === type) found.push(node);
+        nodesOf(type, Object.values(node).filter((value) => value !== null && typeof value === 'object'), found);
     }
     return found;
 }
+const linksOf = (nodes) => nodesOf('link', nodes);
 
-/** The source of `tree`, without the top-level blocks that have no spelling. */
+/** The source of `tree`, with only the headings of the top-level blocks that have no spelling. */
 function writeWritable(engine, tree, options) {
     try {
         return writeLineFeeds(engine, tree, options);
     } catch {
-        const children = tree.children.filter((child) => {
+        const writable = (child) => {
             try {
                 writeInScope(engine, tree, { ...tree, children: [child] }, options);
                 return true;
             } catch {
                 return false;
             }
-        });
+        };
+        const children = tree.children.flatMap((child) => (writable(child) ? [child] : nodesOf('heading', [child]).filter(writable)));
         return engine.write({ ...tree, children }, options);
     }
 }
@@ -460,8 +462,9 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
     const addresses = new Map();
     try {
         // A reference of its own for each key, as the block with the lost one may have no spelling.
+        // Its text is code, which no abbreviation of the document applies to.
         const references = [...lost.keys()].map(({ key, namespace }) => ({
-            type: 'paragraph', children: [{ type: 'link', key, namespace, refForm: 'full', children: [{ type: 'text', value: 'x' }] }],
+            type: 'paragraph', children: [{ type: 'link', key, namespace, refForm: 'full', children: [{ type: 'code', value: 'x' }] }],
         }));
         const probe = { ...tree, children: [...tree.children, ...references] };
         for (const { key, href } of linksOf([engine.parse(writeWritable(engine, probe, options), parse)])) {
