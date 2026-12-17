@@ -805,6 +805,16 @@ for (const [node, text] of [['image'], ['text', 'Cap'], ['carveInline']]) {
         } else commands.insertContent('!');
     }, `abc${node === 'carveInline' ? '' : '!'}\n%% why\n\nBody\n`);
 }
+// A range a command names can end in code, whatever is selected.
+for (const selected of [true, false]) {
+    check('![a](a.png)\n^ Cap\n\n```\ncode\n```\n', ({ editor, commands, positions }) => {
+        const range = { from: positions('image')[0], to: positions('text', 'code')[0] + 1 };
+        if (selected) commands.setTextSelection(range);
+        else commands.setTextSelection(positions('text', 'code')[0] + 3);
+        commands.insertContentAt(range, 'X');
+        if (editor.state.doc.textContent !== 'Xode') throw Error('not replaced');
+    }, 'X\n\n```\node\n```\n');
+}
 // A selection of the whole document stays one.
 check('%% one\n\n![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
     const [image] = positions('image');

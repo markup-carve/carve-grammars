@@ -86,6 +86,7 @@ function insertAcross({ state, tr, dispatch }, { from, to }, content, inline, { 
         state: { doc, schema, tr, selection: new TextSelection($from, $to) },
         dispatch() {
             tr.setMeta('paste', undefined).setMeta('uiEvent', undefined);
+            if (!earlier) tr.setMeta('carveRange', { from, to });
             const inserted = { from: tr.selection.from - added.size, text: literal ? content : added };
             if (applyInputRules) tr.setMeta('applyInputRules', inserted);
             if (applyPasteRules) tr.setMeta('applyPasteRules', inserted);

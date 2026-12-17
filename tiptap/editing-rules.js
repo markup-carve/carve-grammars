@@ -117,7 +117,8 @@ function losesAtomsToCode(tr, state, start, end) {
     const converted = tr.steps.some((step, index) => step instanceof ReplaceAroundStep && step.insert === 1
         && step.gapFrom === step.from + 1 && step.gapTo === step.to - 1
         && tr.docs[index].nodeAt(step.from)?.type !== step.slice.content.firstChild?.type);
-    let { from, to } = state.selection;
+    // A command can name the range instead.
+    let { from, to } = tr.getMeta('carveRange') ?? state.selection;
     let deleted = 0;
     tr.steps.forEach((step, index) => {
         const covers = (step instanceof ReplaceStep || step instanceof ReplaceAroundStep) && step.from <= from && step.to >= to;
@@ -304,8 +305,9 @@ export const CarvePasteFallback = Extension.create({
 
 /** The paragraphs opened for an input method, with the state before. */
 const opened = new WeakMap();
-/** The views whose paragraph was opened when the input had already begun. */
+/** The views whose paragraph was opened when the input had already begun. Another input ends that. */
 const late = new WeakSet();
+const forget = (view) => { if (!view.composing) late.delete(view); };
 
 /** Opens a paragraph for an input method beside a selected block or a figure, whose line holds no text. */
 function openForInput(view) {
@@ -485,13 +487,17 @@ export const CarveEditingRules = Extension.create({
                 handleDOMEvents: {
                     cut: cutToFigure,
                     beforeinput(view, event) {
+                        forget(view);
                         if (event.inputType !== 'insertText' || !event.data || !view.editable) return false;
                         if (!writeBehindSource(view, event.data) && !besideFigure(view, event.data)) return false;
                         event.preventDefault();
                         return true;
                     },
                     // Most browsers announce an input method with this key before it starts, when the caret can still move.
-                    keydown: (view, event) => event.keyCode === 229 && !view.composing && openForInput(view),
+                    keydown(view, event) {
+                        forget(view);
+                        return event.keyCode === 229 && !view.composing && openForInput(view);
+                    },
                     keyup: (view) => !view.composing && closeUnused(view),
                     compositionstart: openLate,
                     compositionend: closeUnused,
