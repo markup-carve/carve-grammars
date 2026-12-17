@@ -234,6 +234,30 @@ for (const name of ['[^n]', '[^ n ]', '\\[^x [^n]']) {
     const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace(/"text":"rt (\[\^x )?"/, '"text":"edited"').replace('"id":"a"', '"id":"b"'))
     for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes('[edited[^n]](#b)'), serializeToCarve(json, options))
 }
+// A heading in an included file is a target too, at the address it has after the edit.
+{
+    const parse = { includes: () => ({ id: 'inc.crv', text: '= rt\n' }) }
+    const json = carveToProseMirror('x [rt [^n]][] y\n\n[^n]: Hey\n\n{{ inc.crv }}\n', { engine, parse })
+    json.content[0].content.find(({ text }) => text === 'rt ').text = 'edited'
+    json.content.splice(1, 0, { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'rt!' }] })
+    assert.ok(serializeToCarve(json, { engine, parse }).includes('[edited[^n]](#rt-2)'), serializeToCarve(json, { engine, parse }))
+}
+// The link keeps its heading when the notes are read in another order, which changes the addresses.
+for (const [name, address] of [['`rt`', 'rt-2'], ['rt %%hello', 'rt-2'], ['rt![!](x)', 'rt']]) {
+    const source = `x [rt [^n]][] y [^m]\n\n[^m]: see [^v]\n\n[^v]: [^n]\n\n  # rt\n\n[^n]: {#a}\n  # ${name}\n`
+    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"rt "', '"text":"edited"').replace(/,?"attrs":\{"id":"a"\}/, ''))
+    json.content[0].content = json.content[0].content.filter(({ type, marks }) => type !== 'carveFootnoteRef' || !marks?.length)
+    for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes(`[edited](#${address})`), serializeToCarve(json, options))
+}
+// Two notes of one key in an included file, and a key that reads like a path, keep their headings apart.
+for (const [included, note, address] of [['x [^m]\n\n[^m]: # rt\n\n[^m]: # Foo\n', 'Hey', 'rt'], ['', '> # rt\n\ny [^n/children/0]\n\n[^n/children/0]: # Other', 'rt']]) {
+    const parse = { includes: () => ({ id: 'inc.crv', text: included || 'z\n' }) }
+    const source = `x [rt [^n]][] y\n\n[^n]: ${note}\n\n{{ inc.crv }}\n`
+    const json = carveToProseMirror(source, { engine, parse })
+    json.content[0].content.find(({ text }) => text === 'rt ').text = 'edited'
+    const saved = serializeToCarve(json, { engine, parse })
+    assert.ok(saved.includes(`(#${address})`) && !saved.includes('#undefined'), saved)
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })

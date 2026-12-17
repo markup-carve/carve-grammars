@@ -413,12 +413,12 @@ function writeWithDefinitions(engine, tree, document, options) {
 }
 
 /** The nodes of `type` in `nodes` and below, without the content of included files, which has definitions of its own. */
-function nodesOf(type, nodes, found = []) {
+function nodesOf(type, nodes, found = [], included = false) {
     for (const node of nodes) {
         if (node === null || typeof node !== 'object') continue;
         if (node.type === type) found.push(node);
         const { children, ...rest } = node;
-        nodesOf(type, Object.values(node.type === 'include' ? rest : node).filter((value) => value !== null && typeof value === 'object'), found);
+        nodesOf(type, Object.values(node.type === 'include' && !included ? rest : node).filter((value) => value !== null && typeof value === 'object'), found, included);
     }
     return found;
 }
@@ -435,6 +435,28 @@ function writable(engine, tree, child, options) {
     } catch {
         return false;
     }
+}
+
+/** The place of each heading that `blocks` show, by address; a note's by its key, which stays when notes move. */
+function headingPlaces(blocks) {
+    const places = new Map();
+    const visit = (node, path) => {
+        if (Array.isArray(node)) {
+            // A note by its key and, for a second one of that key, its count.
+            const seen = new Map();
+            return node.forEach((child, at) => {
+                if (child?.type !== 'footnote') return visit(child, [...path, at]);
+                seen.set(child.key, (seen.get(child.key) ?? -1) + 1);
+                visit(child, [...path, ['^', child.key, seen.get(child.key)]]);
+            });
+        }
+        if (node === null || typeof node !== 'object') return;
+        const id = node.type === 'heading' ? node.attrs?.id ?? node.generatedId : undefined;
+        if (typeof id === 'string' && !places.has(`#${id}`)) places.set(`#${id}`, JSON.stringify(path));
+        for (const [key, value] of Object.entries(node)) if (key !== 'attrs' && value !== null && typeof value === 'object') visit(value, [...path, key]);
+    };
+    visit(withoutUnusedNotes(blocks), []);
+    return places;
 }
 
 /** `blocks` without the footnotes and snippets that nothing refers to, whose headings are no targets. */
@@ -491,19 +513,31 @@ function readdress(engine, source, { renamed, parse, loaded }, original) {
     if (renamed.size === 0) return false;
     const named = [...renamed].filter(([link, { key, href }]) => (loaded.has(link) || before.has(`${key}\n${href}`)));
     if (named.length === 0 || typeof engine.parse !== 'function') return false;
-    let read;
+    // A footnote in a name would bring back the headings of a note that nothing else refers to, and change which
+    // heading another name finds, so each such name is read on its own.
+    const noted = [...new Set(named.map(([, { key }]) => key).filter((key) => key.includes('[^')))];
+    const groups = [[...new Set(named.map(([, { key }]) => key).filter((key) => !key.includes('[^')))], ...noted.map((key) => [key])];
+    // The address of each heading in the saved document, by its place.
+    const saved = () => new Map([...headingPlaces(engine.parse(source, parse).children ?? [])].map(([address, place]) => [place, address]));
+    const addresses = new Map();
     let shown = null;
-    try {
-        // A footnote in a name would bring back the headings of a note that nothing else refers to.
-        if (named.some(([, { key }]) => key.includes('[^'))) {
-            const blocks = withoutUnusedNotes(engine.parse(source, parse).children ?? []);
-            shown = new Set(nodesOf('heading', blocks).map(({ attrs, generatedId }) => `#${attrs?.id ?? generatedId}`));
+    for (const group of groups.filter(({ length }) => length > 0)) {
+        let blocks;
+        try {
+            if (group[0].includes('[^')) shown ??= saved();
+            blocks = engine.parse(source + group.map((key) => `\n[${key}][]\n`).join(''), parse).children ?? [];
+        } catch {
+            return false;
         }
-        read = engine.parse(source + named.map(([, { key }]) => `\n[${key}][]\n`).join(''), parse);
-    } catch {
-        return false;
+        const probes = blocks.slice(-group.length);
+        if (probes.some(({ type }) => type !== 'paragraph')) return false;
+        // A probe can give a heading another address: the one found takes the address it has in the saved document.
+        const found = group[0].includes('[^') ? headingPlaces(blocks.slice(0, -group.length)) : null;
+        for (const { key, href } of linksOf(probes)) {
+            const address = found === null ? href : shown.get(found.get(href));
+            if (address !== undefined) addresses.set(key, address);
+        }
     }
-    const addresses = new Map(linksOf([read]).filter(({ href }) => shown === null || shown.has(href)).map(({ key, href }) => [key, href]));
     const moved = named.filter(([link, { key }]) => addresses.get(key) !== undefined && destination(addresses.get(key), link) !== link.href);
     for (const [link, { key }] of moved) link.href = destination(addresses.get(key), link);
     return moved.length > 0;
