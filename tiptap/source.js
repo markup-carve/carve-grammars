@@ -574,9 +574,10 @@ function writeAlts(engine, tree, options) {
             let written;
             try {
                 written = engine.write(tree, options);
-            } catch {
+            } catch (narrower) {
                 for (const [image, alt] of suspects) image.alt = alt;
-                throw error;
+                // Names what else is at fault, where the first one can name the whole document.
+                throw narrower;
             }
             // Those that were only named beside the one at fault get their line feeds back.
             for (const [image, alt] of suspects.size > 1 ? suspects : []) {

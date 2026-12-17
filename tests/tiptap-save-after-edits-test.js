@@ -307,6 +307,7 @@ for (const [alt, saved] of [['a\n\nb', 'a\nb'], ['a\n| q |\nb', 'a | q | b']]) {
 for (const [source, edit, saved] of [
     ['x ![a](a.png) y ![c\nd](b.png) z\n', ([first]) => { first.attrs.alt = 'a\n| q |\nb' }, 'x ![a | q | b](a.png) y ![c\nd](b.png) z\n'],
     ['x ![a](a.png) |\n![c\nd](b.png) y\n', ([first]) => { first.attrs.alt = 'a\n| b' }, 'x ![a | b](a.png) |\n![c\nd](b.png) y\n'],
+    ['`a` x\n\nx ![e](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', ([first], code) => { first.attrs.alt = 'e\n| f'; code.text = 'a\n\nb' }, '`a\nb` x\n\nx ![e | f](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
     ['`a` ![c\nd](a.png) x\n\n![b](b.png)\n', ([, second], code) => { second.attrs.alt = 'a\nb'; code.text = 'a\n\nb' }, '`a\nb` ![c\nd](a.png) x\n\n![a b](b.png)\n'],
 ]) {
     const json = carveToProseMirror(source, { engine })
