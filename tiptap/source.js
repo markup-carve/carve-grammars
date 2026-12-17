@@ -524,11 +524,28 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
     }
 }
 
-/** Whether the writer can spell `alt` between text. */
-function writableAlt(engine, { astVersion }, alt, options) {
-    const children = [{ type: 'text', value: 'x ' }, { type: 'image', src: 'a', alt }, { type: 'text', value: ' y' }];
+const spaced = (alt) => alt.replace(LINE_FEEDS, ' ');
+
+/** The images with a line feed in their alt text, by the paragraph or heading they are in, or by its parent elsewhere. */
+function fedImages(node, found = new Map(), block = null) {
+    if (node === null || typeof node !== 'object') return found;
+    if (node.type === 'image' && node.alt?.includes('\n')) found.set(block, [...found.get(block) ?? [], node]);
+    if (node.type !== undefined && (node.type === 'paragraph' || node.type === 'heading' || !['paragraph', 'heading'].includes(block?.type))) block = node;
+    Object.values(node).forEach((child) => fedImages(child, found, block));
+    return found;
+}
+
+/** Whether the writer can spell a block of its own with these `children`, without the line feeds of other text in them. */
+function writableBlock(engine, { astVersion }, { type, level }, children, options) {
+    const copy = (node) => {
+        if (Array.isArray(node)) return node.map(copy);
+        if (node === null || typeof node !== 'object') return node;
+        if (node.type === 'image') return { type: 'image', src: 'a', alt: node.alt };
+        return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, key === 'value' && typeof value === 'string' ? spaced(value) : copy(value)]));
+    };
+    const block = type === 'heading' ? { type, level, children: copy(children) } : withRole({ type: 'paragraph', children: copy(children) }, false);
     try {
-        engine.write({ type: 'document', astVersion, children: [{ type: 'paragraph', children }] }, options);
+        engine.write({ type: 'document', astVersion, children: [block] }, options);
         return true;
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
@@ -536,33 +553,41 @@ function writableAlt(engine, { astVersion }, alt, options) {
     }
 }
 
-/** The images with a line feed in their alt text below `node`, with the paragraph of each that can have a role. */
-function fedImages(node, found = new Map()) {
-    if (node === null || typeof node !== 'object') return found;
-    for (const child of Object.values(node)) {
-        if (child?.type !== 'image') fedImages(child, found);
-        else if (child.alt?.includes('\n')) found.set(child, null);
+/** Gives the `images` of a block alt texts that the writer can spell there, with as many of their line feeds as it can keep. */
+function repairAlts(engine, tree, block, images, options) {
+    const fits = () => writableBlock(engine, tree, block, block.children ?? images, options);
+    if (fits()) return;
+    const between = (alt) => writableBlock(engine, tree, {}, [{ type: 'text', value: 'x ' }, { type: 'image', alt }, { type: 'text', value: ' y' }], options);
+    for (const image of images) image.alt = [image.alt, image.alt.replace(LINE_FEEDS, '\n')].find(between) ?? spaced(image.alt);
+    if (fits()) return;
+    // One only fails with what is beside it.
+    const alts = new Map(images.map((image) => [image, image.alt]));
+    const space = (some) => some.forEach((image) => { image.alt = spaced(image.alt); });
+    const restore = (some) => {
+        some.forEach((image) => { image.alt = alts.get(image); });
+        if (fits()) return [];
+        space(some);
+        const half = some.length >> 1;
+        return half ? [...restore(some.slice(0, half)), ...restore(some.slice(half))] : some;
+    };
+    space(images);
+    if (!fits()) {
+        // Something else is at fault, or the block needs the rest of the document.
+        for (const [image, alt] of alts) image.alt = alt;
+        return;
     }
-    if (node.type === 'paragraph') for (const child of node.children ?? []) if (found.has(child)) found.set(child, node);
-    if (node.type === 'caption') for (const child of node.children ?? []) for (const image of child.children ?? []) if (found.has(image)) found.set(image, null);
-    return found;
+    // One can depend on another that gets its line feeds back later.
+    for (let left = images, before = Infinity; left.length && left.length < before;) {
+        before = left.length;
+        left = restore(left);
+    }
 }
-
-/** Sets an alt text and the role of the paragraph, which depends on the line feeds (C2-B-197). */
-function setAlt(image, alt, paragraph) {
-    image.alt = alt;
-    if (!paragraph) return;
-    const { role } = withRole(paragraph, false, false, paragraph.caption !== undefined);
-    if (role === undefined) delete paragraph.role;
-    else paragraph.role = role;
-}
-
-const spaced = (image) => image.alt.replace(LINE_FEEDS, ' ');
 
 /**
- * `engine.write(tree)`, with a space for the line feeds of an alt text that it refuses: in a cell, above a caption, or
- * where a line of it would start something else, such as a table. Only images change, since the writer can name the
- * whole document for one of them. Repairs `tree` in place.
+ * `engine.write(tree)`, with the line feeds of an alt text that it refuses read again: without the whitespace around
+ * them where that is enough, else as a space, as in a cell, above a caption, or where a line of it would start something
+ * else, such as a table. Only images change, since the writer can name the whole document for one of them. Repairs
+ * `tree` in place.
  */
 function writeAlts(engine, tree, options) {
     for (;;) {
@@ -571,61 +596,29 @@ function writeAlts(engine, tree, options) {
         } catch (error) {
             if (!Array.isArray(error?.diagnostics)) throw error;
             const fed = fedImages(tree);
-            const refused = new Set();
-            const suspects = new Set();
+            const alts = new Map([...fed.values()].flat().map((image) => [image, image.alt]));
             for (const { path } of error.diagnostics) {
                 const [, pointer, field] = /^(.*?)(\/alt|\/role)?$/.exec(String(path ?? ''));
                 const node = nodeAt(tree, pointer);
                 // A paragraph has its role from the image in it.
-                for (const image of field === '/role' ? node?.children ?? [] : [node]) {
-                    if (fed.has(image)) (field ? refused : suspects).add(image);
+                if (field) for (const image of field === '/role' ? node?.children ?? [] : [node]) if (alts.has(image)) {
+                    const stripped = image.alt.replace(LINE_FEEDS, '\n');
+                    image.alt = stripped === image.alt ? spaced(image.alt) : stripped;
                 }
             }
-            // An image on a line of its own is not named.
-            if (refused.size + suspects.size === 0) for (const image of fed.keys()) suspects.add(image);
-            // Named without a field, an image can be refused for what is beside it, so its text is tried alone.
-            for (const image of suspects) if (!writableAlt(engine, tree, image.alt, options)) refused.add(image);
-            for (const image of refused) setAlt(image, spaced(image), fed.get(image));
-            if (refused.size) continue;
-            if (suspects.size === 0) throw error;
-            return writeSpaced(engine, tree, new Map([...suspects].map((image) => [image, fed.get(image)])), options);
+            const captions = new Set(nodesOf('caption', tree.children).flatMap(({ children }) => children));
+            for (const [block, images] of fed) {
+                repairAlts(engine, tree, block, images, options);
+                if (block.type !== 'paragraph' || captions.has(block)) continue;
+                // On one line again, an image can be a block (C2-B-197).
+                const { role } = withRole(block, false, false, block.caption !== undefined);
+                if (role === undefined) delete block.role;
+                else block.role = role;
+            }
+            // Ends, since an alt text loses line feeds or whitespace each time.
+            if ([...alts].every(([image, alt]) => image.alt === alt)) throw error;
         }
     }
-}
-
-/** Writes `tree` with a space for the line feeds of those images, by paragraph, that only fail with what is beside them. */
-function writeSpaced(engine, tree, paragraphs, options) {
-    const images = [...paragraphs.keys()];
-    const alts = new Map(images.map((image) => [image, image.alt]));
-    const reset = (some) => some.forEach((image) => setAlt(image, alts.get(image), paragraphs.get(image)));
-    const space = (some) => some.forEach((image) => setAlt(image, spaced(image), paragraphs.get(image)));
-    space(images);
-    let written;
-    try {
-        written = engine.write(tree, options);
-    } catch (narrower) {
-        reset(images);
-        // Names what else is at fault, where the first one can name the whole document.
-        throw narrower;
-    }
-    // The others get their line feeds back, in groups, since most are only beside one at fault.
-    const restore = (some) => {
-        reset(some);
-        try {
-            written = engine.write(tree, options);
-            return [];
-        } catch {
-            space(some);
-            const half = some.length >> 1;
-            return half ? [...restore(some.slice(0, half)), ...restore(some.slice(half))] : some;
-        }
-    };
-    // One can depend on another that gets its line feeds back later.
-    for (let left = images, before = Infinity; left.length && left.length < before;) {
-        before = left.length;
-        left = restore(left);
-    }
-    return written;
 }
 
 /**

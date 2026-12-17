@@ -1919,9 +1919,6 @@ function textMetadata(mark, ctx) {
     return metadata;
 }
 
-// The lookbehind keeps a long run of spaces without a line feed linear.
-const ALT_LINE_FEEDS = /(?<![ \t])[ \t]*\n[ \t\n]*/g;
-
 function saveLeafOf(pm, ctx, ptr) {
     const host = ctx.mapping.nodes.get(pm.type);
     if (host !== undefined) return saveMapped(pm, host, 'inline', ctx, ptr);
@@ -1942,8 +1939,6 @@ function saveLeafOf(pm, ctx, ptr) {
                 const value = pm.attrs?.[attr];
                 if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : value;
             }
-            // A source line has no space at its ends, and a blank one would end the paragraph (C2-A-136).
-            if (node.alt?.includes('\n')) node.alt = node.alt.replace(ALT_LINE_FEEDS, '\n');
             return node;
         }
         case 'carveMath': return { type: 'math', ...treeFields(carve), display: pm.attrs?.display === true, value: pm.attrs?.value ?? '' };

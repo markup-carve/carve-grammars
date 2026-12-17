@@ -70,6 +70,8 @@ for (const [role, child] of [['image', { ...node, alt: 'a\nb' }], ['math', { typ
     assert.deepEqual(proseMirrorToTree(treeToProseMirror(tree(role, child))).children, tree(undefined, child).children)
 }
 assert.equal(save(doc(image('x', 'a \r\n\n\tb'))), '![a\nb](x)\n')
+// An escaped space stays.
+assert.equal(save(load('![a\\ \nb](x)\n')), '![a\\ \nb](x)\n')
 
 // The rest of such a paragraph is tidied like any other.
 const replaced = treeToProseMirror(tree('image', node, { type: 'soft_break' }, { type: 'comment', form: 'braced', value: 'c' }))
