@@ -432,14 +432,37 @@ function writable(engine, tree, child, options) {
     }
 }
 
+/** `blocks` without the footnotes that nothing refers to, whose headings are no targets. */
+function withoutUnusedNotes(blocks) {
+    const notes = new Map(blocks.filter(({ type }) => type === 'footnote').map((note) => [note.key, note]));
+    const kept = blocks.filter(({ type }) => type !== 'footnote');
+    for (const block of kept) {
+        for (const { key } of nodesOf('footnote_ref', [block])) {
+            if (notes.has(key)) kept.push(notes.get(key));
+            notes.delete(key);
+        }
+    }
+    return kept;
+}
+
+/** A copy of `node` without the ids a host gave it and the nodes in it. */
+function withoutIds(node) {
+    if (Array.isArray(node)) return node.map(withoutIds);
+    if (node === null || typeof node !== 'object') return node;
+    const { id: _id, ...rest } = node;
+    return Object.fromEntries(Object.entries(node.type === undefined ? node : rest).map(([key, value]) => [key, withoutIds(value)]));
+}
+
 /**
  * The keys of `lost` references that still name a heading. Asked of a document with only the headings, included files and
  * definitions of `tree`, since other blocks may have no spelling.
  */
 function namedHeadings(engine, tree, lost, options, parse) {
-    const targets = ['heading', 'include'].flatMap((type) => nodesOf(type, tree.children)).map(({ caption: _caption, ...node }) => node);
+    const blocks = withoutUnusedNotes(tree.children);
+    const targets = ['heading', 'include'].flatMap((type) => nodesOf(type, blocks)).map(({ caption: _caption, ...node }) => node);
     const definitions = tree.children.filter((node) => SCOPED_DEFINITIONS.has(node.type));
-    const references = lost.map((link) => ({ type: 'paragraph', children: [link] }));
+    // A lost link can stand in a heading too, and an id only once.
+    const references = lost.map((link) => ({ type: 'paragraph', children: [withoutIds(link)] }));
     const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...definitions, ...references] }, options);
     let source;
     try {
