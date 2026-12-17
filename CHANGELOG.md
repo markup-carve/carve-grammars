@@ -11,7 +11,7 @@ All notable changes to `carve-grammars` are documented here.
 - A paragraph with a reference link to a heading saves after an edit when `serializeToCarve` gets the loaded `source`. It used to throw. (#1161)
 - A document saves after the heading of a reference link was renamed or deleted. The link keeps the address it had: `[Head][]` is written as `[Head](#Head)`. (#1161, markup-carve/carve#8296)
 - An address that a host sets on a reference link with `updateAttributes` is saved as an inline link. (#1161)
-- An image on a line of its own, in a figure or in a table cell saves when its alt text got a line feed, as from a host's dialog. The line feed becomes a space. It used to throw.
+- An image on a line of its own, in a figure or in a table cell saves when its alt text got a line feed, as from a host's dialog. The line feed becomes a space. It used to throw. (#1166)
 
 ## [0.2.8] - 2026-12-17
 
