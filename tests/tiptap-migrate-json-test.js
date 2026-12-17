@@ -109,6 +109,13 @@ for (const child of [null, { type: 'text' }, {}]) {
     const line = { type: 'paragraph', content: [{ type: 'image', attrs: { src: 'a.png' } }, child] }
     assert.deepStrictEqual(migrateProseMirrorJson({ type: 'carveCaptioned', content: [line, { type: 'carveCaption' }] }).content[0], line)
 }
+// Plain spaces beside the image go, others are content.
+for (const [space, kept] of [[{ text: ' ' }, false], [{ text: '\u00a0' }, true], [{ text: ' ', marks: [{ type: 'carveTextData', attrs: { id: 's' } }] }, true]]) {
+    const line = { type: 'paragraph', content: [{ type: 'image', attrs: { src: 'a.png' } }, { type: 'text', ...space }] }
+    const [moved] = migrateProseMirrorJson({ type: 'carveCaptioned', content: [line, { type: 'carveCaption' }] }).content
+    if (kept) assert.deepStrictEqual(moved, line)
+    else assert.strictEqual(moved.content.length, 1)
+}
 // A value of another type never gets into an open editor as something its field cannot show.
 for (const value of [null, 5, { a: 1 }]) {
     const editor = new Editor({ extensions: [CarveKit], content: '<p>x</p>', element: document.createElement('div') })

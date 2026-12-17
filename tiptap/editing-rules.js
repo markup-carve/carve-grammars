@@ -322,10 +322,12 @@ function openLate(view) {
 }
 
 /** Takes out what the browser left of the input in a paragraph opened late: there it can lose track of its first letters. */
-function dropLeftovers(view, text) {
+function dropLeftovers(view, text, before) {
     const { selection: { empty, $from }, tr } = view.state;
     const left = $from.parent.textContent.length - text.length;
     if (!empty || !$from.depth || left <= 0 || !$from.parent.textContent.endsWith(text)) return;
+    // The caret can have moved to another paragraph since.
+    if (!view.state.tr.delete($from.before(), $from.after()).doc.eq(before.doc)) return;
     view.dispatch(tr.delete($from.start(), $from.start() + left).setMeta('composition', view.input?.compositionID));
 }
 
@@ -335,7 +337,7 @@ function closeUnused(view, { data } = {}) {
     if (before) setTimeout(() => {
         if (view.isDestroyed || view.composing || opened.get(view) !== before) return;
         opened.delete(view);
-        if (late.delete(view) && typeof data === 'string') dropLeftovers(view, data);
+        if (late.delete(view) && typeof data === 'string') dropLeftovers(view, data, before);
         const { selection: { empty, $from }, tr } = view.state;
         if (empty && $from.depth && !$from.parent.content.size) tr.delete($from.before(), $from.after());
         // Something was written, perhaps without an input method. What one writes elsewhere later is a step of its own.

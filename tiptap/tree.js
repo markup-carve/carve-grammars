@@ -152,8 +152,8 @@ const PLACEHOLDER = { type: 'paragraph' };
 export function asMedia(pm) {
     // Malformed content is left for the content check.
     if (!Array.isArray(pm?.content) || !pm.content.every((child) => child?.type && (child.type !== 'text' || typeof child.text === 'string'))) return pm;
-    // Blank text beside the media is not saved.
-    const content = pm.content.filter((child) => child.type !== 'text' || child.text.trim());
+    // Plain spaces beside the media are not saved.
+    const content = pm.content.filter((child) => child.type !== 'text' || child.marks?.length || !/^[ \t]*$/.test(child.text));
     const [media, ...rest] = content;
     const fits = pm?.type === 'paragraph' && (media?.type === 'image' || (media?.type === 'carveMath' && media.attrs?.display === true))
         && !media.marks?.length && rest.length % 2 === 0
