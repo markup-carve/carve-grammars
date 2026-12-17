@@ -424,8 +424,8 @@ function nodesOf(type, nodes, found = []) {
 }
 const linksOf = (nodes) => nodesOf('link', nodes);
 
-/** A paragraph with `node` inside a line. */
-const between = (node) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x ' }, node, { type: 'text', value: ' y' }] });
+/** A paragraph with `node` inside a line. A word beside it could be an abbreviation of the document. */
+const between = (node) => ({ type: 'paragraph', children: [{ type: 'text', value: ', ' }, node, { type: 'text', value: ' ,' }] });
 
 /** Whether the top-level `child` of `tree` has a spelling. */
 function writable(engine, tree, child, options) {
@@ -459,36 +459,24 @@ function withoutIds(node) {
     return Object.fromEntries(Object.entries(node.type === undefined ? node : rest).map(([key, value]) => [key, withoutIds(value)]));
 }
 
-/** The ids that the author gave to nodes in `nodes` other than headings and what is in them. */
-function authoredIds(nodes, found = new Set()) {
-    for (const node of nodes) {
-        if (node === null || typeof node !== 'object' || node.type === 'heading') continue;
-        if (node.type !== undefined && typeof node.attrs?.id === 'string') found.add(node.attrs.id);
-        authoredIds(Object.values(node), found);
-    }
-    return found;
-}
-
 /**
- * The addresses of the headings that `lost` references and `keys` still name, by key. Asked of a document with only the headings, included files and
+ * The keys of `lost` references that still name a heading. Asked of a document with only the headings, included files and
  * definitions of `tree`, since other blocks may have no spelling.
  */
-function namedHeadings(engine, tree, lost, options, parse, keys = []) {
+function namedHeadings(engine, tree, lost, options, parse) {
     const blocks = withoutUnusedNotes(tree.children);
     const targets = ['heading', 'include'].flatMap((type) => nodesOf(type, blocks)).map(({ caption: _caption, ...node }) => node);
     const definitions = tree.children.filter((node) => SCOPED_DEFINITIONS.has(node.type));
-    // A heading gets another address where its own is taken.
-    const taken = [...authoredIds(tree.children)].map((id) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x' }], attrs: { id } }));
     // A lost link can stand in a heading too, and an id only once.
     const references = lost.map((link) => ({ type: 'paragraph', children: [withoutIds(link)] }));
-    const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...taken, ...definitions, ...references] }, options);
+    const write = (nodes) => writeLineFeeds(engine, { ...tree, children: [...nodes, ...definitions, ...references] }, options);
     let source;
     try {
         source = write(targets);
     } catch {
         source = write(targets.filter((node) => writable(engine, tree, node, options)));
     }
-    return new Map(linksOf([engine.parse(source + keys.map((key) => `\n[${key}][]\n`).join(''), parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key, href }) => [key, href]));
+    return new Set(linksOf([engine.parse(source, parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key }) => key));
 }
 
 /**
@@ -498,20 +486,22 @@ function namedHeadings(engine, tree, lost, options, parse, keys = []) {
  */
 function writeSpellable(given, tree, { write: options, parse, loaded }, original) {
     const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
-    // The addresses that the headings of the `links` that became inline have now. One with an address of its own keeps that.
-    const engine = overriding(given, { headingAddresses(links) {
-        const kept = [...links].filter(([link, { key, href }]) => loaded.has(link) || before.has(`${key}\n${href}`));
-        if (kept.length === 0 || typeof given.parse !== 'function') return [];
-        try {
-            const named = namedHeadings(given, tree, [], options, parse, kept.map(([, { key }]) => key));
-            return kept.filter(([, { key }]) => named.has(key)).map(([link, { key }]) => [link, named.get(key)]);
-        } catch {
-            return [];
-        }
-    } });
+    const renamed = new Map();
+    const engine = overriding(given, { renamed });
+    const write = () => {
+        const source = writeLineFeeds(engine, tree, options);
+        // A link that became inline with its new text goes where its heading is now, unless it got an address of its own.
+        const named = [...renamed].filter(([link, { key, href }]) => loaded.has(link) || before.has(`${key}\n${href}`));
+        if (named.length === 0 || typeof given.parse !== 'function') return source;
+        const read = given.parse(source + named.map(([, { key }]) => `\n[${key}][]\n`).join(''), parse);
+        const addresses = new Map(linksOf([read]).map(({ key, href }) => [key, href]));
+        const moved = named.filter(([, { key, href }]) => addresses.get(key) !== undefined && addresses.get(key) !== href);
+        for (const [link, { key }] of moved) link.href = destination(addresses.get(key), link);
+        return moved.length ? writeLineFeeds(engine, tree, options) : source;
+    };
     let error;
     try {
-        return writeLineFeeds(engine, tree, options);
+        return write();
     } catch (refused) {
         error = refused;
     }
@@ -540,7 +530,7 @@ function writeSpellable(given, tree, { write: options, parse, loaded }, original
         link.href = destination(href, link);
     }
     try {
-        return writeLineFeeds(engine, tree, options);
+        return write();
     } catch (refused) {
         // A block that only the loaded source can spell has to stay as it is there, with its reference.
         for (const child of inlined.size ? tree.children : []) {
@@ -628,7 +618,6 @@ function nameReferences(engine, tree, diagnostics, options) {
     const blocks = new Set(diagnostics.map(({ path }) => nodeAt(tree, /^\/children\/\d+/.exec(String(path ?? ''))?.[0] ?? '')));
     const renamed = [...blocks].flatMap((block) => ['link', 'image'].flatMap((type) => nodesOf(type, [block])))
         .filter((node) => ['collapsed', 'shortcut'].includes(node.refForm) && !named(node) && refused(node));
-    const inlined = new Map();
     let changed = false;
     for (const node of renamed) {
         const { key, namespace, refForm } = node;
@@ -644,7 +633,7 @@ function nameReferences(engine, tree, diagnostics, options) {
             node[address] = destination(href, node);
             if (!refused(node)) {
                 changed = true;
-                if (node.type === 'link') inlined.set(node, { key, namespace, href });
+                if (node.type === 'link') engine.renamed?.set(node, { key, href });
                 continue;
             }
             node[address] = href;
@@ -652,7 +641,6 @@ function nameReferences(engine, tree, diagnostics, options) {
         // Something else is at fault.
         Object.assign(node, { key, namespace, refForm });
     }
-    for (const [link, href] of engine.headingAddresses?.(inlined) ?? []) link.href = destination(href, link);
     return changed;
 }
 

@@ -175,6 +175,29 @@ for (const taken of ['{#rt-b}\nOther', 'An [other]{#rt-b} one']) {
     json.content[1].content[1].text = 'rst [b]'
     for (const options of [{ engine }, { engine, source }]) assert.match(serializeToCarve(json, options), /\(#rt-b-2\)/)
 }
+// The id of an include is not taken, and one in an unused footnote is.
+for (const [source, address] of [
+    ['= rt [b]\n\nx [rt [b]][] y\n\n{#rt-b}\n{{ inc.crv }}\n', 'rt-b'],
+    ['= rt [b]\n\nx [rt [b]][] y\n\n[^n]: {#rt-b}\n  # Hello\n', 'rt-b-2'],
+]) {
+    const json = carveToProseMirror(source, { engine })
+    json.content[1].content[1].text = 'rst [b]'
+    for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes(`](#${address})`), source)
+}
+// An abbreviation does not stand in the way of a link that lost its heading.
+{
+    const source = '= Head\n\nSee [Head][]\n\n{#zz}\nOther\n\n*[x]: abbr\n'
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].content[0].text = 'New'
+    for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes('[Head](#Head)'))
+}
+{
+    const json = carveToProseMirror('= `c [d]`\n\n*[x]: one\n*[y]: two\n\nx [`c [d]`][] y\n', { engine })
+    const link = json.content.at(-1).content.find(({ marks }) => marks?.some(({ type }) => type === 'link'))
+    link.text = 'new'
+    link.marks = link.marks.filter(({ type }) => type === 'link')
+    assert.ok(serializeToCarve(json, { engine }).endsWith('x [new](#c-d) y\n'))
+}
 // A link that becomes inline goes where its heading is now.
 {
     const source = '= rt [b]\n\nx [rt [b]][] y\n'
