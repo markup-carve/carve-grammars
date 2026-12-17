@@ -67,10 +67,12 @@ function inlines(value, { schema, options }, { parseOptions, errorOnInvalidConte
     }
 }
 
-/** Whether the caret's block, which is not empty, stands right before or behind a data block or a block the kit keeps whole. */
+/** Whether the caret's block stands right before or behind a data block or a block the kit keeps whole. An empty block that can go is removed instead. */
 function besideData({ selection: { empty, $from } }, side) {
-    if (!empty || !$from.parent.isTextblock || !$from.parent.content.size) return false;
-    const block = $from.node(-1).maybeChild($from.index(-1) + side);
+    if (!empty || !$from.parent.isTextblock) return false;
+    const [owner, index] = [$from.node(-1), $from.index(-1)];
+    if (!$from.parent.content.size && owner.canReplace(index, index + 1)) return false;
+    const block = owner.maybeChild(index + side);
     return Boolean(block) && (DATA.has(block.type.name) || block.type.name === 'carveBlock');
 }
 
@@ -156,7 +158,10 @@ export const CarveBlockCommands = Extension.create({
                 const { $from } = props.tr.selection;
                 if (inline?.size && position.from === from && position.to === to && to > $from.after(figureDepth($from))) {
                     if (!props.dispatch) return true;
-                    if (pasteAcrossFigure({ state: props.state, dispatch: (tr) => tr.setMeta('paste', undefined).setMeta('uiEvent', undefined) }, new Slice(inline, 0, 0))) return true;
+                    // Plain text goes in as it is, as in the stock command.
+                    const literal = typeof content === 'string' && inline.content.every((node) => node.isText && !node.marks.length);
+                    const added = literal ? Fragment.from(props.state.schema.text(content)) : inline;
+                    if (pasteAcrossFigure({ state: props.state, dispatch: (tr) => tr.setMeta('paste', undefined).setMeta('uiEvent', undefined) }, new Slice(added, 0, 0))) return true;
                 }
                 if (!outside) return stock.insertContentAt(position, content, options)(props);
                 if (!props.dispatch) return true;

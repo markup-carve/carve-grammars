@@ -871,6 +871,21 @@ for (const put of [({ commands }) => commands.insertContent('Y'), ({ paste }) =>
         put(tools);
     }, 'Y\n\n![b](b.png)\n^ Two\n');
 }
+for (const text of ['List<T>', '&amp;']) {
+    const given = new Editor({ extensions: [CarveKit], content: carveToProseMirror('![a](a.png)\n^ One\n\nText\n', { engine }) });
+    let end;
+    given.state.doc.descendants((node, pos) => { if (node.text === 'Text') end = pos + 1; });
+    given.commands.setTextSelection({ from: 3, to: end });
+    given.commands.insertContent(text);
+    if (!given.state.doc.textContent.includes(`${text}ext`)) throw Error(`inserted ${given.state.doc}`);
+    given.destroy();
+}
+// The empty paragraph a list item needs stays, and so does the comment beside it.
+check('- %% note\n\n  b\n', ({ editor, commands }) => {
+    commands.setTextSelection(3);
+    if (editor.state.selection.$from.parent.content.size) throw Error('not the empty paragraph');
+    commands.joinForward();
+});
 // Loading leaves the selection to the host.
 check('First\n\n%% note\n\nLast\n', ({ editor, positions }) => {
     const at = positions('carveComment')[0];
