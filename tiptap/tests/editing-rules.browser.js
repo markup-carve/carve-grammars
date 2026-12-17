@@ -804,6 +804,53 @@ check('---\ntitle: T\n---\n\nBody\n', ({ commands, paste }) => {
     commands.setNodeSelection(0);
     paste('<p><br></p>');
 });
+// No command but those that delete or replace on purpose loses a selected hidden block.
+{
+    const args = {
+        insertContent: ['x'], insertContentAt: [1, 'x'], setHeading: [{ level: 2 }], toggleHeading: [{ level: 2 }], setImage: [{ src: '/a.svg' }],
+        setLink: [{ href: '/x' }], toggleLink: [{ href: '/x' }], setNode: ['paragraph'], toggleNode: ['heading', 'paragraph', { level: 2 }],
+        wrapIn: ['blockquote'], toggleWrap: ['blockquote'], lift: ['blockquote'], toggleList: ['bulletList', 'listItem'], wrapInList: ['bulletList'],
+        liftListItem: ['listItem'], sinkListItem: ['listItem'], splitListItem: ['listItem'], setMark: ['bold'], toggleMark: ['bold'], unsetMark: ['bold'],
+        deleteNode: ['paragraph'], keyboardShortcut: ['Enter'], updateAttributes: ['paragraph', {}], resetAttributes: ['paragraph', []],
+    };
+    const onPurpose = new Set(['setContent', 'setCarveContent', 'clearContent', 'deleteSelection', 'deleteCurrentNode', 'deleteRange', 'cut', 'undo', 'redo', 'command', 'first', 'forEach']);
+    const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
+    const find = (doc) => {
+        let at = null;
+        doc.descendants((node, pos) => { if (hidden.has(node.type.name)) at = pos; });
+        return at;
+    };
+    for (const source of ['---\ntitle: T\n---\n\nBody\n', 'Pre\n\n%% note\n\nBody\n', 'Pre\n\n```=html\n<b>r</b>\n```\n\nBody\n', ':: term\n\n%% note\n: desc\n', '> a\n>\n> %% note\n>\n> b\n']) {
+        const swept = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+        const start = swept.getJSON();
+        for (const name of Object.keys(swept.commands).filter(name => !onPurpose.has(name))) {
+            swept.commands.setContent(start);
+            swept.commands.setNodeSelection(find(swept.state.doc));
+            const value = swept.state.selection.node.attrs.value;
+            try {
+                swept.commands[name](...(args[name] ?? []));
+            } catch {
+                // A command without arguments that fit it; only the document counts.
+            }
+            const at = find(swept.state.doc);
+            if (at === null || swept.state.doc.nodeAt(at).attrs.value !== value) throw Error(`${name} loses the block of ${source}: ${swept.state.doc}`);
+        }
+        swept.destroy();
+    }
+}
+check('---\ntitle: T\n---\n\nBody\n', ({ commands }) => {
+    commands.setNodeSelection(0);
+    commands.insertTable({ rows: 1, cols: 1, withHeaderRow: false });
+    commands.insertContent('a');
+}, '---\ntitle: T\n---\n\n| a |\n\nBody\n');
+// Text over a selected image may start with a break.
+for (const [content, text] of [['<br>abc', 'abc'], ['abc<br>def', 'abc']]) {
+    const given = new Editor({ extensions: [CarveKit], content: carveToProseMirror(figure, { engine }) });
+    given.commands.setNodeSelection(2);
+    given.commands.insertContent(content);
+    if (!given.state.doc.textContent.includes(text)) throw Error(`inserted ${given.state.doc}`);
+    given.destroy();
+}
 // Loading leaves the selection to the host.
 check('First\n\n%% note\n\nLast\n', ({ editor, positions }) => {
     const at = positions('carveComment')[0];

@@ -19,13 +19,20 @@ export function behindSource({ doc, selection: { $to } }) {
     }
 }
 
-/** Starts a paragraph with the text behind a selected block, so that typing does not replace it. */
+/** Starts a paragraph with the text behind a selected block, so that what comes next does not replace it. */
+export function openBehindSource(tr, text = '') {
+    if (!sourceSelected(tr)) return false;
+    const { schema } = tr.doc.type;
+    const to = behindSource(tr);
+    tr.insert(to, schema.nodes.paragraph.create(null, text ? schema.text(text) : null));
+    tr.setSelection(TextSelection.create(tr.doc, to + 1 + text.length));
+    return true;
+}
+
 export function writeBehindSource(view, text) {
-    const { state } = view;
-    if (!sourceSelected(state)) return false;
-    const to = behindSource(state);
-    const tr = state.tr.insert(to, state.schema.nodes.paragraph.create(null, text ? state.schema.text(text) : null));
-    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, to + 1 + text.length)).scrollIntoView());
+    const { tr } = view.state;
+    if (!openBehindSource(tr, text)) return false;
+    view.dispatch(tr.scrollIntoView());
     return true;
 }
 

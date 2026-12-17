@@ -36,7 +36,7 @@ export function outsideFigure(doc, position, content) {
     if (!depth || to > $from.end() || !content.childCount) return null;
     let fits = true;
     content.forEach(child => { fits &&= media(child) || comment(child) || child.type.name === 'carveSoftBreak'; });
-    if (fits || !content.firstChild.isInline || content.firstChild.type.name === 'hardBreak') return null;
+    if (fits || !content.firstChild.isInline || (content.childCount === 1 && content.firstChild.type.name === 'hardBreak')) return null;
     if (from < to) return $from.parentOffset === 0 ? { from: $from.before(depth), to: $from.after(depth), rest: $from.parent.content.cut(to - $from.start()), attrs: $from.parent.attrs } : null;
     const at = $from.parentOffset ? $from.after(depth) : $from.before(depth);
     return { from: at, to: at, rest: Fragment.empty, attrs: null };

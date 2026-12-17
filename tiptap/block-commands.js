@@ -143,19 +143,19 @@ export const CarveBlockCommands = Extension.create({
         return {
             joinBackward: joining('joinBackward', -1),
             joinForward: joining('joinForward', 1),
-            insertContentAt: (position, value, options) => (props) => {
+            insertContentAt: (given, value, options) => (props) => {
                 const content = migrateProseMirrorJson(value);
+                // Content goes behind a selected block whose text readers do not see, not over it. Stock commands name the
+                // selection as the range, the horizontal rule of Tiptap 2 with one position before it.
+                const { from, to } = props.tr.selection;
+                const over = rules && sourceSelected(props.tr) && given.to === to && (given.from === from || given.from === from - 1);
+                const position = over ? behindSource(props.tr) : given;
                 const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor, options);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
                 if (!outside) return stock.insertContentAt(position, content, options)(props);
                 if (!props.dispatch) return true;
                 props.tr.replaceWith(outside.from, outside.to, props.state.schema.nodes.paragraph.create(outside.attrs, outside.rest));
                 return stock.insertContentAt(outside.from + 1, content, options)(props);
-            },
-            // Content goes behind a selected block whose text readers do not see, not over it.
-            insertContent: (value, options) => ({ tr, commands }) => {
-                const { from, to } = tr.selection;
-                return commands.insertContentAt(rules && sourceSelected(tr) ? behindSource(tr) : { from, to }, value, options);
             },
             clearNodes: () => (props) => {
                 if (!rules) return stock.clearNodes()(props);
