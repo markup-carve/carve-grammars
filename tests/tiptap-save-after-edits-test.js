@@ -89,6 +89,20 @@ for (const [source, edit, saved] of [
     assert.match(serializeToCarve(json, { engine }), /!\[one\ntwo\]/)
 }
 
+// An image whose alt text is the name of its reference keeps the reference when the text changes.
+for (const [source, saved] of [
+    ['![r][]\n\n[r]: /u\n', '![new][r]\n\n[r]: /u\n'],
+    ['![r]\n\n[r]: /u\n', '![new][r]\n\n[r]: /u\n'],
+    ['x ![a\\*b][] y\n\n[a\\*b]: /u\n', 'x ![new][a\\*b] y\n\n[a\\*b]: /u\n'],
+]) {
+    const editor = open(source)
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), source)
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') editor.commands.setNodeSelection(pos) })
+    editor.commands.updateAttributes('image', { alt: 'new' })
+    for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
+    editor.destroy()
+}
+
 // A reference that names a heading. With `source`, a save writes the edited paragraph without the heading.
 {
     const heading = (change) => (editor) => {
