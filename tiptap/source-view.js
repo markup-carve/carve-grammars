@@ -52,6 +52,7 @@ export function focusSource({ view, state }) {
 export function sourceField({ node, editor, getPos }, label) {
     let current = node;
     let entered = false;
+    let edited = false;
     const field = document.createElement('textarea');
     field.className = 'carve-source';
     field.spellcheck = false;
@@ -75,6 +76,7 @@ export function sourceField({ node, editor, getPos }, label) {
         // Two fields next to each other are two undo steps.
         editor.view.dispatch(separate ? closeHistory(tr) : tr);
         entered = false;
+        edited = true;
     };
     const render = (updated = current) => {
         current = updated;
@@ -92,8 +94,14 @@ export function sourceField({ node, editor, getPos }, label) {
             : Selection.findFrom(state.doc.resolve(side < 0 ? pos : pos + current.nodeSize), side) ?? NodeSelection.create(state.doc, pos);
         // Focus comes first: the browser's own selection, read on focus, would replace the new one.
         view.focus();
-        view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
+        view.dispatch(closeHistory(view.state.tr.setSelection(selection).scrollIntoView()));
+        edited = false;
     };
+    // What is done next in the document is an undo step of its own. Not in the event itself, which the view can cause.
+    field.addEventListener('blur', () => queueMicrotask(() => {
+        if (edited && field.isConnected && !editor.isDestroyed) editor.view.dispatch(closeHistory(editor.state.tr));
+        edited = false;
+    }));
     field.addEventListener('focus', () => {
         field.readOnly = !editor.isEditable;
         entered = true;
@@ -109,7 +117,7 @@ export function sourceField({ node, editor, getPos }, label) {
     };
     const historyOf = (event) => ({ historyUndo: 'undo', historyRedo: 'redo' })[event.inputType];
     field.addEventListener('beforeinput', (event) => {
-        if (historyOf(event) && travel(historyOf(event))) event.preventDefault();
+        if (historyOf(event) && event.cancelable && travel(historyOf(event))) event.preventDefault();
     });
     field.addEventListener('input', (event) => {
         // An undo that could not be canceled is taken back and runs in the document's history.

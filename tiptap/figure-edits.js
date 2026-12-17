@@ -419,9 +419,12 @@ function tidyLines(tr) {
     for (const [line, pos] of lines.reverse()) {
         const [first, ...rest] = Array.from({ length: line.childCount }, (_, at) => line.child(at));
         if (!first || !media(first) || !rest.every(child => comment(child) || child.type.name === 'carveSoftBreak')) continue;
-        const kept = rest.flatMap((child, at) => !comment(child) ? []
-            : [rest[at - 1]?.type.name === 'carveSoftBreak' ? rest[at - 1] : line.type.schema.nodes.carveSoftBreak.create(), child]);
-        tr.replaceWith(pos + 1 + first.nodeSize, pos + 1 + line.content.size, kept);
+        // One by one from the end, so the caret stays where the edit was.
+        const isBreak = child => child?.type.name === 'carveSoftBreak';
+        for (let at = rest.length - 1, end = pos + 1 + line.content.size; at >= 0; end -= rest[at].nodeSize, at--) {
+            if (isBreak(rest[at]) && (!rest[at + 1] || isBreak(rest[at + 1]))) tr.delete(end - rest[at].nodeSize, end);
+            else if (!isBreak(rest[at]) && !isBreak(rest[at - 1])) tr.insert(end - rest[at].nodeSize, line.type.schema.nodes.carveSoftBreak.create());
+        }
     }
 }
 

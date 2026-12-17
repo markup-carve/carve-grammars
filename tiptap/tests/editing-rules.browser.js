@@ -756,6 +756,35 @@ check('%% note\n\nVisible\n', ({ view, editor }) => {
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
     if (field.readOnly) throw Error('the field stays read-only after a silent change');
 });
+// The caret stays where a comment line was deleted.
+check('![a](a.png)\n%% one\n%% two\n%% three\n^ Cap\n', ({ positions, commands, view }) => {
+    const at = positions('carveInline')[0];
+    commands.setTextSelection(at + 1);
+    view.dispatch(view.state.tr.delete(at, at + 1));
+    if (view.state.selection.from > at) throw Error(`the caret moved to ${view.state.selection.from}`);
+}, '![a](a.png)\n%% two\n%% three\n^ Cap\n');
+// One undo of the browser is one step, and an edit after leaving the field is a step of its own.
+check('%% note\n\nVisible\n', ({ view, commands }) => {
+    const field = view.dom.querySelector('textarea.carve-source');
+    const write = (value) => {
+        field.value = value;
+        field.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+    field.focus();
+    write('one');
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    commands.setNodeSelection(0);
+    commands.deleteSelection();
+    commands.undo();
+    if (view.state.doc.firstChild.textContent !== 'one') throw Error('undo took the field edit along');
+    const again = view.dom.querySelector('textarea.carve-source');
+    again.focus();
+    again.value = 'two';
+    again.dispatchEvent(new window.Event('input', { bubbles: true }));
+    again.dispatchEvent(new window.InputEvent('beforeinput', { inputType: 'historyUndo', bubbles: true }));
+    again.value = 'browser';
+    again.dispatchEvent(new window.InputEvent('input', { inputType: 'historyUndo', bubbles: true }));
+}, '%% one\n\nVisible\n');
 // Loading leaves the selection to the host.
 check('First\n\n%% note\n\nLast\n', ({ editor, positions }) => {
     const at = positions('carveComment')[0];
