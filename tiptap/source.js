@@ -694,6 +694,31 @@ export function serializeToCarve(doc, options = {}) {
     return serializeTree(tree, origins, engine, settings);
 }
 
+/** Returns a function that swaps the insides of `nodes` with how they are now, in place, and tells whether they differ. */
+function remembered(nodes) {
+    const copy = (node) => (Array.isArray(node) ? [...node] : { ...node });
+    const states = new Map();
+    const visit = (node) => {
+        if (node === null || typeof node !== 'object') return;
+        states.set(node, copy(node));
+        Object.values(node).forEach(visit);
+    };
+    nodes.forEach(visit);
+    return () => {
+        let differ = false;
+        for (const [node, state] of states) {
+            const keys = Object.keys(state);
+            if (keys.length === Object.keys(node).length && keys.every((key) => node[key] === state[key])) continue;
+            differ = true;
+            states.set(node, copy(node));
+            for (const key of Object.keys(node)) if (!(key in state)) delete node[key];
+            Object.assign(node, state);
+            if (Array.isArray(node)) node.length = state.length;
+        }
+        return differ;
+    };
+}
+
 function serializeTree(tree, origins, engine, options) {
     if (typeof options.source !== 'string') return writeSpellable(engine, tree, options);
     requireEngine(engine, ['parse']);
@@ -713,20 +738,42 @@ function serializeTree(tree, origins, engine, options) {
         const at = /^\/children\/(\d+)$/.exec(path)?.[1];
         if (at !== undefined && openerRaw) openers.set(Number(at), openerRaw);
     }
+    // A block that no edit touched has its text in the source, so it needs none of the repairs.
+    const swapUnedited = remembered(tree.children.filter((node, at) => {
+        const old = Number.isInteger(origins[at]) ? original.children?.[origins[at]] : undefined;
+        return old !== undefined && equal(node, old);
+    }));
+    const spliced = () => splice(tree, origins, original, openers, options.source, host, options.write);
+    const unrepaired = () => {
+        if (!swapUnedited()) return null;
+        try {
+            const kept = spliced();
+            const read = kept === null ? null : engine.parse(kept, options.parse);
+            // A reference whose heading is gone needs its repair.
+            const links = linksOf([read]);
+            if (read !== null && equal(tree, read) && linksOf([tree]).every(({ href }, at) => href === links[at].href)) return kept;
+        } catch (error) {
+            if (!Array.isArray(error?.diagnostics)) throw error;
+        }
+        swapUnedited();
+        return null;
+    };
     let full;
     try {
         full = writeSpellable(engine, tree, options, original);
     } catch (error) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
-            const kept = splice(tree, origins, original, openers, options.source, host, options.write);
+            const kept = unrepaired() ?? spliced();
             if (kept !== null && equal(tree, engine.parse(kept, options.parse))) return kept;
         } catch {
             throw error;
         }
         throw error;
     }
-    const spliced = splice(tree, origins, original, openers, options.source, host, options.write);
-    if (spliced === null || spliced === full) return full;
-    return equal(engine.parse(spliced, options.parse), engine.parse(full, options.parse)) ? spliced : full;
+    const untouched = unrepaired();
+    if (untouched !== null) return untouched;
+    const kept = spliced();
+    if (kept === null || kept === full) return full;
+    return equal(engine.parse(kept, options.parse), engine.parse(full, options.parse)) ? kept : full;
 }
