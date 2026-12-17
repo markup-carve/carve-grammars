@@ -773,8 +773,7 @@ check('%% note\n\nVisible\n', ({ view, commands }) => {
     field.focus();
     write('one');
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    commands.setNodeSelection(0);
-    commands.deleteSelection();
+    view.dispatch(view.state.tr.delete(0, 1));
     commands.undo();
     if (view.state.doc.firstChild.textContent !== 'one') throw Error('undo took the field edit along');
     const again = view.dom.querySelector('textarea.carve-source');
