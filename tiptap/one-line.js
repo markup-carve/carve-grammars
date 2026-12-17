@@ -304,7 +304,8 @@ export function htmlText(element) {
     return copy.textContent;
 }
 
-const HIDDEN = ['comment', 'raw_block', 'frontmatter'].map((type) => `[data-carve-type="${type}"]`).join();
+// The elements the kit reads back. In another one, hidden text would be lost on paste.
+const HIDDEN = ['comment', 'raw_block', 'frontmatter'].map((type) => `pre[data-carve-type="${type}"]`).join();
 
 /**
  * Serializes a copy. The text readers do not see goes along as data, so that a mail program does not show it, unless
@@ -324,7 +325,7 @@ export function copySerializer(editor) {
                 block.style.display = 'none';
             }
             // An inline comment has its text in `data-carve` already.
-            for (const inline of dom.querySelectorAll('[data-carve-type="inline"][data-carve]')) {
+            for (const inline of dom.querySelectorAll('span[data-carve-type="inline"][data-carve]')) {
                 if (JSON.parse(inline.getAttribute('data-carve'))?.type === 'comment') inline.textContent = '';
             }
             return dom;
