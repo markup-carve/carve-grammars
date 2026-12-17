@@ -1223,6 +1223,23 @@ check('| word | c |\n', ({ select, paste }) => {
     select('word', true);
     paste('', 'https://two words');
 }, '| [https://two](https://two) words | c |\n', { link: { isAllowedUri: (url) => Boolean(new URL(url)) } });
+check('| [word](/old) | c |\n', ({ select, paste }) => {
+    select('word', true);
+    paste('', 'https://example.com/');
+}, '| [word](https://example.com/) | c |\n', { link: { isAllowedUri: (url) => url.startsWith('https:') } });
+// Tiptap links the new text itself then, with a protocol that depends on its version.
+check('| word | c |\n', ({ select, commands, paste }) => {
+    select('word', true);
+    paste('', 'example.com');
+    select('example.com', true);
+    commands.unsetLink();
+}, '| example.com | c |\n', { link: { defaultProtocol: 'gopher', isAllowedUri: (url, { defaultValidate }) => defaultValidate(url) } });
+// A new address for a part of a link leaves the id with the rest.
+check('| [word](/old){#foo .x} | c |\n', ({ positions, commands, paste }) => {
+    const [from] = positions('text', 'word');
+    commands.setTextSelection({ from, to: from + 2 });
+    paste('', 'https://example.com/');
+}, '| [wo](https://example.com/){.x}[rd](/old){#foo .x} | c |\n');
 check('| word | c |\n\n%% https://example.com/\n', ({ positions, select, copy, paste }) => {
     const [html, text] = copy(positions('carveComment')[0]);
     select('word', true);

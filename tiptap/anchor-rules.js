@@ -164,7 +164,8 @@ function pastedDuplicates(transactions, before, doc, mapping) {
     return strip;
 }
 
-function withoutId(node) {
+/** The attributes of a node or mark without its id. */
+export function withoutId(node) {
     const { id, ...rest } = node.attrs.carve.attrs;
     const { attrs: _, ...carve } = node.attrs.carve;
     if (Object.keys(rest).length) carve.attrs = rest;

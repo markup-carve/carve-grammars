@@ -1,14 +1,14 @@
 import { Extension, isiOS, isMacOS } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import * as View from '@tiptap/pm/view';
-import * as LinkModule from '@tiptap/extension-link';
+import Link from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
-import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
+import { AddMarkStep, ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, copiedText, holdsCells, isHidden, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
-import { anchorPlugin } from './anchor-rules.js';
+import { anchorPlugin, withoutId } from './anchor-rules.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
@@ -306,11 +306,28 @@ export const CarvePasteFallback = Extension.create({
 /** Whether the host lets a link have the address that `tr` sets, which the paste handler itself does not ask. */
 function allowedLink(editor, tr) {
     const { isAllowedUri: allows, protocols, defaultProtocol } = editor.extensionManager.extensions.find(({ name }) => name === 'link')?.options ?? {};
-    // Older versions of Tiptap 2 have neither the option nor its default.
-    const standard = Reflect.get(LinkModule, 'isAllowedUri');
+    // Older versions of Tiptap 2 have no such option, or do not export the check it starts with.
     if (!allows) return true;
-    return tr.steps.every(({ mark }) => mark?.type.name !== 'link'
-        || allows(mark.attrs.href, { defaultValidate: (url) => !standard || Boolean(standard(url, protocols)), protocols, defaultProtocol }));
+    const defaultValidate = (url) => Boolean(Link.config.addOptions().isAllowedUri(url, { protocols }));
+    return tr.steps.every((step) => !(step instanceof AddMarkStep) || step.mark.type.name !== 'link'
+        || allows(step.mark.attrs.href, { defaultValidate, protocols, defaultProtocol }));
+}
+
+/** A new address for a part of a link leaves the link's id with the rest of it. */
+function keepLinkIds(tr, from, to) {
+    const linkIn = ({ marks }) => marks.find(({ type }) => type.name === 'link');
+    const idOf = (node) => linkIn(node)?.attrs.carve?.attrs?.id;
+    const rest = new Set();
+    tr.doc.resolve(from).parent.forEach((node, offset) => {
+        const pos = tr.doc.resolve(from).start() + offset;
+        if (pos < from || pos >= to) rest.add(idOf(node));
+    });
+    tr.doc.nodesBetween(from, to, (node, pos) => {
+        if (!idOf(node) || !rest.has(idOf(node))) return;
+        const link = linkIn(node);
+        tr.addMark(Math.max(pos, from), Math.min(pos + node.nodeSize, to), link.type.create(withoutId(link)));
+    });
+    return tr;
 }
 
 /** An address pasted over selected text links that text. Tiptap's own handler for it comes after the rules for a cell, caption or title. */
@@ -338,7 +355,7 @@ function pasteLink(editor, view, event, slice) {
     });
     if (failure) throw failure;
     if (!handled || !tr || !allowedLink(editor, tr)) return false;
-    view.dispatch(tr);
+    view.dispatch(keepLinkIds(tr, selection.from, selection.to));
     return true;
 }
 
