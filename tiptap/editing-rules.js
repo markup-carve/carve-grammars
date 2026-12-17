@@ -8,7 +8,7 @@ import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, nestedGrou
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
-import { pasteBehindSource, sourceSelected } from './source-view.js';
+import { pasteBehindSource, writeBehindSource } from './source-view.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
@@ -240,18 +240,18 @@ export const CarveEditingRules = Extension.create({
                 // figure before that: letters as they come, an input method into an empty paragraph.
                 handleDOMEvents: {
                     beforeinput(view, event) {
-                        if (event.inputType !== 'insertText' || !event.data || !view.editable || !besideFigure(view, event.data)) return false;
+                        if (event.inputType !== 'insertText' || !event.data || !view.editable) return false;
+                        if (!writeBehindSource(view, event.data) && !besideFigure(view, event.data)) return false;
                         event.preventDefault();
                         return true;
                     },
                     compositionstart(view) {
-                        if (view.editable) besideFigure(view, '', true);
+                        if (view.editable && !writeBehindSource(view, '')) besideFigure(view, '', true);
                         return false;
                     },
                 },
                 handleTextInput(view, from, to, text) {
-                    // A letter must not replace a block whose text readers do not see.
-                    if (sourceSelected(view.state)) return true;
+                    if (writeBehindSource(view, text)) return true;
                     const { selection: { $from, $to }, schema, storedMarks } = view.state;
                     if ((from === to || $from.pos === from) && besideFigure(view, text)) return true;
                     // Over a selection that leaves the figure, text follows the rules of a paste.

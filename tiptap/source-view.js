@@ -1,6 +1,6 @@
 import { closeHistory } from '@tiptap/pm/history';
 import { GapCursor } from '@tiptap/pm/gapcursor';
-import { NodeSelection, Selection } from '@tiptap/pm/state';
+import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 
 /*
  * The text field of a block that readers do not see (a comment, raw output, frontmatter). The text is the
@@ -24,6 +24,16 @@ export function leaveSource(transactions, old, state) {
     const text = Selection.findFrom(state.doc.resolve(selection.to), 1, true);
     if (!text && selection instanceof GapCursor) return null;
     return state.tr.setSelection(text ?? new GapCursor(state.doc.resolve(selection.to))).setMeta('addToHistory', false);
+}
+
+/** Starts a paragraph with the text behind a selected block, so that typing does not replace it. */
+export function writeBehindSource(view, text) {
+    const { state } = view;
+    if (!sourceSelected(state)) return false;
+    const { to } = state.selection;
+    const tr = state.tr.insert(to, state.schema.nodes.paragraph.create(null, text ? state.schema.text(text) : null));
+    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, to + 1 + text.length)).scrollIntoView());
+    return true;
 }
 
 /** Pastes behind a selected block instead of over it. */

@@ -1,10 +1,11 @@
 import { createNodeFromContent, Extension, extensions, getNodeType } from '@tiptap/core';
-import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { EditorState } from '@tiptap/pm/state';
 import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
 import { figureDepth, outsideFigure } from './figure-edits.js';
 import { migrateProseMirrorJson } from './migrate.js';
+import { sourceSelected } from './source-view.js';
 import { Fragment } from '@tiptap/pm/model';
 
 /** Blocks whose text readers do not see. Commands pass over them. */
@@ -147,12 +148,13 @@ export const CarveBlockCommands = Extension.create({
                 const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor, options);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
                 if (!outside) return stock.insertContentAt(position, content, options)(props);
-                const paragraph = { type: 'paragraph', attrs: outside.attrs ?? {}, content: inline.append(outside.rest).toJSON() };
-                const done = stock.insertContentAt(outside, paragraph, options)(props);
-                // The caret stands behind what was inserted, not behind the comments kept.
-                if (done && props.dispatch && options?.updateSelection !== false) props.tr.setSelection(TextSelection.create(props.tr.doc, outside.from + 1 + inline.size));
-                return done;
+                if (!props.dispatch) return true;
+                props.tr.replaceWith(outside.from, outside.to, props.state.schema.nodes.paragraph.create(outside.attrs, outside.rest));
+                return stock.insertContentAt(outside.from + 1, content, options)(props);
             },
+            // Content goes behind a selected block whose text readers do not see, not over it.
+            insertContent: (value, options) => (props) => props.commands.insertContentAt(rules && sourceSelected(props.tr) ? props.tr.selection.to
+                : { from: props.tr.selection.from, to: props.tr.selection.to }, value, options),
             clearNodes: () => (props) => {
                 if (!rules) return stock.clearNodes()(props);
                 if (props.dispatch) clearBlocks(props.tr);

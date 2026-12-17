@@ -608,8 +608,28 @@ check('Visible\n\n%% note\n', ({ select, key, view }) => {
 });
 check('%% note\n\nVisible\n', ({ commands, view }) => {
     commands.setNodeSelection(0);
-    if (!view.someProp('handleTextInput', handler => handler(view, 0, 1, 'x'))) throw Error('a letter replaced the block');
-});
+    view.someProp('handleTextInput', handler => handler(view, 0, 1, 'x'));
+}, '%% note\n\nx\n\nVisible\n');
+check('%% note\n\nVisible\n', ({ commands }) => {
+    commands.setNodeSelection(0);
+    commands.insertContent('x');
+}, '%% note\n\nx\n\nVisible\n');
+// A command right after loading, before the editor reports that it was created.
+for (const source of ['---\ntitle: T\n---\n\nBody\n', '---\ntitle: T\n---\n']) {
+    const fresh = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+    fresh.commands.insertContent('Hello');
+    const saved = serializeToCarve(fresh.getJSON(), { engine });
+    if (saved !== source.replace(/---\n(\nBody\n)?$/, '---\n\nHello\n$1')) throw Error(`the first insertion: ${saved}`);
+    fresh.destroy();
+}
+// Plain text goes in as it is, and what the host wants reported is reported.
+for (const text of ['List<T>', '&amp;']) {
+    const given = new Editor({ extensions: [CarveKit], content: carveToProseMirror(figure, { engine }) });
+    given.commands.setNodeSelection(2);
+    given.commands.insertContent(text);
+    if (given.state.doc.firstChild.textContent !== text) throw Error(`inserted ${given.state.doc}`);
+    given.destroy();
+}
 check('%% note\n\nVisible\n', ({ commands, paste }) => {
     commands.setNodeSelection(0);
     paste('', 'Hello');
