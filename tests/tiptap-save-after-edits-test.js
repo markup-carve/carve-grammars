@@ -75,6 +75,13 @@ const all = (command, ...args) => (editor) => {
     editor.destroy()
 }
 
+// A host on Windows can write the text of a block with its own line ends.
+for (const source of ['%%%\na\n\nb\n%%%\n', '```=html\na\nb\n```\n', '---\na: 1\nb: 2\n---\n\nx\n']) {
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].attrs.value = json.content[0].attrs.value.replace(/\n/g, '\r\n')
+    assert.strictEqual(serializeToCarve(json, { engine }), source)
+}
+
 // Tiptap 2 does not check stored attributes.
 for (const value of [null, 5]) {
     const json = { type: 'doc', content: [{ type: 'carveFrontmatter', attrs: { carve: { format: 'toml' }, value } }, { type: 'paragraph' }] }

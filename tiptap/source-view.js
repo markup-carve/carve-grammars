@@ -11,7 +11,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 const SOURCES = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
 
 /** The block's text. Tiptap 2 lets a host store another type there. */
-export const sourceText = ({ attrs: { value } }) => (typeof value === 'string' ? value : '');
+export const sourceText = ({ attrs: { value } }) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n') : '');
 
 /** Whether a comment, raw block or frontmatter is selected as a whole. */
 export const sourceSelected = ({ selection }) => selection instanceof NodeSelection && SOURCES.has(selection.node.type.name);

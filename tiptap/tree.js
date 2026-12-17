@@ -1181,7 +1181,7 @@ function splitLine(line, ctx) {
 /** Frontmatter and raw blocks end with a line feed; a comment of more than one line is a block comment. */
 function saveSource(pm, type, ctx) {
     // JSON of 0.2.7 and earlier, and of an engine that still writes it, has the text as content.
-    const node = { type, ...treeFields(carveOf(pm), type), value: typeof pm.attrs?.value === 'string' ? pm.attrs.value : textOf(pm) };
+    const node = { type, ...treeFields(carveOf(pm), type), value: (typeof pm.attrs?.value === 'string' ? pm.attrs.value : textOf(pm)).replace(/\r\n/g, '\n') };
     if (type === 'comment') {
         if (carveOf(pm).$loose === true) {
             ctx.whole.add(node);
