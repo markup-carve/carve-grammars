@@ -228,6 +228,12 @@ for (const other of ['', '\n| a | b |\n+ | c\\ |\n+ | d |\n']) {
         assert.ok(!serializeToCarve(json, { engine }).includes('(#other)'))
     } else assert.fail('the name does not refer to the heading')
 }
+// One that the text still refers to changes nothing.
+{
+    const source = '{#a}\n= rt\n\nx [rt [^n]][] y\n\n[^n]: Hey\n'
+    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"rt "', '"text":"edited"').replace('"id":"a"', '"id":"b"'))
+    for (const options of [{ engine }, { engine, source }]) assert.ok(serializeToCarve(json, options).includes('[edited[^n]](#b)'), serializeToCarve(json, options))
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })

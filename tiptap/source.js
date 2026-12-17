@@ -483,10 +483,13 @@ function namedHeadings(engine, tree, lost, options, parse) {
  * Points the links of `renamed`, which became inline with their new text, at the place their heading has in `source`.
  * Returns whether one changed. One that a host gave an address of its own keeps that.
  */
-function readdress(engine, source, { renamed, parse, loaded }, original) {
+function readdress(engine, tree, source, { renamed, parse, loaded }, original) {
     const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
+    if (renamed.size === 0) return false;
     // A footnote in a name would bring back the headings of a note that nothing else refers to.
-    const named = [...renamed].filter(([link, { key, href }]) => !key.includes('[^') && (loaded.has(link) || before.has(`${key}\n${href}`)));
+    const notes = new Set(nodesOf('footnote_ref', withoutUnusedNotes(tree.children)).map(({ key }) => key));
+    const unused = (name) => [...name.matchAll(/\[\^([^\]]+)\]/g)].some(([, key]) => !notes.has(key));
+    const named = [...renamed].filter(([link, { key, href }]) => !unused(key) && (loaded.has(link) || before.has(`${key}\n${href}`)));
     if (named.length === 0 || typeof engine.parse !== 'function') return false;
     let read;
     try {
@@ -510,7 +513,7 @@ function writeSpellable(given, tree, settings, original) {
     const engine = overriding(given, { renamed });
     const write = () => {
         const source = writeLineFeeds(engine, tree, options);
-        return readdress(given, source, settings, original) ? writeLineFeeds(engine, tree, options) : source;
+        return readdress(given, tree, source, settings, original) ? writeLineFeeds(engine, tree, options) : source;
     };
     let error;
     try {
@@ -842,7 +845,7 @@ function serializeTree(tree, origins, engine, options) {
         if (!Array.isArray(error?.diagnostics)) throw error;
         try {
             let kept = unrepaired() ?? spliced();
-            if (kept !== null && readdress(engine, kept, options, original)) kept = spliced();
+            if (kept !== null && readdress(engine, tree, kept, options, original)) kept = spliced();
             if (kept !== null && equal(tree, engine.parse(kept, options.parse))) return kept;
         } catch {
             throw error;
