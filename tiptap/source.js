@@ -550,7 +550,7 @@ function readdress(engine, source, { renamed, parse, loaded }, original) {
  */
 function writeSpellable(given, tree, settings, original) {
     const { write: options, parse, loaded, renamed } = settings;
-    const engine = overriding(given, { renamed });
+    const engine = overriding(given, { renamed, parseSettings: parse });
     const write = () => {
         const source = writeLineFeeds(engine, tree, options);
         return readdress(given, source, settings, original) ? writeLineFeeds(engine, tree, options) : source;
@@ -683,8 +683,8 @@ function nameReferences(engine, tree, diagnostics, options) {
         const inline = { type: 'paragraph', children: [{ type: 'text', value: 'x' }, { type: 'link', href: 'u', children: node.children }] };
         let key;
         try {
-            const label = /^x\[([^]*)\]\(u\)$/.exec(engine.write({ ...tree, children: [inline, ...notes] }, options).split('\n\n')[0])?.[1];
-            key = label === undefined ? undefined : linksOf(engine.parse(`[${label}][]\n`, options?.parse).children ?? [])[0]?.key;
+            const label = /^x\[([^]*)\]\(u\)$/.exec(engine.write({ ...tree, children: [inline, ...notes] }, options).split('\n\n')[0].replace(/\n$/, ''))?.[1];
+            key = label === undefined ? undefined : linksOf(engine.parse(`[${label}][]\n`, engine.parseSettings).children ?? [])[0]?.key;
         } catch {
             return false;
         }
@@ -709,13 +709,29 @@ function nameReferences(engine, tree, diagnostics, options) {
         })(tree.children);
         if (!parent) return false;
         const at = parent.indexOf(node);
-        parent.splice(at, 1, { type: 'text', value: '[' }, ...node.children, { type: 'text', value: '][]' });
+        // Attributes behind a reference to nothing show as text too.
+        let attributes = '';
+        if (node.attrs !== undefined) {
+            try {
+                const written = engine.write({ ...tree, children: [{ type: 'paragraph', children: [{ type: 'link', href: 'u', attrs: node.attrs, children: [{ type: 'text', value: 'x' }] }] }] }, options);
+                attributes = /^\[x\]\(u\)(\{[^]*\})\n?$/.exec(written)?.[1];
+            } catch {
+                attributes = undefined;
+            }
+            if (attributes === undefined) return false;
+        }
+        parent.splice(at, 1, { type: 'text', value: '[' }, ...node.children, { type: 'text', value: `][]${attributes}` });
         return true;
     };
-    // Whether the name finds a target in the document.
+    // Whether the name finds a target in the document: its headings and definitions, so that another block still to repair
+    // cannot fail the probe.
     const resolves = (node) => {
+        const targets = [
+            ...nodesOf('heading', tree.children ?? [], [], true).map(({ type, level, attrs, children }) => ({ type, level, ...(attrs ? { attrs } : {}), children })),
+            ...(tree.children ?? []).filter(({ type }) => SCOPED_DEFINITIONS.has(type) || type === 'footnote'),
+        ];
         try {
-            const read = engine.parse(engine.write(tree, options), options?.parse);
+            const read = engine.parse(engine.write({ ...tree, children: [{ type: 'paragraph', children: [node] }, ...targets] }, options), engine.parseSettings);
             return linksOf([read]).some((link) => link.key === node.key && link.href !== undefined);
         } catch {
             return true;

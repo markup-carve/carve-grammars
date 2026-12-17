@@ -274,6 +274,23 @@ for (const [source, text, line] of [
         assert.ok(!JSON.stringify(paragraph).includes('"href"'), saved)
     }
 }
+// More references to nothing: brackets without a note, two in one line, the parse settings of the host, and attributes.
+for (const [source, edits, parse, line] of [
+    ['x [foo [b]][] y\n', [['foo [b]', 'bar [b]']], {}, 'x [bar [b]][] y'],
+    ['x [foo [^n]][] and [foo [^n]][] y\n\n[^n]: Hey\n', [['foo ', 'one'], ['foo ', 'two']], {}, 'x [one[^n]][] and [two[^n]][] y'],
+    ['= edited\n\nx [foo [^n]][] y\n\n[^n]: Hey\n', [['foo ', 'edited']], { headingIds: 'off' }, 'x [edited[^n]][] y'],
+    ['x [foo [^n]][] y\n\n[^n]: Hey\n\n{{ inc.crv }}\n', [['foo ', 'edited']], { includes: () => ({ id: 'inc.crv', text: '= edited\n' }) }, 'x \\[edited[^n]]\\[] y'],
+    ['= edited\n\nx [foo [^n]][]{#hello .hi} y\n\n[^n]: Hey\n', [['foo ', 'edited']], {}, 'x \\[edited[^n]]\\[]{#hello .hi} y'],
+]) {
+    let json = JSON.stringify(carveToProseMirror(source, { engine, parse }))
+    for (const [from, to] of edits) json = json.replace(`"text":${JSON.stringify(from)}`, `"text":${JSON.stringify(to)}`)
+    for (const options of [{ engine, parse }, { engine, parse, source }]) {
+        const saved = serializeToCarve(JSON.parse(json), options)
+        const paragraph = engine.parse(saved, parse).children.find((block) => JSON.stringify(block).includes('"x '))
+        assert.ok(saved.split('\n').includes(line), saved)
+        assert.ok(!JSON.stringify(paragraph).includes('"href"'), saved)
+    }
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })
