@@ -551,12 +551,14 @@ function writeAlts(engine, tree, options) {
             return engine.write(tree, options);
         } catch (error) {
             const alts = new Map();
+            const suspects = new Map();
             for (const { path } of Array.isArray(error?.diagnostics) ? error.diagnostics : []) {
                 const [, pointer, field] = /^(.*?)(\/alt|\/role)?$/.exec(String(path ?? ''));
                 const node = nodeAt(tree, pointer);
                 // A paragraph has its role from the image in it.
                 for (const image of field === '/role' ? node?.children ?? [] : [node]) {
                     if (image?.type !== 'image' || !image.alt?.includes('\n')) continue;
+                    suspects.set(image, image.alt);
                     // Named without a field, an image can be refused for what is beside it, so its text is tried alone.
                     const alt = writableAlt(engine, tree, image.alt, options);
                     if (alt !== image.alt) alts.set(image, alt);
@@ -564,8 +566,17 @@ function writeAlts(engine, tree, options) {
                 }
             }
             // Ends, since an alt text loses line feeds or whitespace each time.
-            if (alts.size === 0) throw error;
             for (const [image, alt] of alts) image.alt = alt;
+            if (alts.size) continue;
+            if (suspects.size === 0) throw error;
+            // With the text beside it, a line of an alt text can start a table. Changed only where that saves the document.
+            for (const [image, alt] of suspects) image.alt = alt.replace(LINE_FEEDS, ' ');
+            try {
+                return engine.write(tree, options);
+            } catch {
+                for (const [image, alt] of suspects) image.alt = alt;
+                throw error;
+            }
         }
     }
 }
