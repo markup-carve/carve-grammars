@@ -1,9 +1,8 @@
-import { CellSelection } from '@tiptap/pm/tables';
 import { Extension } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
+import { enterLine, lineDepth, copiedText, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { Fragment, Slice } from '@tiptap/pm/model';
@@ -76,7 +75,7 @@ function losesAtomsToCode(tr, state, start, end) {
         });
     }
     if (!code) return false;
-    // Only what a step replacing the whole selection removed from inside it was the
+    // Only what a step replacing the whole selection, or deleting a part of it, removed was the
     // author's to delete (typing or pasting over it). In a transaction that also converts a block
     // such a step is what the conversion does to incompatible content (a selected
     // image), so it counts as a loss; a host chaining deleteSelection() before
@@ -89,9 +88,10 @@ function losesAtomsToCode(tr, state, start, end) {
     let { from, to } = state.selection;
     let deleted = 0;
     tr.steps.forEach((step, index) => {
-        if (!converted && from < to && (step instanceof ReplaceStep || step instanceof ReplaceAroundStep) && step.from <= from && step.to >= to) {
-            deleted += atoms(tr.docs[index], from, to);
-        }
+        const covers = (step instanceof ReplaceStep || step instanceof ReplaceAroundStep) && step.from <= from && step.to >= to;
+        // A deletion of some selected blocks, the rest going in other steps.
+        const cuts = step instanceof ReplaceStep && !step.slice.size && step.from < to && step.to > from;
+        if (!converted && from < to && (covers || cuts)) deleted += atoms(tr.docs[index], Math.max(from, step.from), Math.min(to, step.to));
         const map = tr.mapping.maps[index];
         from = map.map(from, 1);
         to = map.map(to, -1);
@@ -185,55 +185,81 @@ function allowed(tr, state) {
     return valid;
 }
 
-// Deletes up to the start of the block the selection ends at, which stays as it is.
-function deleteBefore(tr, { $from, $to }) {
-    const depth = figureDepth($from);
-    const start = depth ? $from.after(depth) : $from.end();
+// Deletes the blocks from `start` up to the block the selection ends at.
+function deleteBetween(tr, start, end) {
     const between = [];
-    tr.doc.nodesBetween(start, $to.pos, (node, pos) => {
-        const end = pos + node.nodeSize;
-        if (pos < start || end > $to.pos) return true;
+    tr.doc.nodesBetween(start, end, (node, pos) => {
+        const after = pos + node.nodeSize;
+        if (pos < start || after > end) return true;
         // Neighbors go in one step: each step keeps a document of its own.
         const last = between[between.length - 1];
-        if (last?.[1] === pos) last[1] = end;
-        else between.push([pos, end]);
+        if (last?.[1] === pos) last[1] = after;
+        else between.push([pos, after]);
         return false;
     });
     for (const [from, to] of between.reverse()) tr.delete(from, to);
-    // A figure keeps its image or formula when the selection starts behind it.
-    if (!depth) tr.delete($from.pos, $from.end());
-    else if ($from.parentOffset) tr.replaceWith($from.before(depth), start, $from.parent.cut(0, $from.parentOffset));
-    else tr.delete($from.before(depth), start);
-    return tr;
 }
 
 // Enter over a selection that ends where the next block starts: that block is already the new
 // line, so it stays as it is, with its task mark and attributes.
-function splitBefore(editor, selection) {
-    const { $from, $to } = selection;
+function splitBefore(editor, { $from, $to }) {
     if ($to.parentOffset > 0 || !$to.parent.content.size) return false;
     const depth = figureDepth($from);
     if (lineDepth($to) || (depth && $to.pos < $from.end(depth))) return false;
-    const tr = deleteBefore(editor.state.tr, selection);
+    const tr = clearBefore(editor.state.tr, depth > 0);
     tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map($to.pos)));
     editor.view.dispatch(tr.scrollIntoView());
     return true;
 }
 
-// Whether the selection ends right before the image or formula of a figure. The deletion would
-// join that image to the text before and leave its caption without a figure.
+// Whether the selection ends right before the image or formula of a figure. Deleting it as it is
+// would join that image to the text before and leave the caption without a figure.
 function endsAtFigure(selection) {
     const { $from, $to } = selection;
     return selection instanceof TextSelection && !$from.sameParent($to) && $to.parentOffset === 0 && figureDepth($to) > 0;
 }
 
-function deleteToFigure(view) {
+// Deletes a selection up to the block it ends at, which stays as it is, and leaves the caret where the
+// text was. `whole`: a block that was selected from its start goes too, with the wrappers it opens.
+function clearBefore(tr, whole = false) {
+    const { $from, $to } = tr.selection;
+    const shared = $from.sharedDepth($to.pos);
+    const depth = figureDepth($from);
+    const end = depth ? $from.after(depth) : $from.end();
+    let caret = $from.pos;
+    deleteBetween(tr, end, $to.pos);
+    if (whole && $from.parentOffset === 0) {
+        let top = depth || $from.depth;
+        while (top - 1 > shared && $from.index(top - 1) === 0 && $from.after(top) + 1 === $from.after(top - 1)) top--;
+        caret = $from.before(top);
+        tr.delete(caret, $from.after(top));
+    } else if (depth) {
+        // A figure keeps its image or formula when the selection starts behind it.
+        const line = $from.parentOffset ? $from.parent.cut(0, $from.parentOffset) : $from.parent.type.create();
+        tr.replaceWith($from.before(depth), end, line);
+        caret = $from.before(depth) + 1 + $from.parentOffset;
+    } else tr.delete($from.pos, end);
+    return tr.setSelection(Selection.near(tr.doc.resolve(Math.min(caret, tr.doc.content.size)), $from.parentOffset ? -1 : 1));
+}
+
+const clearSelection = (tr) => (endsAtFigure(tr.selection) ? clearBefore(tr) : tr.deleteSelection());
+
+function pasteToFigure(view, slice) {
+    if (!slice.size || !endsAtFigure(view.state.selection)) return false;
+    view.dispatch(clearBefore(view.state.tr).replaceSelection(slice).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
+    return true;
+}
+
+// The browser's own cut deletes the selection as it is.
+function cutToFigure(view, event) {
     const { selection, tr } = view.state;
-    if (!endsAtFigure(selection)) return false;
-    const { $from, $to } = selection;
-    deleteBefore(tr, selection);
-    tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map($from.pos, -1)), figureDepth($from) && !$from.parentOffset ? 1 : -1));
-    view.dispatch(tr.ensureMarks($from.marksAcross($to) ?? []).scrollIntoView());
+    if (!endsAtFigure(selection) || !event.clipboardData) return false;
+    const { dom, text } = view.serializeForClipboard(selection.content());
+    event.preventDefault();
+    event.clipboardData.clearData();
+    event.clipboardData.setData('text/html', dom.innerHTML);
+    event.clipboardData.setData('text/plain', text);
+    view.dispatch(clearBefore(tr, true).scrollIntoView().setMeta('uiEvent', 'cut'));
     return true;
 }
 
@@ -256,7 +282,12 @@ export const CarveEditingRules = Extension.create({
             const { $from } = this.editor.state.selection;
             return Boolean(lineDepth($from) || figureDepth($from));
         };
-        const remove = () => deleteToFigure(this.editor.view);
+        const remove = () => {
+            const { state, view } = this.editor;
+            if (!endsAtFigure(state.selection)) return false;
+            view.dispatch(clearBefore(state.tr, true).scrollIntoView());
+            return true;
+        };
         return {
             Backspace: remove,
             'Mod-Backspace': remove,
@@ -296,6 +327,7 @@ export const CarveEditingRules = Extension.create({
             filterTransaction: allowed,
             props: {
                 transformPasted,
+                clipboardTextSerializer: (slice) => copiedText(slice, this.editor),
                 // A copied caption number carries the number it shows now, for a paste that writes it as text.
                 transformCopied(slice, view) {
                     const numbers = displayedCaptionNumbers(view.state.doc);
@@ -313,23 +345,15 @@ export const CarveEditingRules = Extension.create({
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
                 handlePaste(view, event, slice) {
-                    if ((view.state.selection instanceof CellSelection && !slice.size) || pasteAcrossFigure(view, slice)) return true;
-                    if (slice.size) deleteToFigure(view);
-                    return pasteLine(view, slice) || pasteFigure(view, slice);
+                    return pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
+                        || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice) || pasteToFigure(view, slice);
                 },
-                handleDOMEvents: {
-                    // Cutting copies the selection and then deletes it, so it ends before the figure.
-                    cut(view) {
-                        const { selection, doc, tr } = view.state;
-                        if (!endsAtFigure(selection)) return false;
-                        const end = Selection.findFrom(doc.resolve(selection.$to.before(figureDepth(selection.$to))), -1, true);
-                        if (end && end.to > selection.from) view.dispatch(tr.setSelection(TextSelection.create(doc, selection.from, end.to)));
-                        return false;
-                    },
-                },
+                handleDOMEvents: { cut: cutToFigure },
                 handleTextInput(view, from, to, text) {
-                    if (from !== to && from === view.state.selection.from && deleteToFigure(view)) {
-                        if (!besideFigure(view, text)) view.dispatch(view.state.tr.insertText(text));
+                    if (from !== to && endsAtFigure(view.state.selection)) {
+                        const { $from, $to } = view.state.selection;
+                        const tr = clearBefore(view.state.tr).ensureMarks($from.marksAcross($to) ?? []);
+                        view.dispatch(tr.insertText(text).scrollIntoView());
                         return true;
                     }
                     if (from === to && besideFigure(view, text)) return true;

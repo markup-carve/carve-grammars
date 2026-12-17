@@ -213,11 +213,49 @@ for (const [first, kept] of [
         editor.destroy()
     }
 }
-const cut = mount('First\n\nbetween\n\n' + figure)
+const cut = mount('First\n\n***\n\n' + figure)
 placeBeforeFigure(cut, 'First')
-cut.view.dom.dispatchEvent(new window.ClipboardEvent('cut', { clipboardData: new window.DataTransfer(), bubbles: true, cancelable: true }))
+const clipboardData = new window.DataTransfer()
+cut.view.dom.dispatchEvent(new window.ClipboardEvent('cut', { clipboardData, bubbles: true, cancelable: true }))
+assert.match(clipboardData.getData('text/html'), /rst.*<hr/)
+assert.match(clipboardData.getData('text/plain'), /^rst/)
 assert.equal(serializeToCarve(cut.getJSON(), { engine }), `Fi\n\n${figure}`)
 cut.destroy()
+
+// The image of a figure the selection starts behind stays, with the caret after it.
+const behind = mount('Start\n\n![a](a.png)\n^ First\n\n' + figure)
+const images = []
+behind.state.doc.descendants((node, pos) => { if (node.type.name === 'image') images.push(pos) })
+behind.commands.setTextSelection({ from: images[0] + 1, to: images[1] })
+assert.ok(behind.view.someProp('handleTextInput', (f) => f(behind.view, images[0] + 1, images[1], 'X')))
+assert.equal(serializeToCarve(behind.getJSON(), { engine }), `Start\n\n![a](a.png)X\n\n${figure}`)
+behind.destroy()
+
+// Selected blocks, wrappers and images between go with the selection, and one undo brings all back.
+for (const [first, offset, saved] of [
+    ['First\n\nbetween\n\n', 5, 'First\n\n'],
+    ['> First\n\n', 0, ''],
+    ['- zero\n- First\n\n', 0, '- zero\n\n'],
+    ['```\nFirst\n```\n\n![m](m.png)\n^ mid\n\n', 2, '```\nFi\n```\n\n'],
+]) {
+    for (const target of [figure, '> x\n>\n> ![b](b.png)\n> ^ Second\n']) {
+        const editor = mount(first + target)
+        placeBeforeFigure(editor, 'First')
+        const { from, to } = editor.state.selection
+        editor.commands.setTextSelection({ from: from - 2 + offset, to })
+        press('Backspace')(editor)
+        assert.equal(serializeToCarve(editor.getJSON(), { engine }), saved + target.replace('> x\n>\n', ''), `deleting from ${JSON.stringify(first)}`)
+        editor.commands.undo()
+        assert.equal(serializeToCarve(editor.getJSON(), { engine }), first + target)
+        editor.destroy()
+    }
+}
+// A paste that does not fit into a caption deletes nothing.
+const refused = mount('![a](a.png)\n^ First\n\n' + figure)
+placeBeforeFigure(refused, 'First')
+refused.view.pasteHTML('<hr>')
+assert.equal(serializeToCarve(refused.getJSON(), { engine }), '![a](a.png)\n^ First\n\n' + figure)
+refused.destroy()
 
 // Each step keeps a document of its own, so the number of steps must not grow with the selected blocks.
 const long = mount('First\n\n' + 'p\n\n'.repeat(50) + 'Last\n')

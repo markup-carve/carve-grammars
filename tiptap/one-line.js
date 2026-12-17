@@ -1,7 +1,8 @@
+import { getTextSerializersFromSchema } from '@tiptap/core';
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
-import { figureBody } from './figure-edits.js';
+import { figureBody, plainInline } from './figure-edits.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
 export const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
@@ -147,9 +148,29 @@ function asPasted(content) {
     return Fragment.from(nodes);
 }
 
+/** Whether a slice holds whole cells. Text copied out of a cell comes with the table around it, open down to the text. */
+function holdsCells({ content, openStart, openEnd }) {
+    let role = content.firstChild?.type.spec.tableRole;
+    while (content.childCount === 1 && ((openStart > 0 && openEnd > 0) || role === 'table')) {
+        content = content.firstChild.content;
+        openStart--;
+        openEnd--;
+        role = content.firstChild?.type.spec.tableRole;
+    }
+    // Copied rows are open themselves. Open any further, the slice starts or ends in a cell's text.
+    return ['row', 'cell', 'header_cell'].includes(role) && Math.max(openStart, openEnd) <= (role === 'row' ? 1 : 0);
+}
+
 export function transformPasted(slice, view) {
     const { schema, selection } = view.state;
-    if (selection instanceof CellSelection && !slice.content.firstChild?.type.spec.tableRole) {
+    if (selection instanceof CellSelection && !slice.openStart) {
+        // Tiptap keeps an empty paragraph behind a table, which comes along when everything is copied.
+        const [table, ...rest] = slice.content.content;
+        if (rest.length && table.type.spec.tableRole === 'table' && rest.every(node => node.type.name === 'paragraph' && !node.content.size)) {
+            slice = new Slice(Fragment.from(table), 0, 0);
+        }
+    }
+    if (selection instanceof CellSelection && !holdsCells(slice)) {
         const content = inlineContent(slice.content, schema, slice.openStart);
         // Nothing to show, so nothing to replace the cells with.
         if (!content.size) return Slice.empty;
@@ -165,7 +186,117 @@ export const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatte
 /** Whether deleting up to `$to` would join the rest of a comment, raw block or frontmatter into visible text. */
 export const exposesHidden = ($to) => hidden.has($to.parent.type.name) && $to.parentOffset < $to.parent.content.size;
 
-export function pasteLine(view, slice) {
+/** Pastes a line into each selected cell. prosemirror-tables would put new cells there, without their type and attributes. */
+export function pasteIntoCells(view, slice) {
+    const { selection, schema, tr } = view.state;
+    if (!(selection instanceof CellSelection) || holdsCells(slice)) return false;
+    if (!slice.size) return true;
+    // A caption number is text outside a caption. Put in later, it would make new cells of these.
+    const content = Fragment.from(plainInline(inlineContent(slice.content, schema, slice.openStart), schema));
+    const selected = [];
+    selection.forEachCell((cell, pos) => selected.push([cell, pos]));
+    selected.sort(([, a], [, b]) => a - b);
+    // One step for cells side by side: the rules check each step, and a table can have thousands of cells.
+    const runs = [];
+    for (const [cell, pos] of selected) {
+        const line = cell.firstChild.type.name === 'paragraph' ? cell.firstChild.copy(content) : schema.nodes.paragraph.create(null, content);
+        if (runs.at(-1)?.to !== pos) runs.push({ from: pos, filled: [], starts: [] });
+        const run = runs.at(-1);
+        run.starts.push(pos);
+        run.filled.push(cell.copy(Fragment.from(line)));
+        run.to = pos + cell.nodeSize;
+    }
+    const moved = new Map();
+    let shift = 0;
+    for (const { from, to, filled, starts } of runs) {
+        let at = from + shift;
+        tr.replaceWith(at, to + shift, filled);
+        filled.forEach((cell, index) => {
+            moved.set(starts[index], at);
+            at += cell.nodeSize;
+        });
+        shift = at - to;
+    }
+    tr.setSelection(CellSelection.create(tr.doc, moved.get(selection.$anchorCell.pos), moved.get(selection.$headCell.pos)));
+    // Without `uiEvent`: for it Tiptap runs its paste rules from the first to the last change, over cells not selected too.
+    // The cells are the same as before, so a pasted id does not take theirs.
+    tr.setMeta('carveOriginal', runs.flatMap(({ filled }) => filled));
+    view.dispatch(tr.setMeta('paste', true).scrollIntoView());
+    return true;
+}
+
+const isHidden = (node) => hidden.has(node.type.name) || (node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment');
+
+// Nodes never change, and reading selected cells asks about the same table once per cell.
+const perNode = (test) => {
+    const known = new WeakMap();
+    return (node) => {
+        if (!known.has(node)) known.set(node, test(node));
+        return known.get(node);
+    };
+};
+
+const holdsHidden = perNode((node) => isHidden(node) || node.content.content.some(holdsHidden));
+
+/** Whether readers see nothing of a node: a comment, raw block or frontmatter, an empty paragraph, or a quote or list around such nodes. */
+const unseen = perNode((node) => {
+    if (isHidden(node)) return true;
+    if (node.type.spec.tableRole) return false;
+    return (node.type.name === 'paragraph' || holdsHidden(node)) && node.content.content.every(unseen);
+});
+
+/**
+ * The plain text of a copy without the comments, raw blocks and frontmatter in it, or null when it holds none or nothing
+ * else. Otherwise the text of Tiptap's `getTextBetween`, which has no way to pass over a node.
+ */
+export function copiedText(slice, { state: { selection, schema }, options }) {
+    const { openStart, openEnd } = slice;
+    // Text copied from inside one block has the blocks around it open on both sides. They are not copied themselves.
+    let copied = slice.content;
+    let around = 0;
+    for (; around < Math.min(openStart, openEnd) && copied.childCount === 1; around++) copied = copied.firstChild.content;
+    // A selection can end at the start of a block, or begin at the end of one, with nothing of it copied.
+    const blocks = [...copied.content];
+    const untouched = (node, open, { parent }) => {
+        for (; open > 1 && node.childCount === 1; open--) node = node.firstChild;
+        return open === 1 && node.isTextblock && !node.content.size && parent.content.size > 0;
+    };
+    if (blocks.length > 1 && untouched(blocks.at(-1), openEnd - around, selection.$to)) blocks.pop();
+    if (blocks.length > 1 && untouched(blocks[0], openStart - around, selection.$from)) blocks.shift();
+    if (!blocks.some(holdsHidden) || blocks.every(unseen)) return null;
+    const { blockSeparator = '\n\n' } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
+    const serializers = getTextSerializersFromSchema(schema);
+    const doc = schema.topNodeType.create(null, slice.content);
+    const ranges = [];
+    if (selection instanceof CellSelection && holdsCells(slice)) {
+        doc.descendants((node, pos) => {
+            if (!cells.has(node.type.name)) return true;
+            ranges.push({ from: pos + 1, to: pos + 1 + node.content.size });
+            return false;
+        });
+    } else ranges.push({ from: openStart, to: slice.content.size - openEnd });
+    const read = (range) => {
+        const { from, to } = range;
+        let text = '';
+        let skipped = false;
+        doc.nodesBetween(from, to, (node, pos, parent, index) => {
+            if (holdsHidden(node) && unseen(node)) {
+                skipped = true;
+                return false;
+            }
+            if (node.isBlock && pos > from && (text || !skipped)) text += blockSeparator;
+            const serializer = serializers[node.type.name];
+            if (serializer) text += serializer({ node, pos, parent, index, range });
+            else if (node.isText) text += node.text.slice(Math.max(from, pos) - pos, to - pos);
+            return !serializer;
+        });
+        return text;
+    };
+    // An empty result would hand over to Tiptap's serializer, which takes the hidden text along.
+    return ranges.map(read).join(blockSeparator) || ' ';
+}
+
+export function pasteLine(view, slice, clear) {
     const { selection, schema, tr } = view.state;
     const { $from, $to } = selection;
     const depth = lineDepth($from);
@@ -181,7 +312,7 @@ export function pasteLine(view, slice) {
     else if (exposesHidden($to)) return true;
     else {
         // What is left of the last block joins the line, as it does when the selection is deleted.
-        at = tr.deleteSelection().selection.from;
+        at = clear(tr).selection.from;
         if (!lineDepth(tr.selection.$from)) return false;
     }
     tr.replaceWith(at, at, content);
