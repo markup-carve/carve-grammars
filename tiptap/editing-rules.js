@@ -1,5 +1,6 @@
 import { Extension, isiOS, isMacOS } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
+import * as View from '@tiptap/pm/view';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, copiedText, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
@@ -52,6 +53,12 @@ function atoms(doc, from = 0, to = doc.content.size) {
     return count;
 }
 
+function hasInline(content) {
+    let found = false;
+    content.descendants((node) => { found ||= node.isInline; return !found; });
+    return found;
+}
+
 // A code block (or a comment, raw or frontmatter block) made from, or joined with, a block holding such content would
 // drop it silently. Content the selection covered is the author's to delete.
 function losesAtomsToCode(tr, state, start, end) {
@@ -89,8 +96,9 @@ function losesAtomsToCode(tr, state, start, end) {
     let deleted = 0;
     tr.steps.forEach((step, index) => {
         const covers = (step instanceof ReplaceStep || step instanceof ReplaceAroundStep) && step.from <= from && step.to >= to;
-        // A deletion of some selected blocks, the rest going in other steps.
-        const cuts = step instanceof ReplaceStep && !step.slice.size && step.from < to && step.to > from;
+        // A deletion of some selected blocks, the rest going in other steps. It may fill in the
+        // empty caption a figure needs.
+        const cuts = step instanceof ReplaceStep && step.from < to && step.to > from && !hasInline(step.slice.content);
         if (!converted && from < to && (covers || cuts)) deleted += atoms(tr.docs[index], Math.max(from, step.from), Math.min(to, step.to));
         const map = tr.mapping.maps[index];
         from = map.map(from, 1);
@@ -258,7 +266,9 @@ function pasteToFigure(view, slice) {
 function cutToFigure(view, event) {
     const { selection, tr } = view.state;
     if (!view.editable || !endsAtFigure(selection) || !event.clipboardData) return false;
-    const { dom, text } = view.serializeForClipboard(selection.content());
+    const content = selection.content();
+    // The method exists since prosemirror-view 1.38; Tiptap 2 runs on older ones.
+    const { dom, text } = view.serializeForClipboard?.(content) ?? Reflect.get(View, '__serializeForClipboard')(view, content);
     event.preventDefault();
     event.clipboardData.clearData();
     event.clipboardData.setData('text/html', dom.innerHTML);

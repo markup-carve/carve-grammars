@@ -238,6 +238,7 @@ for (const [first, offset, saved] of [
     ['> First\n>\n> second\n\n', 0, ''],
     ['- zero\n- First\n\n', 0, '- zero\n\n'],
     ['```\nFirst\n```\n\n![m](m.png)\n^ mid\n\n', 2, '```\nFi\n```\n\n'],
+    ['```\nFirst\n```\n^ with ![m](m.png)\n\n', 2, '```\nFi\n```\n\n'],
 ]) {
     for (const target of [figure, '> x\n>\n> ![b](b.png)\n> ^ Second\n']) {
         const editor = mount(first + target)
