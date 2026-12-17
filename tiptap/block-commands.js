@@ -5,7 +5,7 @@ import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
 import { figureDepth, outsideFigure } from './figure-edits.js';
 import { migrateProseMirrorJson } from './migrate.js';
-import { roomBehindSource, sourceSelected } from './source-view.js';
+import { behindSource, sourceSelected } from './source-view.js';
 import { Fragment } from '@tiptap/pm/model';
 
 /** Blocks whose text readers do not see. Commands pass over them. */
@@ -155,8 +155,7 @@ export const CarveBlockCommands = Extension.create({
             // Content goes behind a selected block whose text readers do not see, not over it.
             insertContent: (value, options) => ({ tr, commands }) => {
                 const { from, to } = tr.selection;
-                if (!rules || !sourceSelected(tr)) return commands.insertContentAt({ from, to }, value, options);
-                return roomBehindSource(tr) && commands.insertContentAt(to, value, options);
+                return commands.insertContentAt(rules && sourceSelected(tr) ? behindSource(tr) : { from, to }, value, options);
             },
             clearNodes: () => (props) => {
                 if (!rules) return stock.clearNodes()(props);

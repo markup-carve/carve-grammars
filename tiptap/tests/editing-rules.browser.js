@@ -614,12 +614,12 @@ check('%% note\n\nVisible\n', ({ commands }) => {
     commands.setNodeSelection(0);
     commands.insertContent('x');
 }, '%% note\n\nx\n\nVisible\n');
-// A definition list has no place for a paragraph behind its comment.
+// A definition list has no place for a paragraph, so it goes behind the list.
 for (const act of [({ view }) => view.someProp('handleTextInput', handler => handler(view, 0, 1, 'x')), ({ commands }) => commands.insertContent('x'), ({ paste }) => paste('', 'x')]) {
     check(':: term\n\n%% note\n: desc\n', (tools) => {
         tools.commands.setNodeSelection(tools.positions('carveComment')[0]);
         act(tools);
-    });
+    }, ':: term\n\n%% note\n: desc\n\nx\n');
 }
 check('%% note\n\nVisible\n', ({ positions, commands }) => {
     commands.setTextSelection(positions('text', 'Visible')[0]);

@@ -26,17 +26,19 @@ export function leaveSource(transactions, old, state) {
     return state.tr.setSelection(text ?? new GapCursor(state.doc.resolve(selection.to))).setMeta('addToHistory', false);
 }
 
-/** Whether a paragraph can stand behind the selected block. A definition list, for one, holds none. */
-export function roomBehindSource({ selection: { $to } }) {
-    return $to.parent.canReplaceWith($to.index(), $to.index(), $to.doc.type.schema.nodes.paragraph);
+/** Where a paragraph fits behind the selected block: right there, or behind a definition list, which holds none. */
+export function behindSource({ doc, selection: { $to } }) {
+    const { paragraph } = doc.type.schema.nodes;
+    for (let $pos = $to; ; $pos = doc.resolve($pos.after())) {
+        if (!$pos.depth || $pos.parent.canReplaceWith($pos.index(), $pos.index(), paragraph)) return $pos.pos;
+    }
 }
 
 /** Starts a paragraph with the text behind a selected block, so that typing does not replace it. */
 export function writeBehindSource(view, text) {
     const { state } = view;
     if (!sourceSelected(state)) return false;
-    if (!roomBehindSource(state)) return true;
-    const { to } = state.selection;
+    const to = behindSource(state);
     const tr = state.tr.insert(to, state.schema.nodes.paragraph.create(null, text ? state.schema.text(text) : null));
     view.dispatch(tr.setSelection(TextSelection.create(tr.doc, to + 1 + text.length)).scrollIntoView());
     return true;
@@ -46,8 +48,7 @@ export function writeBehindSource(view, text) {
 export function pasteBehindSource(view, slice) {
     const { state } = view;
     if (!sourceSelected(state) || !slice.size) return false;
-    const { to, $to } = state.selection;
-    if (!roomBehindSource(state) && !$to.parent.canReplace($to.index(), $to.index(), slice.content)) return true;
+    const to = behindSource(state);
     const tr = state.tr.replaceRange(to, to, slice);
     const end = tr.mapping.map(to);
     view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(end), -1)).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
