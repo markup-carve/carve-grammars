@@ -144,6 +144,24 @@ const all = (command, ...args) => (editor) => {
         json.content.shift()
         assert.strictEqual(serializeToCarve(json, { engine, source }), '{{ a.js @code:js }}\n^ new [Head](#Head) end\n')
     }
+    // The heading of a footnote counts while something refers to the note.
+    for (const [source, saved] of [
+        ['# Head\n\nx [Head][]\n\n[^n]: # Head\n', 'x [Head](#Head)\n\n[^n]: # Head\n'],
+        ['{#a}\n# Head\n\nx [Head][] y[^n]\n\n[^n]: # Head\n', 'x [Head][] y[^n]\n\n[^n]: # Head\n'],
+        ['{#a}\n# Head\n\nx [Head][] y[^n]\n\n[^n]: # Head\n\n[^n]: plain\n', 'x [Head][] y[^n]\n\n[^n]: # Head\n\n[^n]: plain\n'],
+    ]) {
+        const json = carveToProseMirror(source, { engine })
+        json.content.shift()
+        assert.strictEqual(serializeToCarve(json, { engine, source }), saved)
+    }
+    // A link with an id of the host, in a heading that stays.
+    {
+        const tree = engine.parse('# Head\n\n# See [Head][]\n')
+        tree.children[1].children[1].id = 'mine'
+        const json = treeToProseMirror(tree)
+        json.content.shift()
+        assert.strictEqual(serializeToCarve(json, { engine }), '= See [Head](#Head)\n')
+    }
     // A name with brackets has no full reference.
     {
         const source = '# Array[0]\n\nx [Array[0]][]\n'
