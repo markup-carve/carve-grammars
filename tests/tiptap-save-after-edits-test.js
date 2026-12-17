@@ -306,6 +306,7 @@ for (const [alt, saved] of [['a\n\nb', 'a\nb'], ['a\n| q |\nb', 'a | q | b']]) {
 // One that is only named beside another image, or while a third one is repaired, stays as it is.
 for (const [source, edit, saved] of [
     ['x ![a](a.png) y ![c\nd](b.png) z\n', ([first]) => { first.attrs.alt = 'a\n| q |\nb' }, 'x ![a | q | b](a.png) y ![c\nd](b.png) z\n'],
+    ['x ![a](a.png) |\n![c\nd](b.png) y\n', ([first]) => { first.attrs.alt = 'a\n| b' }, 'x ![a | b](a.png) |\n![c\nd](b.png) y\n'],
     ['`a` ![c\nd](a.png) x\n\n![b](b.png)\n', ([, second], code) => { second.attrs.alt = 'a\nb'; code.text = 'a\n\nb' }, '`a\nb` ![c\nd](a.png) x\n\n![a b](b.png)\n'],
 ]) {
     const json = carveToProseMirror(source, { engine })
