@@ -857,6 +857,23 @@ for (const [start, saved] of [[0, 'XYZ|ap\n\nBody\n'], [1, '![a](a.png)\n^ XYZ|a
         commands.insertContent('|');
     }, saved);
 }
+// A formula over several lines cannot have a caption.
+for (const length of [1, 5]) {
+    for (const [value, saved] of [['x\ny', undefined], ['xy', length === 1 ? '$$`xy`\n^ Cap\n\nBody\n' : '$$`xy`\n^ ap\n\nBody\n']]) {
+        check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
+            const from = positions('image')[0];
+            commands.setTextSelection({ from, to: from + length });
+            commands.insertContent({ type: 'carveMath', attrs: { display: true, value } });
+        }, saved);
+    }
+}
+// A comment in braces goes beside the figure, not behind its image, which has no place for it.
+for (const [side, saved] of [[0, '{% hi %}\n\n![a](a.png)\n^ Cap\n'], [1, '![a](a.png)\n^ Cap\n\n{% hi %}\n']]) {
+    check('![a](a.png)\n^ Cap\n', ({ positions, commands }) => {
+        commands.setTextSelection(positions('image')[0] + side);
+        commands.insertContent(carveToProseMirror('A {% hi %} B\n', { engine }).content[0].content[1]);
+    }, saved);
+}
 // A selected figure that the range only reaches up to stays selected.
 check('![a](a.png)\n^ Cap\n\n![b](b.png)\n^ Two\n', ({ view, positions, commands }) => {
     const [from, to] = positions('image');

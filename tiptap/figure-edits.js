@@ -10,7 +10,8 @@ const uncaptionable = new Set([
     'carveCitationDefinition', 'carveComment', 'carveRawBlock', 'carveFrontmatter',
 ]);
 export const media = node => node.type.name === 'image' || (node.type.name === 'carveMath' && node.attrs.display);
-const comment = node => node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment';
+// Only a comment that ends its line (`%%`) has a place behind a figure's image, not one in braces.
+const comment = node => node.type.name === 'carveInline' && node.attrs.carve?.type === 'comment' && node.attrs.carve.form !== 'braced';
 
 export function figureDepth($pos) {
     const depth = $pos.depth - 1;

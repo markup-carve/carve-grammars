@@ -173,6 +173,11 @@ function allowed(tr, state) {
     tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
         const previous = tr.before.nodeAt(back.map(pos));
         if (!validLine(node, previous) || (node.type.name === 'carveMedia' && holdsOther(node))) valid = false;
+        // A formula over several lines cannot have a caption.
+        if (node.type.name === 'carveCaptioned' && previous?.type === node.type) {
+            const lines = ({ firstChild }) => (firstChild.firstChild?.type.name === 'carveMath' ? firstChild.firstChild.attrs.value : '')?.includes('\n');
+            if (lines(node) && !lines(previous)) valid = false;
+        }
         // A command can make the image's line a paragraph before it writes into it.
         if (node.type.name === 'carveCaptioned' && previous?.type === node.type && previous.firstChild.type.name === 'carveMedia' && node.firstChild.type.name === 'paragraph') {
             const { content } = node.firstChild;
