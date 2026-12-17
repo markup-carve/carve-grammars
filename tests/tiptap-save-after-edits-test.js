@@ -35,6 +35,20 @@ const all = (command, ...args) => (editor) => {
     editor.commands[command](...args)
 }
 
+// An alt text over two lines, as from a host's dialog, has no spelling for an image on a line of its own or in a cell.
+for (const [source, saved] of [
+    ['![a](a.png)\n', '![one two](a.png)\n'],
+    ['![a](a.png)\n^ Cap\n', '![one two](a.png)\n^ Cap\n'],
+    ['| ![a](a.png) | b |\n', '| ![one two](a.png) | b |\n'],
+    ['x ![a](a.png) y\n', 'x ![one\ntwo](a.png) y\n'],
+]) {
+    const editor = open(source)
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') editor.commands.setNodeSelection(pos) })
+    editor.commands.updateAttributes('image', { alt: 'one\ntwo' })
+    for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
+    editor.destroy()
+}
+
 // A reference that names a heading. With `source`, a save writes the edited paragraph without the heading.
 {
     const heading = (change) => (editor) => {
