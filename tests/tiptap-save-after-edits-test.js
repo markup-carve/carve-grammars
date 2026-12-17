@@ -42,6 +42,30 @@ const all = (command, ...args) => (editor) => {
     editor.commands[command](...args)
 }
 
+// The field of a block takes the selection and the host's focus events along, and an undo its caret.
+{
+    const editor = open('%% one\n\n%% two\n\nText\n')
+    const log = []
+    editor.on('focus', () => log.push('focus'))
+    editor.on('blur', () => log.push(`blur ${editor.state.doc.child(1).attrs.value}`))
+    editor.commands.selectAll()
+    const field = editor.view.dom.querySelectorAll('textarea.carve-source')[1]
+    field.focus()
+    await null
+    assert.ok(editor.state.selection instanceof NodeSelection && editor.state.selection.from === 1)
+    const write = (value) => { field.value = value; field.dispatchEvent(new window.Event('input', { bubbles: true })) }
+    write('xtwo')
+    editor.commands.undo()
+    assert.deepStrictEqual([field.value, field.selectionStart], ['two', 0])
+    editor.commands.redo()
+    assert.deepStrictEqual([field.value, field.selectionStart], ['xtwo', 1])
+    field.blur()
+    await null
+    assert.deepStrictEqual(log, ['focus', 'blur xtwo'])
+    assert.strictEqual(editor.isFocused, false)
+    editor.destroy()
+}
+
 for (const [name, source, edit, expected] of [
     // Tiptap copies the attributes of what the selection stands in: the document, a list, a code block.
     ['heading over everything', 'Hello *b*.\n\nTwo\n', all('toggleHeading', { level: 1 }), '= Hello *b*.\n\n= Two\n'],

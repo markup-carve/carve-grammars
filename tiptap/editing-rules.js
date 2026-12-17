@@ -28,7 +28,9 @@ function restInCaption(tr, $from, to, mapping) {
 function staysInContext(tr, state) {
     // ProseMirror deletes the selection for a paste without content.
     if (sourceSelected(state) && tr.getMeta('paste') && tr.mapping.mapResult(state.selection.from).deletedAfter) return false;
-    const { $from, $to } = state.selection;
+    // A command names the range it replaces where that is not the selection.
+    const range = tr.getMeta('carveRange');
+    const { $from, $to } = range ? { $from: state.doc.resolve(range.from), $to: state.doc.resolve(range.to) } : state.selection;
     // A block insertion can split a title into a shorter title and a body
     // without violating the schema. Keep edits inside the original line.
     if (['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name) && $from.sameParent($to)) {
@@ -145,6 +147,16 @@ function clipboardParser(editor) {
     return own;
 }
 
+/** Whether all an edit does is delete the line break before a figure's comment, which the repair would put back as an undo step. */
+function onlyBreak(tr) {
+    const [step] = tr.steps;
+    if (tr.steps.length !== 1 || !(step instanceof ReplaceStep) || step.slice.size || step.to - step.from !== 1) return false;
+    const $at = tr.before.resolve(step.from);
+    if ($at.parent.type.name !== 'carveMedia' || $at.nodeAfter?.type.name !== 'carveSoftBreak') return false;
+    const next = $at.parent.maybeChild($at.index() + 1);
+    return Boolean(next) && next.type.name !== 'carveSoftBreak';
+}
+
 function allowed(tr, state) {
     // The kit's own repairs follow an edit that was allowed.
     if (!tr.docChanged || isHistoryTransaction(tr) || tr.getMeta('carveWrapperRepair') || tr.getMeta('carveFigureRepair')) return true;
@@ -154,7 +166,7 @@ function allowed(tr, state) {
     // A document replacement (setContent) is independent of the old cursor.
     if (tr.getMeta('carveSetContent')) return true;
     if (tr.getMeta('preventUpdate') !== undefined && tr.steps[0]?.from === 0 && tr.steps[0].to === tr.before.content.size) return true;
-    if (!staysInContext(tr, state)) return false;
+    if (onlyBreak(tr) || !staysInContext(tr, state)) return false;
     if (losesAtomsToCode(tr, state, start, end.b)) return false;
     const back = tr.mapping.invert();
     let valid = true;

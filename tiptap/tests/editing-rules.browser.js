@@ -810,6 +810,23 @@ check('%% one\n\n%% two\n\nText\n', ({ commands }) => {
     commands.setNodeSelection(1);
     commands.insertContentAt({ from: 0, to: 2 }, { type: 'horizontalRule' });
 }, '***\n\nText\n');
+// A range a command names can reach from a figure's image into its caption, wherever the caret is.
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
+    const [image] = positions('image');
+    commands.setTextSelection(image + 1);
+    commands.insertContentAt({ from: image, to: positions('text', 'Cap')[0] + 1 }, 'Z');
+}, 'Zap\n\nBody\n');
+// The line break before a figure's comment stays, and the press is no undo step.
+check('![a](a.png)\n%% why\n^ Cap\n\nBody\n', ({ editor, positions, commands, key }) => {
+    commands.setTextSelection(positions('text', 'Cap')[0] + 3);
+    commands.insertContent('Z');
+    commands.setTextSelection(positions('carveSoftBreak')[0] + 1);
+    const { doc } = editor.state;
+    editor.view.dispatch(editor.state.tr.delete(positions('carveSoftBreak')[0], positions('carveSoftBreak')[0] + 1));
+    key('Backspace');
+    if (editor.state.doc !== doc) throw Error('the line break is an edit');
+    commands.undo();
+});
 // Safari names the field of a selected block as the target of a copy or cut, also without the focus in it.
 for (const [source, type] of [['%% one\n\nText\n', 'carveComment'], ['---\ntitle: T\n---\n\nText\n', 'carveFrontmatter']]) {
     for (const name of ['copy', 'cut']) {

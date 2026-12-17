@@ -105,9 +105,28 @@ export function sourceField({ node, editor, getPos }, label) {
         current = updated;
         const value = sourceText(current);
         // Setting the value moves the caret, so only a change from outside sets it.
-        if (field.value !== value) field.value = value;
+        if (field.value !== value) {
+            const old = field.value;
+            const focused = field.matches(':focus');
+            field.value = value;
+            // An undo leaves the caret where the text changed.
+            if (focused) {
+                let same = 0;
+                while (same < Math.min(old.length, value.length) && old.at(-1 - same) === value.at(-1 - same)) same++;
+                let start = 0;
+                while (start < Math.min(old.length, value.length) - same && old[start] === value[start]) start++;
+                field.setSelectionRange(Math.max(start, value.length - same), Math.max(start, value.length - same));
+            }
+        }
         field.rows = Math.max(1, value.replace(/\n$/, '').split('\n').length);
         field.readOnly = !editor.isEditable;
+    };
+    /** Tells the host about the focus as Tiptap does for the text. */
+    const report = (name, event) => {
+        const focused = name === 'focus';
+        if (editor.isFocused === focused) return;
+        editor.isFocused = focused;
+        editor.view.dispatch(editor.state.tr.setMeta(name, { event }).setMeta('addToHistory', false));
     };
     const leave = (side) => {
         const pos = position();
@@ -121,13 +140,27 @@ export function sourceField({ node, editor, getPos }, label) {
         edited = false;
     };
     // What is done next in the document is an undo step of its own. Not in the event itself, which the view can cause.
-    field.addEventListener('blur', () => queueMicrotask(() => {
-        if (edited && field.isConnected && !editor.isDestroyed) editor.view.dispatch(closeHistory(editor.state.tr));
-        edited = false;
-    }));
-    field.addEventListener('focus', () => {
+    field.addEventListener('blur', (event) => {
+        // Hosts save when the editor loses the focus, which a field of it does not mean to the view.
+        const left = !editor.view.dom.contains(event.relatedTarget);
+        queueMicrotask(() => {
+            if (editor.isDestroyed) return;
+            if (edited && field.isConnected) editor.view.dispatch(closeHistory(editor.state.tr));
+            edited = false;
+            if (left) report('blur', event);
+        });
+    });
+    field.addEventListener('focus', (event) => {
         field.readOnly = !editor.isEditable;
         entered = true;
+        // Commands act on the selection, so it follows the focus.
+        queueMicrotask(() => {
+            const pos = position();
+            if (editor.isDestroyed || pos === null || !field.matches(':focus')) return;
+            const { selection, doc, tr } = editor.state;
+            if (!(selection instanceof NodeSelection && selection.from === pos)) editor.view.dispatch(tr.setSelection(NodeSelection.create(doc, pos)).setMeta('addToHistory', false));
+            report('focus', event);
+        });
     });
     // The editor can turn read-only while the field has the focus.
     const sync = () => { if (field.readOnly === editor.isEditable) render(); };

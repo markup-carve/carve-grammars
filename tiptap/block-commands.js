@@ -203,6 +203,7 @@ export const CarveBlockCommands = Extension.create({
                     if (props.dispatch && props.editor.options.emitContentError) stock.insertContentAt(position, content, options)({ ...props, tr: EditorState.create({ doc }).tr });
                     return true;
                 }
+                if (inline && !outside && !props.tr.docChanged && position.from < position.to) props.tr.setMeta('carveRange', position);
                 if (!outside) return stock.insertContentAt(position, content, options)(props);
                 if (!props.dispatch) return true;
                 const { tr } = props;
