@@ -1,3 +1,4 @@
+import { getTextBetween, getTextSerializersFromSchema } from '@tiptap/core';
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
@@ -164,6 +165,42 @@ export const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatte
 
 /** Whether deleting up to `$to` would join the rest of a comment, raw block or frontmatter into visible text. */
 export const exposesHidden = ($to) => hidden.has($to.parent.type.name) && $to.parentOffset < $to.parent.content.size;
+
+/** Pastes a line into each selected cell. prosemirror-tables would put new cells there, without their type and attributes. */
+export function pasteIntoCells(view, slice) {
+    const { selection, schema, tr } = view.state;
+    if (!(selection instanceof CellSelection) || slice.content.firstChild?.type.spec.tableRole) return false;
+    if (!slice.size) return true;
+    const content = inlineContent(slice.content, schema, slice.openStart);
+    const selected = [];
+    selection.forEachCell((cell, pos) => selected.push([cell, pos]));
+    for (const [cell, pos] of selected.reverse()) {
+        const line = cell.firstChild.type.name === 'paragraph' ? cell.firstChild.copy(content) : schema.nodes.paragraph.create(null, content);
+        tr.replaceWith(pos + 1, pos + cell.nodeSize - 1, line);
+    }
+    view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
+    return true;
+}
+
+/** The plain text of a copy without the comments, raw blocks and frontmatter in it, or null when it holds nothing else. */
+export function copiedText(slice, { schema, options }) {
+    let found = false;
+    const visible = (fragment) => {
+        const out = [];
+        fragment.forEach((node) => {
+            if (hidden.has(node.type.name)) found = true;
+            else out.push(node.isLeaf ? node : node.copy(visible(node.content)));
+        });
+        return Fragment.from(out);
+    };
+    const content = visible(slice.content);
+    if (!found) return null;
+    const { blockSeparator } = options.coreExtensionOptions?.clipboardTextSerializer ?? {};
+    const text = getTextBetween(schema.topNodeType.create(null, content), { from: 0, to: content.size }, {
+        ...(blockSeparator === undefined ? {} : { blockSeparator }), textSerializers: getTextSerializersFromSchema(schema),
+    });
+    return text.trim() ? text : null;
+}
 
 export function pasteLine(view, slice) {
     const { selection, schema, tr } = view.state;

@@ -4,6 +4,11 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- Text pasted over selected table cells goes into them in the Tiptap kit. The cells used to be replaced, so a header cell became a body cell, and alignment, ids and classes were lost.
+- The plain text of a copy from the Tiptap editor leaves out comments, raw blocks and frontmatter, unless nothing else was copied.
+
 ## [0.2.7] - 2026-12-17
 
 The Tiptap kit works on Tiptap 2 again and keeps more content when you paste and edit around figures, quotes and lists.

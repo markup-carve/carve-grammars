@@ -988,6 +988,25 @@ check('![a](a.png)\n^ Caption\n\nAfter\n\n> %% Secret note\n', ({ positions, com
     if (view.state.doc.child(0).textContent.includes('Secret')) throw Error('the comment is visible');
     commands.undo();
 });
+// The selected cells keep their type, alignment and attributes, and one undo takes the paste back.
+for (const [html, text, output] of [['', 'X\nY', 'X Y'], ['<p>X <b>y</b></p>', 'X y', 'X *y*'], ['<ul><li>X</li></ul>', 'X', 'X']]) {
+    check('|= A |={>} B |\n| 1 |{#x .y} 2 |\n', ({ positions, commands, paste }) => {
+        commands.setCellSelection({ anchorCell: positions('tableHeader')[0], headCell: positions('tableCell')[1] });
+        paste(html, text);
+    }, `|= ${output} |={>} ${output} |\n| ${output} |{#x .y} ${output} |\n`);
+}
+check('|= A |= B |\n| 1 | 2 |\n', ({ positions, commands, paste }) => {
+    commands.setCellSelection({ anchorCell: positions('tableHeader')[0], headCell: positions('tableHeader')[1] });
+    paste('', 'X');
+    commands.undo();
+});
+// Copied text leaves out what readers do not see, unless that is all there is.
+check('---\ntitle: T\n---\n\nOne\n\n%% secret\n\n- a\n\n  %% inner\n\n  b\n\n```=html\n<b>r</b>\n```\n\nTwo\n', ({ view, copy, positions }) => {
+    const [html, text] = copy(0, view.state.doc.content.size);
+    if (text.trim().split(/\n+/).join() !== 'One,a,b,Two') throw Error(JSON.stringify(text));
+    if (!html.includes('secret')) throw Error('the comment is gone from the copy');
+    if (copy(positions('carveComment')[0])[1] !== 'secret') throw Error('a comment copied alone has no text');
+});
 check('| abc | def |\n\n%% hidden\n', ({ positions, view, copy, paste }) => {
     const clipboard = copy(positions('carveComment')[0]);
     view.dispatch(view.state.tr.setSelection(CellSelection.create(view.state.doc, ...positions('tableCell'))));
