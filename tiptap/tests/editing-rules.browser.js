@@ -1049,6 +1049,40 @@ check('- One\n\n  %% secret\n\n  Two\n', ({ copy, positions }) => {
     const text = copy(positions('text', 'One')[0] + 1, positions('text', 'Two')[0] + 2)[1];
     if (text !== 'ne\n\nTw') throw Error(JSON.stringify(text));
 });
+for (const wrapped of ['> %% secret', '- %% secret']) {
+    check(`One\n\n${wrapped}\n\nTwo\n`, ({ copy, positions }) => {
+        const text = copy(positions('text', 'One')[0], positions('text', 'Two')[0] + 3)[1];
+        if (text !== 'One\n\nTwo') throw Error(JSON.stringify(text));
+    });
+}
+{
+    const load = (source) => new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+    const cellsOf = (editor) => {
+        const found = [];
+        editor.state.doc.descendants((node, pos) => { if (node.type.name === 'tableCell') found.push(pos); });
+        return found;
+    };
+    const move = (from, to) => {
+        const clipboardData = new DataTransfer();
+        from.view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+        to.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        return serializeToCarve(to.getJSON(), { engine });
+    };
+    const target = load('| 1 | 2 |\n| 3 | 4 |\n');
+    target.commands.setCellSelection({ anchorCell: cellsOf(target)[0], headCell: cellsOf(target)[3] });
+    const whole = load('| A | B |\n| C | D |\n');
+    whole.commands.insertContentAt(whole.state.doc.content.size, { type: 'paragraph' });
+    whole.commands.selectAll();
+    const pasted = move(whole, target);
+    if (pasted !== '| A | B |\n| C | D |\n') throw Error(pasted);
+    const named = load('| A |{#x} B |\n');
+    named.commands.setCellSelection({ anchorCell: cellsOf(named)[0], headCell: cellsOf(named)[1] });
+    const image = load('![i](i.png){#x} t\n');
+    image.commands.setNodeSelection(1);
+    const kept = move(image, named);
+    if (!/\|\{#x\} !\[i\]\(i\.png\) \|/.test(kept) || kept.match(/#x/g).length !== 1) throw Error(kept);
+    for (const editor of [target, whole, named, image]) editor.destroy();
+}
 check('> | Alpha | Beta |\n\n|= A |={>} B |\n', ({ copy, commands, paste, positions }) => {
     const clipboard = copy(positions('text', 'Alpha')[0] + 1, positions('text', 'Beta')[0] + 2);
     const [, cell] = positions('tableHeader');
