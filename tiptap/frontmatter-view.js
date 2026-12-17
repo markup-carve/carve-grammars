@@ -1,4 +1,4 @@
-import { sourceField } from './source-view.js';
+import { controlEvent, sourceField } from './source-view.js';
 
 /*
  * Quick fields above the frontmatter text: one input per configured key, read from and written to the
@@ -249,7 +249,7 @@ export function frontmatterView(fields, labels) {
                 render();
                 return true;
             },
-            stopEvent: (event) => event.target === text.field || chrome.contains(event.target),
+            stopEvent: (event) => controlEvent(text.field, event) || controlEvent(chrome, event),
             ignoreMutation: () => true,
             destroy: text.destroy,
         };

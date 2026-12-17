@@ -792,6 +792,36 @@ check(figure, ({ positions, commands, view }) => {
     view.dom.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true }));
     view.dom.dispatchEvent(new window.CompositionEvent('compositionend', { bubbles: true }));
 });
+// Safari names the field of a selected block as the target of a copy or cut, also without the focus in it.
+for (const [source, type] of [['%% one\n\nText\n', 'carveComment'], ['---\ntitle: T\n---\n\nText\n', 'carveFrontmatter']]) {
+    for (const name of ['copy', 'cut']) {
+        check(source, ({ view, commands, positions }) => {
+            commands.setNodeSelection(positions(type)[0]);
+            const field = view.dom.querySelector('textarea.carve-source');
+            const send = () => {
+                const data = {};
+                const event = new window.Event(name, { bubbles: true, cancelable: true });
+                event.clipboardData = { clearData() {}, setData(kind, value) { data[kind] = value; } };
+                field.dispatchEvent(event);
+                return data['text/html'];
+            };
+            field.focus();
+            if (send()) throw Error(`${name} in the field of ${type} took the block`);
+            field.blur();
+            if (!send()?.includes('data-carve')) throw Error(`${name} of a selected ${type} copied nothing`);
+        }, name === 'cut' ? 'Text\n' : source);
+    }
+}
+// With another block right behind it, the browser needs a line to write an input method's text in.
+for (const [source, block, lines] of [['%% one\n%% two\n\nText\n', 0, 1], ['%% one\n%% two\n\nText\n', 1, 0], ['%% one\n\nText\n', 0, 0]]) {
+    check(source, ({ view, commands, positions }) => {
+        const count = () => view.dom.querySelectorAll('.carve-insertion-point').length;
+        commands.setNodeSelection(positions('carveComment')[block]);
+        if (count() !== lines) throw Error(`${count()} lines behind block ${block} of ${source}`);
+        commands.setTextSelection(positions('text', 'Text')[0]);
+        if (count()) throw Error('the line stayed');
+    });
+}
 // A host's own parser still reads what is pasted.
 check('Text\n', ({ view, select, paste }) => {
     const parser = ModelParser.fromSchema(view.state.schema);
@@ -1331,6 +1361,19 @@ check('![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
     commands.insertContentAt(range, 'X', { updateSelection: false });
     commands.insertContent('!');
 }, 'X!\n\nBody\n');
+check('![a](a.png)\n^ Cap\n\nBody\n\n%% hid\n', ({ commands, positions }) => {
+    commands.setNodeSelection(positions('image')[0]);
+    commands.insertContentAt({ from: positions('image')[0], to: positions('text', 'Body')[0] + 1 }, 'XYZ', { updateSelection: false });
+    commands.insertContent('!');
+}, 'XYZ!ody\n\n%% hid\n');
+// A step before it in the same command moves the range.
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ editor, positions }) => {
+    const range = { from: positions('image')[0], to: positions('text', 'Body')[0] + 1 };
+    editor.commands.command(({ tr, commands }) => {
+        tr.insert(0, editor.schema.nodes.paragraph.create(null, editor.schema.text('First')));
+        return commands.insertContentAt({ from: range.from + 7, to: range.to + 7 }, 'X');
+    });
+}, 'First\n\nXody\n');
 // The part of a caption that was not selected stays, also when the new text is the letter that went.
 for (const [content, expected] of [['C', 'Cap'], ['X', 'Xap'], [{ type: 'carveMath', attrs: { display: false, value: 'x' } }, '$`x`\n\nap']]) {
     check('![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {

@@ -71,7 +71,9 @@ function inlines(value, { schema, options }, { parseOptions, errorOnInvalidConte
 /** Inserts over a range that starts in a figure and ends in the text of what follows it, as a paste there. */
 function insertAcross({ state, tr, dispatch }, { from, to }, content, inline, { updateSelection = true, applyInputRules, applyPasteRules } = {}) {
     if (from === undefined) return false;
-    const { doc, schema } = state;
+    const { schema } = state;
+    // Not the state's: an earlier step of the same command can have changed the document.
+    const { doc } = tr;
     const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
     if (to <= $from.after(figureDepth($from)) || !$to.parent.isTextblock) return false;
     if (!dispatch) return true;
@@ -98,7 +100,10 @@ function insertAcross({ state, tr, dispatch }, { from, to }, content, inline, { 
                 // a place in it counts from the block's end.
                 return pos < to || (pos === to && selection.from < to) ? caret : moved.map($to.after()) - 1 - ($to.end() - pos);
             };
-            if (selection instanceof NodeSelection && (kept(selection.from) || (selection.from >= to && selection.from < $to.end()))) tr.setSelection(NodeSelection.create(tr.doc, place(selection.from)));
+            // A selected node that was replaced, as a whole or in part, leaves the caret where the new content ends.
+            const replaced = selection.from >= $from.before(figureDepth($from)) && !kept(selection.from) && selection.from < to;
+            if (selection instanceof NodeSelection && replaced) tr.setSelection(TextSelection.create(tr.doc, caret));
+            else if (selection instanceof NodeSelection && (kept(selection.from) || (selection.from >= to && selection.from < $to.end()))) tr.setSelection(NodeSelection.create(tr.doc, place(selection.from)));
             else if (!(selection instanceof TextSelection)) tr.setSelection(selection.map(tr.doc, moved));
             else tr.setSelection(TextSelection.between(tr.doc.resolve(place(selection.anchor)), tr.doc.resolve(place(selection.head))));
         },
@@ -192,7 +197,7 @@ export const CarveBlockCommands = Extension.create({
                 const position = over ? behindSource(props.tr) : given;
                 const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor, options);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
-                const { state: { doc } } = props;
+                const { doc } = props.tr;
                 if (inline?.size && insertAcross(props, position, content, inline, options)) {
                     // The stock command, run on a copy, reports content the schema does not know.
                     if (props.dispatch && props.editor.options.emitContentError) stock.insertContentAt(position, content, options)({ ...props, tr: EditorState.create({ doc }).tr });

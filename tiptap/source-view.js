@@ -1,5 +1,6 @@
 import { closeHistory } from '@tiptap/pm/history';
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 /*
  * The text field of a block that readers do not see (a comment, raw output, frontmatter). The text is the
@@ -34,6 +35,18 @@ export function writeBehindSource(view, text) {
     if (!openBehindSource(tr, text)) return false;
     view.dispatch(tr.scrollIntoView());
     return true;
+}
+
+/** An unseen line behind a selected block with no text next to it. Without one the browser drops what an input method writes. */
+export function insertionPoint({ doc, selection }) {
+    if (!sourceSelected({ selection }) || selection.$to.nodeAfter?.isTextblock) return null;
+    return DecorationSet.create(doc, [Decoration.widget(selection.to, () => {
+        const line = document.createElement('span');
+        line.className = 'carve-insertion-point';
+        Object.assign(line.style, { position: 'absolute', width: '1px', overflow: 'hidden', opacity: '0', pointerEvents: 'none' });
+        line.appendChild(document.createElement('br'));
+        return line;
+    }, { side: -1, raw: true, ignoreSelection: true, key: 'carve-insertion-point' })]);
 }
 
 /** Pastes behind a selected block instead of over it. */
@@ -156,6 +169,12 @@ export function sourceField({ node, editor, getPos }, label) {
     return { field, commit, render, destroy: () => editor.off('update', sync) };
 }
 
+/** Whether an event is for a control in `element`. With the whole block selected, Safari reports a copy as one of its field, which has no focus then. */
+export function controlEvent(element, event) {
+    if (!element.contains(event.target)) return false;
+    return !/^(?:copy|cut|paste|beforeinput|key|composition)/.test(event.type) || element.contains(element.getRootNode().activeElement);
+}
+
 /** The NodeView of a comment or raw block: its `<pre>` with the field in it. */
 export function sourceView(className, label) {
     return (props) => {
@@ -174,7 +193,7 @@ export function sourceView(className, label) {
                 render(updated);
                 return true;
             },
-            stopEvent: (event) => event.target === field,
+            stopEvent: (event) => controlEvent(field, event),
             ignoreMutation: () => true,
             destroy,
         };

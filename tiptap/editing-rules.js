@@ -8,7 +8,7 @@ import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, nestedGrou
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
-import { pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
+import { insertionPoint, pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
@@ -332,6 +332,7 @@ export const CarveEditingRules = Extension.create({
                 clipboardParser: clipboardParser(this.editor),
                 transformPasted,
                 clipboardTextSerializer: (slice) => copiedText(slice, this.editor),
+                decorations: insertionPoint,
                 // A copied caption number carries the number it shows now, for a paste that writes it as text.
                 transformCopied(slice, view) {
                     const numbers = displayedCaptionNumbers(view.state.doc);
