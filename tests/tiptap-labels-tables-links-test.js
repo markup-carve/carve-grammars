@@ -91,6 +91,18 @@ check('|= A |\n| 1 | 2 | 3 |\n', ({ at, editor }) => {
     editor.commands.deleteRange({ from: third, to: third + 1 })
     return '|= A |\n| 1 |{>} 2 | 3 |\n'
 })
+check('| A | B | C |\n| X |\n', ({ at, editor }) => {
+    const cells = []
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'tableCell') cells.push(pos) })
+    editor.commands.insertContentAt(cells[5] + 2, 'Z')
+    editor.commands.insertContentAt(cells[4] + 2, 'Y')
+    at('B')
+    assert.ok(editor.commands.alignColumn('right'))
+    editor.commands.deleteRange({ from: cells[4] + 2, to: cells[4] + 3 })
+    at('B')
+    assert.ok(editor.commands.alignColumn('center'))
+    return '| A |{~} B | C |\n| X |{~} | Z |\n'
+})
 check('|= A |= B |= C |\n| X |\n', ({ at, editor }) => {
     const cells = []
     editor.state.doc.descendants((node, pos) => { if (node.type.name === 'tableCell') cells.push(pos) })
