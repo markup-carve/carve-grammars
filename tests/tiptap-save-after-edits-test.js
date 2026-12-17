@@ -259,13 +259,19 @@ for (const [included, note, address] of [['x [^m]\n\n[^m]: # rt\n\n[^m]: # Foo\n
     assert.ok(saved.includes(`(#${address})`) && !saved.includes('#undefined'), saved)
 }
 // A reference to nothing whose name holds a note keeps showing as text: its edited text becomes its name.
-{
-    const source = 'x [foo [^n]][] y\n\n[^n]: Hey\n'
-    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"foo "', '"text":"edited"'))
+for (const [source, text, line] of [
+    ['x [foo [^n]][] y\n\n[^n]: Hey\n', 'edited', 'x [edited[^n]][] y'],
+    ['x [foo [^n]][] y\n\n[^n]: Hey\n', ' edited', 'x [ edited[^n]][] y'],
+    ['x [foo [^n]][] y\n\n[^n]: see [a][]\n\n[a]: /url\n', 'edited', 'x [edited[^n]][] y'],
+    // A name that would find the heading is written as text.
+    ['= edited\n\nx [foo [^n]][] y\n\n[^n]: Hey\n', 'edited', 'x \\[edited[^n]]\\[] y'],
+]) {
+    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"foo "', `"text":${JSON.stringify(text)}`))
     for (const options of [{ engine }, { engine, source }]) {
         const saved = serializeToCarve(json, options)
-        assert.ok(saved.startsWith('x [edited[^n]][] y\n'), saved)
-        assert.ok(!JSON.stringify(engine.parse(saved).children[0]).includes('"href"'))
+        const paragraph = engine.parse(saved).children.find((block) => JSON.stringify(block).includes('"x '))
+        assert.ok(saved.split('\n').includes(line), saved)
+        assert.ok(!JSON.stringify(paragraph).includes('"href"'), saved)
     }
 }
 // A no-break space is no space to a name.

@@ -677,17 +677,49 @@ function nameReferences(engine, tree, diagnostics, options) {
         .filter((node) => ['collapsed', 'shortcut'].includes(node.refForm) && !named(node) && refused(node));
     // A reference to nothing shows as its text; with a name the full form cannot hold, the text becomes its name.
     const collapse = (node) => {
-        const notes = (tree.children ?? []).filter(({ type }) => type === 'footnote');
+        // Inside a line, with a short definition of each note it names.
+        const notes = [...new Set(nodesOf('footnote_ref', node.children).map(({ key }) => key))]
+            .map((key) => ({ type: 'footnote', key, namespace: 'footnote', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'x' }] }] }));
+        const inline = { type: 'paragraph', children: [{ type: 'text', value: 'x' }, { type: 'link', href: 'u', children: node.children }] };
         let key;
         try {
-            const [line] = engine.write({ ...tree, children: [{ type: 'paragraph', children: node.children }, ...notes] }, options).split('\n\n');
-            key = linksOf(engine.parse(`[${line}][]\n`, options?.parse).children ?? [])[0]?.key;
+            const label = /^x\[([^]*)\]\(u\)$/.exec(engine.write({ ...tree, children: [inline, ...notes] }, options).split('\n\n')[0])?.[1];
+            key = label === undefined ? undefined : linksOf(engine.parse(`[${label}][]\n`, options?.parse).children ?? [])[0]?.key;
         } catch {
             return false;
         }
         if (typeof key !== 'string') return false;
+        const old = { key: node.key, refForm: node.refForm };
         Object.assign(node, { key, refForm: 'collapsed' });
-        return !refused(node);
+        if (refused(node)) {
+            Object.assign(node, old);
+            return false;
+        }
+        if (!resolves(node)) return true;
+        // Its new name would find a target: it is written as the text it shows.
+        Object.assign(node, old);
+        const parent = (function find(value) {
+            if (value === null || typeof value !== 'object') return undefined;
+            if (Array.isArray(value) && value.includes(node)) return value;
+            for (const item of Array.isArray(value) ? value : Object.values(value)) {
+                const found = find(item);
+                if (found) return found;
+            }
+            return undefined;
+        })(tree.children);
+        if (!parent) return false;
+        const at = parent.indexOf(node);
+        parent.splice(at, 1, { type: 'text', value: '[' }, ...node.children, { type: 'text', value: '][]' });
+        return true;
+    };
+    // Whether the name finds a target in the document.
+    const resolves = (node) => {
+        try {
+            const read = engine.parse(engine.write(tree, options), options?.parse);
+            return linksOf([read]).some((link) => link.key === node.key && link.href !== undefined);
+        } catch {
+            return true;
+        }
     };
     let changed = false;
     for (const node of renamed) {
