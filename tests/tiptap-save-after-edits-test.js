@@ -267,9 +267,10 @@ for (const editingRules of [true, false]) {
     editor.destroy()
 }
 
-// An alt text over two lines, as from a host's dialog, has no spelling for an image on a line of its own or in a cell.
+// An alt text over two lines, as from a host's dialog, has no spelling above a caption or in a cell.
 for (const [source, saved] of [
-    ['![a](a.png)\n', '![one two](a.png)\n'],
+    ['![a](a.png)\n', '![one\ntwo](a.png)\n'],
+    ['- ![a](a.png)\n', '- ![one\n  two](a.png)\n'],
     ['![a](a.png)\n^ Cap\n', '![one two](a.png)\n^ Cap\n'],
     ['| ![a](a.png) | b |\n', '| ![one two](a.png) | b |\n'],
     ['x ![a](a.png) y\n', 'x ![one\ntwo](a.png) y\n'],
@@ -283,7 +284,11 @@ for (const [source, saved] of [
 
 // Only the image changes, also when the writer refuses the whole document for it.
 for (const [source, alt, saved] of [
-    ['{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![a](a.png)\n', 'one\n\ntwo', '{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![one two](a.png)\n'],
+    ['{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![a](a.png)\n', 'one\n\ntwo', '{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![one\ntwo](a.png)\n'],
+    ['![a](a.png)\n', 'a\n| q |\nb', '![a | q | b](a.png)\n'],
+    ['::: note "![a](a.png)"\nBody.\n:::\n', 'a\nb', '::: note "![a b](a.png)"\nBody.\n:::\n'],
+    ['::: |\nx ![a](a.png) y\n:::\n', 'a\nb', '::: |\nx ![a b](a.png) y\n:::\n'],
+    ['| b |\n^ ![a](a.png)\n', 'a\n| q |\nb', '| b |\n^ ![a | q | b](a.png)\n'],
     ['x ![a](a.png) y\n', 'one\n  two\n\nthree', 'x ![one\ntwo\nthree](a.png) y\n'],
     // A line that would start a table, also only with the text behind the image.
     ['x ![a](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| b', 'x ![a | b](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
@@ -308,10 +313,16 @@ for (const [source, edit, saved] of [
     ['x ![a](a.png) y ![c\nd](b.png) z\n', ([first]) => { first.attrs.alt = 'a\n| q |\nb' }, 'x ![a | q | b](a.png) y ![c\nd](b.png) z\n'],
     ['x ![a](a.png) |\n![c\nd](b.png) y\n', ([first]) => { first.attrs.alt = 'a\n| b' }, 'x ![a | b](a.png) |\n![c\nd](b.png) y\n'],
     ['`a` x\n\nx ![e](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', ([first], code) => { first.attrs.alt = 'e\n| f'; code.text = 'a\n\nb' }, '`a\nb` x\n\nx ![e | f](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
-    ['`a` ![c\nd](a.png) x\n\n![b](b.png)\n', ([, second], code) => { second.attrs.alt = 'a\nb'; code.text = 'a\n\nb' }, '`a\nb` ![c\nd](a.png) x\n\n![a b](b.png)\n'],
+    ['x ![e](c) |\n![a\n| b](a) ![c\nd](b) |\n', ([first]) => { first.attrs.alt = 'e\n| f' }, 'x ![e | f](c) |\n![a\n| b](a) ![c\nd](b) |\n'],
+    ['![a](x)\n\nx ![a](x) |\n', ([first, second]) => { first.attrs.alt = 'a\n| q |\nb'; second.attrs.alt = 'a\n| b' }, '![a | q | b](x)\n\nx ![a | b](x) |\n'],
+    ['[a][] ![a](x) |\n\n[a]: https://x\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '[a][] ![a | b](x) |\n\n[a]: https://x\n'],
+    ['![c\n| d](x) `x\ny` |\n\n| ![a](b) |\n', ([, second]) => { second.attrs.alt = 'a\nb' }, '![c\n| d](x) `x\ny` |\n\n| ![a b](b) |\n'],
+    ['![a](x) ![c\n| d](b) `a\nb` | x\n', ([first]) => { first.attrs.alt = 'a\n\nb' }, '![a\nb](x) ![c\n| d](b) `a\nb` | x\n'],
+    ['`a` ![c\nd](a.png) x\n\n![b](b.png)\n', ([, second], code) => { second.attrs.alt = 'a\nb'; code.text = 'a\n\nb' }, '`a\nb` ![c\nd](a.png) x\n\n![a\nb](b.png)\n'],
 ]) {
     const json = carveToProseMirror(source, { engine })
-    const nodes = json.content.flatMap(({ content }) => content)
+    const leaves = (node) => (node.content ? node.content.flatMap(leaves) : [node])
+    const nodes = leaves(json)
     edit(nodes.filter(({ type }) => type === 'image'), nodes[0])
     for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(json, options), saved)
 }
@@ -321,6 +332,26 @@ for (const [source, edit, saved] of [
     const json = carveToProseMirror('`a` ![one\ntwo](a.png) x\n', { engine })
     json.content[0].content[0].text = 'a\n\nb'
     assert.match(serializeToCarve(json, { engine }), /!\[one\ntwo\]/)
+}
+
+// An image whose alt text is the name of its reference keeps the reference when the text changes.
+for (const [source, saved] of [
+    ['![r][]\n\n[r]: /u\n', '![new][r]\n\n[r]: /u\n'],
+    ['![r]\n\n[r]: /u\n', '![new][r]\n\n[r]: /u\n'],
+    ['x ![a\\*b][] y\n\n[a\\*b]: /u\n', 'x ![new][a\\*b] y\n\n[a\\*b]: /u\n'],
+]) {
+    const editor = open(source)
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), source)
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') editor.commands.setNodeSelection(pos) })
+    editor.commands.updateAttributes('image', { alt: 'new' })
+    for (const options of [{ engine }, { engine, source }]) assert.strictEqual(serializeToCarve(editor.getJSON(), options), saved)
+    editor.destroy()
+}
+// A no-break space is no space to a name.
+{
+    const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })
+    json.content[0].content.find(({ type }) => type === 'image').attrs.alt = 'a\u00a0b'
+    assert.strictEqual(serializeToCarve(json, { engine }), 'x ![a\u00a0b][a b] y\n\n[a b]: /u\n')
 }
 
 // A reference that names a heading. With `source`, a save writes the edited paragraph without the heading.

@@ -60,12 +60,21 @@ for (const loaded of [
     tree(undefined, node, { type: 'text', value: ' ' }),
     tree(undefined, node, { type: 'text', value: ' ', id: 'n' }),
     tree(undefined, { type: 'text', value: ' ' }, node),
-    tree('image', { ...node, alt: 'a\nb' }),
-    tree('math', { type: 'math', display: true, value: 'x\ny' }),
     tree('image', node, { type: 'soft_break' }, { type: 'comment', form: 'braced', value: 'c' }),
     tree(undefined, { type: 'text', value: ' ' }, node, { type: 'soft_break' }, { type: 'comment', form: 'braced', value: 'c' }),
     tree(undefined, { type: 'math', display: true, value: 'x' }),
 ]) assert.deepEqual(proseMirrorToTree(treeToProseMirror(loaded)).children, loaded.children)
+
+// Over several lines an image or formula is inline content, whatever role the paragraph had (C2-B-197, C2-B-198).
+for (const [role, child] of [['image', { ...node, alt: 'a\nb' }], ['math', { type: 'math', display: true, value: 'x\ny' }]]) {
+    assert.deepEqual(proseMirrorToTree(treeToProseMirror(tree(role, child))).children, tree(undefined, child).children)
+}
+assert.equal(save(doc(image('x', 'a \r\n\n\tb'))), '![a\nb](x)\n')
+// A caption needs the role, also above a block image.
+const underCaption = (child) => doc({ type: 'carveCaptioned', content: [child, { type: 'carveCaption', content: [paragraph(text('C'))] }] })
+assert.equal(save(underCaption(image('x', 'a\nb'))), '![a b](x)\n^ C\n')
+// An escaped space stays.
+assert.equal(save(load('![a\\ \nb](x)\n')), '![a\\ \nb](x)\n')
 
 // The rest of such a paragraph is tidied like any other.
 const replaced = treeToProseMirror(tree('image', node, { type: 'soft_break' }, { type: 'comment', form: 'braced', value: 'c' }))
