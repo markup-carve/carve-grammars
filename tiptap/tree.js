@@ -334,7 +334,10 @@ function saveMapped(pm, entry, position, ctx, ptr) {
 function saveMappedMark(mark, entry) {
     if (entry.as === undefined) {
         if (typeof entry.toTree !== 'function') throw new TypeError(`proseMirrorToTree: the mapping of the ProseMirror mark "${mark.type}" has no toTree`);
-        return { ...entry.toTree(mark), children: [] };
+        const node = { ...entry.toTree(mark), children: [] };
+        // As in `markNode`: an empty address of a reference is none.
+        if (node.type === 'link' && node.key !== undefined && node.href === '') delete node.href;
+        return node;
     }
     return { type: 'span', attrs: mappedAttrs(entry, mark.attrs), children: [] };
 }

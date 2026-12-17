@@ -444,8 +444,8 @@ function writeWritable(engine, tree, options) {
 }
 
 /**
- * `engine.write(tree)`, with the references whose heading an edit took away. One whose key still names a heading gets
- * the address of that heading. Another becomes an inline link to the address it had. Repairs `tree` in place.
+ * `engine.write(tree)`, with the references whose heading an edit took away. One whose key still names a heading
+ * stays. Another becomes an inline link to the address it had. Repairs `tree` in place.
  * Only a parser tells the two apart.
  */
 function writeSpellable(engine, tree, { write: options, parse, loaded }, original) {
@@ -463,7 +463,7 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
     }
     if (lost.size === 0 || typeof engine.parse !== 'function') throw error;
     for (const link of lost.keys()) delete link.href;
-    const addresses = new Map();
+    const named = new Set();
     try {
         // A reference of its own for each key, as the block with the lost one may have no spelling.
         // Its text is code, which no abbreviation of the document applies to.
@@ -472,7 +472,7 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
         }));
         const probe = { ...tree, children: [...tree.children, ...references] };
         for (const { key, href } of linksOf([engine.parse(writeWritable(engine, probe, options), parse)])) {
-            if (key !== undefined && href !== undefined) addresses.set(key, href);
+            if (key !== undefined && href !== undefined) named.add(key);
         }
     } catch {
         for (const [link, href] of lost) link.href = href;
@@ -481,8 +481,8 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
     const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
     const inlined = new Map();
     for (const [link, href] of lost) {
-        link.href = loaded.has(link) || before.has(`${link.key}\n${href}`) ? addresses.get(link.key) : undefined;
-        if (link.href !== undefined) continue;
+        // The writer derives the address of a heading by rules of its own, so the reference goes without one.
+        if (named.has(link.key) && (loaded.has(link) || before.has(`${link.key}\n${href}`))) continue;
         const { key, namespace, refForm } = link;
         inlined.set(link, { key, namespace, refForm, href });
         for (const field of ['key', 'namespace', 'refForm']) delete link[field];

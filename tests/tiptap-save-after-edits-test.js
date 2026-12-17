@@ -115,6 +115,21 @@ const all = (command, ...args) => (editor) => {
         const source = '\n\n# Head\n\nx [t][Head] end\n\n\n'
         assert.strictEqual(serializeToCarve(carveToProseMirror(source, { engine, mapping }), { engine, mapping, source }), source)
     }
+    // An empty one is none either.
+    {
+        const mapping = { marks: { ref: {
+            fromTree: (node) => (node.type === 'link' ? { type: 'ref', attrs: { link: { ...node, children: null } } } : null),
+            toTree: (mark) => ({ ...mark.attrs.link, href: '' }),
+        } } }
+        const source = 'x [t][Head]\n\n[Head]: /path\n'
+        for (const options of [{ engine, mapping }, { engine, mapping, source }]) assert.strictEqual(serializeToCarve(carveToProseMirror(source, { engine, mapping }), options), source)
+    }
+    // The host's parse options name a heading other than the writer does.
+    {
+        const parse = { headingIds: 'lower' }
+        const json = JSON.parse(JSON.stringify(carveToProseMirror('{#old}\n# Head\n\nx [Head][]\n', { engine, parse })).replace('"attrs":{"id":"old"},', ''))
+        assert.strictEqual(serializeToCarve(json, { engine, parse }), '= Head\n\nx [Head][]\n')
+    }
     // An emptied address is none, for a reference without a definition too.
     {
         const json = JSON.parse(JSON.stringify(carveToProseMirror('x [k][]\n', { engine })).replace('"href":null', '"href":""'))
