@@ -792,6 +792,24 @@ check(figure, ({ positions, commands, view }) => {
     view.dom.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true }));
     view.dom.dispatchEvent(new window.CompositionEvent('compositionend', { bubbles: true }));
 });
+// Text over a figure's image with `updateSelection: false`: what is typed next follows it, and a selected comment stays so.
+for (const [node, text] of [['image'], ['text', 'Cap'], ['carveInline']]) {
+    check('![a](a.png)\n%% why\n^ Cap\n\nBody\n', ({ editor, commands, positions }) => {
+        const [image] = positions('image');
+        const [at] = positions(node, text);
+        if (text) commands.setTextSelection(at + 1);
+        else commands.setNodeSelection(at);
+        commands.insertContentAt({ from: image, to: image + 1 }, 'abc', { updateSelection: false });
+        if (node === 'carveInline') {
+            if (editor.state.selection.node?.type.name !== node) throw Error(`${editor.state.selection.toJSON().type} instead of the comment`);
+        } else commands.insertContent('!');
+    }, `abc${node === 'carveInline' ? '' : '!'}\n%% why\n\nBody\n`);
+}
+// A range a command names is replaced, also one position before a selected block.
+check('%% one\n\n%% two\n\nText\n', ({ commands }) => {
+    commands.setNodeSelection(1);
+    commands.insertContentAt({ from: 0, to: 2 }, { type: 'horizontalRule' });
+}, '***\n\nText\n');
 // Safari names the field of a selected block as the target of a copy or cut, also without the focus in it.
 for (const [source, type] of [['%% one\n\nText\n', 'carveComment'], ['---\ntitle: T\n---\n\nText\n', 'carveFrontmatter']]) {
     for (const name of ['copy', 'cut']) {

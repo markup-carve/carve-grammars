@@ -105,4 +105,21 @@ for (const content of [[{ type: 'text' }], [null], 'x']) {
     const broken = { type: 'carveComment', content }
     assert.deepStrictEqual(migrateProseMirrorJson(broken).content, content)
 }
+for (const child of [null, { type: 'text' }, {}]) {
+    const line = { type: 'paragraph', content: [{ type: 'image', attrs: { src: 'a.png' } }, child] }
+    assert.deepStrictEqual(migrateProseMirrorJson({ type: 'carveCaptioned', content: [line, { type: 'carveCaption' }] }).content[0], line)
+}
+// A value of another type never gets into an open editor as something its field cannot show.
+for (const value of [null, 5, { a: 1 }]) {
+    const editor = new Editor({ extensions: [CarveKit], content: '<p>x</p>', element: document.createElement('div') })
+    const { warn } = console
+    console.warn = () => {}
+    try {
+        editor.commands.insertContent({ type: 'carveComment', attrs: { value } })
+    } finally {
+        console.warn = warn
+    }
+    assert.match(serializeToCarve(editor.getJSON(), { engine }), /^x$/m)
+    editor.destroy()
+}
 console.log('old editor JSON loads')

@@ -9,6 +9,9 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 const SOURCES = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
 
+/** The block's text. Tiptap 2 lets a host store another type there. */
+export const sourceText = ({ attrs: { value } }) => (typeof value === 'string' ? value : '');
+
 /** Whether a comment, raw block or frontmatter is selected as a whole. */
 export const sourceSelected = ({ selection }) => selection instanceof NodeSelection && SOURCES.has(selection.node.type.name);
 
@@ -100,7 +103,7 @@ export function sourceField({ node, editor, getPos }, label) {
     };
     const render = (updated = current) => {
         current = updated;
-        const { value } = current.attrs;
+        const value = sourceText(current);
         // Setting the value moves the caret, so only a change from outside sets it.
         if (field.value !== value) field.value = value;
         field.rows = Math.max(1, value.replace(/\n$/, '').split('\n').length);

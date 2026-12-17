@@ -32,7 +32,7 @@ import { CarveWrapperRules } from './wrapper-rules.js';
 import { carveDivView } from './panel-bar.js';
 import { DEFAULT_FRONTMATTER_FIELDS, frontmatterView } from './frontmatter-view.js';
 import { migrateProseMirrorJson } from './migrate.js';
-import { focusSource, sourceView } from './source-view.js';
+import { focusSource, sourceText, sourceView } from './source-view.js';
 
 // Tiptap 3 exports Table by name only, Tiptap 2 only as the default.
 const Table = TableModule.Table ?? Reflect.get(TableModule, 'default');
@@ -214,12 +214,12 @@ function sourceNode(name, treeType, label) {
         atom: true,
         selectable: true,
         addOptions: () => ({ labels: {} }),
-        addAttributes: carveAttributes({ value: { default: '', parseHTML: (element) => element.textContent, rendered: false } }),
+        addAttributes: carveAttributes({ value: { default: '', validate: 'string', parseHTML: (element) => element.textContent, rendered: false } }),
         // Makes the text the node's `textContent`, as it was while it was content.
-        extendNodeSchema: (extension) => (extension.name === name ? { leafText: (node) => node.attrs.value } : {}),
+        extendNodeSchema: (extension) => (extension.name === name ? { leafText: sourceText } : {}),
         parseHTML: () => [{ tag: `pre[data-carve-type="${treeType}"]`, priority: OWN }],
-        renderHTML: ({ HTMLAttributes, node }) => ['pre', { ...HTMLAttributes, 'data-carve-type': treeType, class: [className, HTMLAttributes.class].filter(Boolean).join(' ') }, ['code', node.attrs.value]],
-        renderText: ({ node }) => node.attrs.value,
+        renderHTML: ({ HTMLAttributes, node }) => ['pre', { ...HTMLAttributes, 'data-carve-type': treeType, class: [className, HTMLAttributes.class].filter(Boolean).join(' ') }, ['code', sourceText(node)]],
+        renderText: ({ node }) => sourceText(node),
         addNodeView() {
             return sourceView(className, resolveLabels(this.options.labels)[label]);
         },

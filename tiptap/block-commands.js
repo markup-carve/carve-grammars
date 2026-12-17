@@ -193,7 +193,7 @@ export const CarveBlockCommands = Extension.create({
                 // Content goes behind a selected block whose text readers do not see, not over it. Stock commands name the
                 // selection as the range, the horizontal rule of Tiptap 2 with one position before it.
                 const { from, to } = props.tr.selection;
-                const over = rules && !props.tr.getMeta('carveReplacesDocument') && sourceSelected(props.tr) && given.to === to && (given.from === from || (value?.type === 'horizontalRule' && given.from === from - 1));
+                const over = rules && !props.tr.getMeta('carveReplacesDocument') && sourceSelected(props.tr) && given.to === to && (given.from === from || (value?.type === 'horizontalRule' && given.from === from - 1 && !props.tr.selection.$from.parentOffset));
                 const position = over ? behindSource(props.tr) : given;
                 const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor, options);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);
@@ -205,8 +205,20 @@ export const CarveBlockCommands = Extension.create({
                 }
                 if (!outside) return stock.insertContentAt(position, content, options)(props);
                 if (!props.dispatch) return true;
-                props.tr.replaceWith(outside.from, outside.to, props.state.schema.nodes.paragraph.create(outside.attrs, outside.rest));
-                return stock.insertContentAt(outside.from + 1, content, options)(props);
+                const { tr } = props;
+                const { selection, steps: { length: earlier } } = tr;
+                tr.replaceWith(outside.from, outside.to, props.state.schema.nodes.paragraph.create(outside.attrs, outside.rest));
+                const inserted = stock.insertContentAt(outside.from + 1, content, options)(props);
+                if (options?.updateSelection === false && inserted && outside.from < outside.to) {
+                    const moved = tr.mapping.slice(earlier);
+                    // Behind the new text, where the comments of the image's line follow. What is gone leaves its places there.
+                    const end = moved.map(outside.to) - 1 - outside.rest.size;
+                    const line = doc.resolve(position.to).end();
+                    const place = (pos) => (pos < outside.from || pos >= outside.to ? moved.map(pos) : pos >= position.to && pos <= line ? end + pos - position.to : end);
+                    if (selection instanceof NodeSelection && selection.from >= position.to && selection.to <= line) tr.setSelection(NodeSelection.create(tr.doc, place(selection.from)));
+                    else if (selection.from < outside.to && selection.to > outside.from) tr.setSelection(TextSelection.between(tr.doc.resolve(place(selection.anchor)), tr.doc.resolve(place(selection.head))));
+                }
+                return inserted;
             },
             clearNodes: () => (props) => {
                 if (!rules) return stock.clearNodes()(props);
