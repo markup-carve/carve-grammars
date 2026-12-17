@@ -8,6 +8,7 @@ const image = (src, alt, title = null) => ({ type: 'image', attrs: { src, alt, t
 const text = (value) => ({ type: 'text', text: value })
 const paragraph = (...content) => ({ type: 'paragraph', content })
 const doc = (...content) => ({ type: 'doc', content })
+const comment = (form, value) => [{ type: 'carveSoftBreak' }, { type: 'carveInline', attrs: { carve: { type: 'comment', form, value } } }]
 const save = (pm) => serializeToCarve(pm, { engine })
 const load = (source) => treeToProseMirror(engine.parse(source, { positions: false }))
 
@@ -21,6 +22,8 @@ for (const [name, pm, expected] of [
     ['list item', doc({ type: 'bulletList', content: [{ type: 'listItem', content: [paragraph(lone)] }] }), `- ${spelled}\n`],
     ['quote', doc({ type: 'blockquote', content: [paragraph(lone)] }), `> ${spelled}\n`],
     ['text beside it', doc(paragraph(lone, text(' x'))), `${spelled} x\n`],
+    ['comment lines behind it', doc(paragraph(lone, ...comment('line', 'one'), ...comment('line', 'two'))), `${spelled}\n%% one\n%% two\n`],
+    ['braced comment behind it', doc(paragraph(lone, ...comment('braced', 'c'))), `${spelled}\n{% c %}\n`],
     ['two images', doc(paragraph(lone, lone)), `${spelled}${spelled}\n`],
 ]) {
     const source = save(pm)

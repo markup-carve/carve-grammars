@@ -1441,7 +1441,7 @@ function isBlankText(node) {
 /** The one image or display math, when only comment lines follow it (C2-A-136, C2-A-184). */
 function roleTarget([first, ...rest]) {
     const comments = rest.length % 2 === 0 &&
-        rest.every((node, at) => node.type === (at % 2 === 0 ? 'soft_break' : 'comment'));
+        rest.every((node, at) => (at % 2 === 0 ? node.type === 'soft_break' : node.type === 'comment' && node.form === 'line'));
     return comments && (first?.type === 'image' || (first?.type === 'math' && first.display === true)) ? first : undefined;
 }
 
