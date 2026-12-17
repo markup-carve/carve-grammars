@@ -1,5 +1,5 @@
 import { createNodeFromContent, Extension, extensions, getNodeType } from '@tiptap/core';
-import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { liftTarget } from '@tiptap/pm/transform';
 import { markupStep } from './anchor-rules.js';
 import { lines } from './one-line.js';
@@ -89,8 +89,11 @@ function insertAcross({ state, tr, dispatch }, { from, to }, content, inline, { 
             if (updateSelection) return;
             const moved = tr.mapping.slice(earlier);
             // The rest of the last block is written anew, so a caret in it counts from the block's end.
-            const place = (pos) => (pos >= to && pos <= $to.end() ? moved.map($to.after()) - 1 - ($to.end() - pos) : moved.map(pos));
-            tr.setSelection(TextSelection.between(tr.doc.resolve(place(selection.anchor)), tr.doc.resolve(place(selection.head))));
+            // What was replaced has no place of its own any more. The caret goes behind the new content.
+            const place = (pos) => (pos >= from && pos <= $to.end() ? moved.map($to.after()) - 1 - ($to.end() - Math.max(pos, to)) : moved.map(pos));
+            if (selection instanceof NodeSelection && selection.from >= to && selection.from < $to.end()) tr.setSelection(NodeSelection.create(tr.doc, place(selection.from)));
+            else if (!(selection instanceof TextSelection)) tr.setSelection(selection.map(tr.doc, moved));
+            else tr.setSelection(TextSelection.between(tr.doc.resolve(place(selection.anchor)), tr.doc.resolve(place(selection.head))));
         },
     }, new Slice(added, 0, 0));
 }
@@ -178,7 +181,7 @@ export const CarveBlockCommands = Extension.create({
                 // Content goes behind a selected block whose text readers do not see, not over it. Stock commands name the
                 // selection as the range, the horizontal rule of Tiptap 2 with one position before it.
                 const { from, to } = props.tr.selection;
-                const over = rules && !props.tr.getMeta('carveReplacesDocument') && sourceSelected(props.tr) && given.to === to && (given.from === from || given.from === from - 1);
+                const over = rules && !props.tr.getMeta('carveReplacesDocument') && sourceSelected(props.tr) && given.to === to && (given.from === from || (value?.type === 'horizontalRule' && given.from === from - 1));
                 const position = over ? behindSource(props.tr) : given;
                 const inline = rules && figureDepth(props.tr.doc.resolve(position.from ?? position)) && inlines(content, props.editor, options);
                 const outside = inline && outsideFigure(props.tr.doc, position, inline);

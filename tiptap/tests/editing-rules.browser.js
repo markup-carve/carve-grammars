@@ -1317,6 +1317,24 @@ check('|= A |= B |\n| 1 | 2 |\n', ({ positions, commands, paste }) => {
     paste('', 'X');
     commands.undo();
 });
+// With `updateSelection: false` a selection that was replaced becomes a caret, and one elsewhere stays.
+check(figure + '\nText\n', ({ view, commands, positions }) => {
+    const range = { from: positions('image')[0], to: positions('text', 'Text')[0] + 1 };
+    commands.setTextSelection(range);
+    commands.insertContentAt(range, 'Z', { updateSelection: false });
+    if (!view.state.selection.empty) throw Error(`${view.state.selection.from} to ${view.state.selection.to}`);
+    commands.insertContent('!');
+}, 'Z!ext\n');
+check('%% note\n\n' + figure + '\nText\n', ({ view, commands, positions }) => {
+    commands.setNodeSelection(positions('carveComment')[0]);
+    commands.insertContentAt({ from: positions('image')[0], to: positions('text', 'Text')[0] + 1 }, 'Z', { updateSelection: false });
+    if (view.state.selection.node?.type.name !== 'carveComment') throw Error('the comment is no longer selected');
+}, '%% note\n\nZext\n');
+check('---\na: b\n---\n\n%% note\n\nText\n', ({ commands, positions }) => {
+    const at = positions('carveComment')[0];
+    commands.setNodeSelection(at);
+    commands.insertContentAt({ from: at - 1, to: at + 1 }, '<p>New</p>');
+}, 'New\n\nText\n');
 // Copied text leaves out what readers do not see, unless that is all there is.
 check('---\ntitle: T\n---\n\nOne\n\n%% secret\n\n- a\n\n  %% inner\n\n  b\n\n```=html\n<b>r</b>\n```\n\nTwo\n', ({ view, copy, positions }) => {
     const [html, text] = copy(0, view.state.doc.content.size);
