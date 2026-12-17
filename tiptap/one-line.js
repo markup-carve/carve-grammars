@@ -138,6 +138,11 @@ function asPasted(content) {
             const { role, ...carve } = node.attrs.carve;
             node = node.type.create({ ...node.attrs, carve: Object.keys(carve).length ? carve : null }, node.content, node.marks);
         }
+        // The alignment a short row's missing cell waits with is its column's, which is another one now.
+        if (node.attrs.carve?.$pad && node.attrs.carve.align && !node.textContent) {
+            const { align, ...carve } = node.attrs.carve;
+            node = node.type.create({ ...node.attrs, carve }, node.content, node.marks);
+        }
         if (!node.isLeaf) nodes.push(node.copy(asPasted(node.content)));
         else if (!node.attrs.carve?.$inline) nodes.push(node);
         else {

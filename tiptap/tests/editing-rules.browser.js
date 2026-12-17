@@ -1265,6 +1265,22 @@ check('{table Aligns=bad .x}\n```csv\nA,B\n```\n', ({ select, commands }) => {
     select('A');
     commands.alignColumn('right');
 }, '{.x table aligns=right}\n```csv\nA,B\n```\n');
+// A short row copied from an aligned table leaves a CSV table one.
+check('| header | marker |\n| x |\n\n{table}\n```csv\nA,B\na1,b1\na2,"b\nc"\n```\n', ({ view, positions, commands, paste }) => {
+    commands.setTextSelection(positions('text', 'marker')[0]);
+    commands.alignColumn('right');
+    const selectRow = (first) => {
+        const cells = positions('tableCell');
+        commands.setCellSelection({ anchorCell: cells[first], headCell: cells[first + 1] });
+    };
+    selectRow(2);
+    const clipboardData = new DataTransfer();
+    view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+    selectRow(4);
+    paste(clipboardData.getData('text/html'), clipboardData.getData('text/plain'));
+    commands.setTextSelection(positions('tableCell')[5] + 2);
+    commands.insertContent('z');
+}, '| header |{>} marker |\n| x |\n\n{table}\n```csv\nA,B\nx,z\na2,"b\nc"\n```\n');
 // Two lines are no address.
 check('| word | c |\n', ({ select, paste }) => {
     select('word', true);
