@@ -296,7 +296,7 @@ export function copiedText(slice, { state: { selection, schema }, options }) {
     return ranges.map(read).join(blockSeparator) || ' ';
 }
 
-export function pasteLine(view, slice) {
+export function pasteLine(view, slice, clear) {
     const { selection, schema, tr } = view.state;
     const { $from, $to } = selection;
     const depth = lineDepth($from);
@@ -312,7 +312,7 @@ export function pasteLine(view, slice) {
     else if (exposesHidden($to)) return true;
     else {
         // What is left of the last block joins the line, as it does when the selection is deleted.
-        at = tr.deleteSelection().selection.from;
+        at = clear(tr).selection.from;
         if (!lineDepth(tr.selection.$from)) return false;
     }
     tr.replaceWith(at, at, content);

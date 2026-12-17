@@ -1,6 +1,7 @@
-import { Extension } from '@tiptap/core';
+import { Extension, isiOS, isMacOS } from '@tiptap/core';
 import * as History from '@tiptap/pm/history';
-import { Plugin, TextSelection } from '@tiptap/pm/state';
+import * as View from '@tiptap/pm/view';
+import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { enterLine, lineDepth, copiedText, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
 import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
@@ -52,6 +53,12 @@ function atoms(doc, from = 0, to = doc.content.size) {
     return count;
 }
 
+function hasContent(content) {
+    let found = false;
+    content.descendants((node) => { found ||= node.isInline || node.isLeaf; return !found; });
+    return found;
+}
+
 // A code block (or a comment, raw or frontmatter block) made from, or joined with, a block holding such content would
 // drop it silently. Content the selection covered is the author's to delete.
 function losesAtomsToCode(tr, state, start, end) {
@@ -75,7 +82,7 @@ function losesAtomsToCode(tr, state, start, end) {
         });
     }
     if (!code) return false;
-    // Only what a step replacing the whole selection removed from inside it was the
+    // Only what a step replacing the whole selection, or deleting a part of it, removed was the
     // author's to delete (typing or pasting over it). In a transaction that also converts a block
     // such a step is what the conversion does to incompatible content (a selected
     // image), so it counts as a loss; a host chaining deleteSelection() before
@@ -88,9 +95,11 @@ function losesAtomsToCode(tr, state, start, end) {
     let { from, to } = state.selection;
     let deleted = 0;
     tr.steps.forEach((step, index) => {
-        if (!converted && from < to && (step instanceof ReplaceStep || step instanceof ReplaceAroundStep) && step.from <= from && step.to >= to) {
-            deleted += atoms(tr.docs[index], from, to);
-        }
+        const covers = (step instanceof ReplaceStep || step instanceof ReplaceAroundStep) && step.from <= from && step.to >= to;
+        // A deletion of some selected blocks, the rest going in other steps. It may fill in the
+        // empty caption a figure needs.
+        const cuts = step instanceof ReplaceStep && step.from < to && step.to > from && !hasContent(step.slice.content);
+        if (!converted && from < to && (covers || cuts)) deleted += atoms(tr.docs[index], Math.max(from, step.from), Math.min(to, step.to));
         const map = tr.mapping.maps[index];
         from = map.map(from, 1);
         to = map.map(to, -1);
@@ -184,27 +193,87 @@ function allowed(tr, state) {
     return valid;
 }
 
+// Deletes the blocks from `start` up to the block the selection ends at.
+function deleteBetween(tr, start, end) {
+    const between = [];
+    tr.doc.nodesBetween(start, end, (node, pos) => {
+        const after = pos + node.nodeSize;
+        if (pos < start || after > end) return true;
+        // Neighbors go in one step: each step keeps a document of its own.
+        const last = between[between.length - 1];
+        if (last?.[1] === pos) last[1] = after;
+        else between.push([pos, after]);
+        return false;
+    });
+    for (const [from, to] of between.reverse()) tr.delete(from, to);
+}
+
 // Enter over a selection that ends where the next block starts: that block is already the new
 // line, so it stays as it is, with its task mark and attributes.
 function splitBefore(editor, { $from, $to }) {
     if ($to.parentOffset > 0 || !$to.parent.content.size) return false;
     const depth = figureDepth($from);
-    if (lineDepth($to) || figureDepth($to) || (depth && $to.pos < $from.end(depth))) return false;
-    const { tr } = editor.state;
-    const start = depth ? $from.after(depth) : $from.end();
-    const between = [];
-    tr.doc.nodesBetween(start, $to.pos, (node, pos) => {
-        if (pos < start || pos + node.nodeSize > $to.pos) return true;
-        between.push([pos, pos + node.nodeSize]);
-        return false;
-    });
-    for (const [from, to] of between.reverse()) tr.delete(from, to);
-    // A figure keeps its image or formula when the selection starts behind it.
-    if (!depth) tr.delete($from.pos, $from.end());
-    else if ($from.parentOffset) tr.replaceWith($from.before(depth), start, $from.parent.cut(0, $from.parentOffset));
-    else tr.delete($from.before(depth), start);
+    if (lineDepth($to) || (depth && $to.pos < $from.end(depth))) return false;
+    const tr = clearBefore(editor.state.tr, depth > 0);
     tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map($to.pos)));
     editor.view.dispatch(tr.scrollIntoView());
+    return true;
+}
+
+// Whether the selection ends right before the image or formula of a figure. Deleting it as it is
+// would join that image to the text before and leave the caption without a figure.
+function endsAtFigure(selection) {
+    const { $from, $to } = selection;
+    return selection instanceof TextSelection && !$from.sameParent($to) && $to.parentOffset === 0 && figureDepth($to) > 0;
+}
+
+// Deletes a selection up to the block it ends at, which stays as it is, and leaves the caret where the
+// text was. `whole`: a block that was selected from its start goes too, with the wrappers it opens.
+function clearBefore(tr, whole = false) {
+    const { $from, $to } = tr.selection;
+    const shared = $from.sharedDepth($to.pos);
+    const depth = figureDepth($from);
+    let caret = $from.pos;
+    // From the back, without overlaps: Tiptap maps each step again when a command presses a key.
+    if (whole && $from.parentOffset === 0) {
+        let top = depth || $from.depth;
+        while (top - 1 > shared && $from.index(top - 1) === 0) top--;
+        caret = $from.before(top);
+        deleteBetween(tr, $from.after(top), $to.pos);
+        tr.delete(caret, $from.after(top));
+    } else if (depth) {
+        deleteBetween(tr, $from.after(depth), $to.pos);
+        // A figure keeps its image or formula when the selection starts behind it.
+        const line = $from.parentOffset ? $from.parent.cut(0, $from.parentOffset) : $from.parent.type.create();
+        tr.replaceWith($from.before(depth), $from.after(depth), line);
+        caret = $from.before(depth) + 1 + $from.parentOffset;
+    } else {
+        deleteBetween(tr, $from.end(), $to.pos);
+        tr.delete($from.pos, $from.end());
+    }
+    return tr.setSelection(Selection.near(tr.doc.resolve(Math.min(caret, tr.doc.content.size)), $from.parentOffset ? -1 : 1));
+}
+
+const clearSelection = (tr) => (endsAtFigure(tr.selection) ? clearBefore(tr) : tr.deleteSelection());
+
+function pasteToFigure(view, slice) {
+    if (!endsAtFigure(view.state.selection)) return false;
+    if (slice.size) view.dispatch(clearBefore(view.state.tr).replaceSelection(slice).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
+    return true;
+}
+
+// The browser's own cut deletes the selection as it is.
+function cutToFigure(view, event) {
+    const { selection, tr } = view.state;
+    if (!view.editable || !endsAtFigure(selection) || !event.clipboardData) return false;
+    const content = selection.content();
+    // The method exists since prosemirror-view 1.38; Tiptap 2 runs on older ones.
+    const { dom, text } = view.serializeForClipboard?.(content) ?? Reflect.get(View, '__serializeForClipboard')(view, content);
+    event.preventDefault();
+    event.clipboardData.clearData();
+    event.clipboardData.setData('text/html', dom.innerHTML);
+    event.clipboardData.setData('text/plain', text);
+    view.dispatch(clearBefore(tr, true).scrollIntoView().setMeta('uiEvent', 'cut'));
     return true;
 }
 
@@ -219,6 +288,20 @@ export const CarveEditRepairs = Extension.create({
     ],
 });
 
+// A command that presses a key keeps its steps but not its selection, which would still reach to the figure.
+function collapseAtFigure(transactions, old, state) {
+    const filled = ({ selection, doc }) => hasContent(doc.slice(selection.from, selection.to).content);
+    if (!transactions.some((tr) => tr.docChanged) || !endsAtFigure(old.selection) || !endsAtFigure(state.selection)) return null;
+    return filled(old) && !filled(state) ? state.tr.setSelection(TextSelection.create(state.doc, state.selection.from)) : null;
+}
+
+// After every other paste handler: a link pasted over text, or code from an editor, has its own.
+export const CarvePasteFallback = Extension.create({
+    name: 'carvePasteFallback',
+    priority: 1,
+    addProseMirrorPlugins: () => [new Plugin({ props: { handlePaste: (view, event, slice) => pasteToFigure(view, slice) }, appendTransaction: collapseAtFigure })],
+});
+
 export const CarveEditingRules = Extension.create({
     name: 'carveEditingRules',
     priority: 1100,
@@ -227,7 +310,20 @@ export const CarveEditingRules = Extension.create({
             const { $from } = this.editor.state.selection;
             return Boolean(lineDepth($from) || figureDepth($from));
         };
+        const remove = () => {
+            const { state, view } = this.editor;
+            if (!endsAtFigure(state.selection)) return false;
+            view.dispatch(clearBefore(state.tr, true).scrollIntoView());
+            return true;
+        };
         return {
+            Backspace: remove,
+            'Mod-Backspace': remove,
+            'Shift-Backspace': remove,
+            Delete: remove,
+            'Mod-Delete': remove,
+            // The other deletion keys of Tiptap's keymap there.
+            ...(isMacOS() || isiOS() ? Object.fromEntries(['Ctrl-h', 'Alt-Backspace', 'Ctrl-d', 'Ctrl-Alt-Backspace', 'Alt-Delete', 'Alt-d'].map((key) => [key, remove])) : {}),
             'Shift-Enter': guarded,
             'Mod-Enter': guarded,
             Enter: () => {
@@ -278,8 +374,18 @@ export const CarveEditingRules = Extension.create({
                     };
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
-                handlePaste: (view, event, slice) => pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice) || pasteLine(view, slice) || pasteFigure(view, slice),
+                handlePaste(view, event, slice) {
+                    return pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
+                        || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice);
+                },
+                handleDOMEvents: { cut: cutToFigure },
                 handleTextInput(view, from, to, text) {
+                    if (from !== to && endsAtFigure(view.state.selection)) {
+                        const { $from, $to } = view.state.selection;
+                        const tr = clearBefore(view.state.tr).ensureMarks($from.marksAcross($to) ?? []);
+                        view.dispatch(tr.insertText(text).scrollIntoView());
+                        return true;
+                    }
                     if (from === to && besideFigure(view, text)) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
                     view.dispatch(view.state.tr.insertText(text, from, to));

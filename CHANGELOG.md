@@ -10,6 +10,8 @@ All notable changes to `carve-grammars` are documented here.
 - Text pasted over selected table cells goes into them in the Tiptap kit. The cells used to be replaced, so a header cell became a body cell, and alignment, ids and classes were lost. (#1156)
 - The plain text of a copy from the Tiptap editor leaves out comments, raw blocks and frontmatter, unless nothing else was copied. (#1156)
 - An image or display formula with a braced comment on the line behind it saves from the Tiptap kit. It used to throw. (#1157)
+- An edit over a selection that ends right before a figure leaves that figure whole. Enter, Backspace, typing, cutting or pasting moved its image into the text before and left the caption as a paragraph. (#1158)
+- Enter over a selection of thousands of blocks is fast again. In 0.2.7 it took almost 2 seconds for 5,000 paragraphs. (#1158)
 
 ## [0.2.7] - 2026-12-17
 
