@@ -460,7 +460,7 @@ function withoutIds(node) {
 }
 
 /**
- * The keys of `lost` references that still name a heading. Asked of a document with only the headings, included files and
+ * The addresses of the headings that `lost` references still name, by key. Asked of a document with only the headings, included files and
  * definitions of `tree`, since other blocks may have no spelling.
  */
 function namedHeadings(engine, tree, lost, options, parse) {
@@ -476,7 +476,7 @@ function namedHeadings(engine, tree, lost, options, parse) {
     } catch {
         source = write(targets.filter((node) => writable(engine, tree, node, options)));
     }
-    return new Set(linksOf([engine.parse(source, parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key }) => key));
+    return new Map(linksOf([engine.parse(source, parse)]).filter(({ key, href }) => key !== undefined && href !== undefined).map(({ key, href }) => [key, href]));
 }
 
 /**
@@ -484,7 +484,20 @@ function namedHeadings(engine, tree, lost, options, parse) {
  * stays. Another becomes an inline link to the address it had. Repairs `tree` in place.
  * Only a parser tells the two apart.
  */
-function writeSpellable(engine, tree, { write: options, parse, loaded }, original) {
+function writeSpellable(given, tree, { write: options, parse, loaded }, original) {
+    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
+    // The addresses that the headings of the `links` that became inline have now. One with an address of its own keeps that.
+    const engine = overriding(given, { headingAddresses(links) {
+        const kept = [...links].filter(([link, { key, href }]) => loaded.has(link) || before.has(`${key}\n${href}`));
+        if (kept.length === 0 || typeof given.parse !== 'function') return [];
+        const lost = kept.map(([, { key, namespace }]) => ({ type: 'link', key, namespace, refForm: 'collapsed', children: [{ type: 'text', value: key }] }));
+        try {
+            const named = namedHeadings(given, tree, lost, options, parse);
+            return kept.filter(([, { key }]) => named.has(key)).map(([link, { key }]) => [link, named.get(key)]);
+        } catch {
+            return [];
+        }
+    } });
     let error;
     try {
         return writeLineFeeds(engine, tree, options);
@@ -506,7 +519,6 @@ function writeSpellable(engine, tree, { write: options, parse, loaded }, origina
         for (const [link, href] of lost) link.href = href;
         throw error;
     }
-    const before = new Set(linksOf(original?.children ?? []).map(({ key, href }) => `${key}\n${href}`));
     const inlined = new Map();
     for (const [link, href] of lost) {
         // The writer derives the address of a heading by rules of its own, so the reference goes without one.
@@ -589,34 +601,56 @@ function repairAlts(engine, tree, block, images, options) {
 }
 
 /**
+ * Gives the `[name][]` and `[name]` references whose text is no longer the name the form that has both. A name with
+ * brackets has no spelling there, so such a reference becomes inline. Returns whether one changed.
+ */
+function nameReferences(engine, tree, diagnostics, options) {
+    const scoped = (tree.children ?? []).filter(({ type }) => SCOPED_DEFINITIONS.has(type));
+    const refused = (node) => {
+        const child = between(node);
+        // Its own definition is enough for most, and a document can have many.
+        const near = scoped.filter(({ type, key }) => type === 'abbreviation_def' || key === node.key);
+        return !writable(engine, { ...tree, children: near }, child, options) && !writable(engine, tree, child, options);
+    };
+    const named = ({ key, children }) => children?.length === 1 && children[0].type === 'text' && children[0].value === key;
+    // The writer can name the text beside a reference, so each one in the block is tried alone.
+    const blocks = new Set(diagnostics.map(({ path }) => nodeAt(tree, /^\/children\/\d+/.exec(String(path ?? ''))?.[0] ?? '')));
+    const renamed = [...blocks].flatMap((block) => ['link', 'image'].flatMap((type) => nodesOf(type, [block])))
+        .filter((node) => ['collapsed', 'shortcut'].includes(node.refForm) && !named(node) && refused(node));
+    const inlined = new Map();
+    let changed = false;
+    for (const node of renamed) {
+        const { key, namespace, refForm } = node;
+        node.refForm = 'full';
+        if (!refused(node)) {
+            changed = true;
+            continue;
+        }
+        const address = node.type === 'link' ? 'href' : 'src';
+        if (typeof node[address] === 'string') {
+            const href = node[address];
+            for (const field of ['key', 'namespace', 'refForm']) delete node[field];
+            node[address] = destination(href, node);
+            if (!refused(node)) {
+                changed = true;
+                if (node.type === 'link') inlined.set(node, { key, namespace, href });
+                continue;
+            }
+            node[address] = href;
+        }
+        // Something else is at fault.
+        Object.assign(node, { key, namespace, refForm });
+    }
+    for (const [link, href] of engine.headingAddresses?.(inlined) ?? []) link.href = destination(href, link);
+    return changed;
+}
+
+/**
  * `engine.write(tree)`, with the line feeds of an alt text that it refuses read again: without the whitespace around
  * them where that is enough, else as a space, as in a cell, above a caption, or where a line of it would start something
  * else, such as a table. Only images change, since the writer can name the whole document for one of them. Repairs
  * `tree` in place.
  */
-/**
- * Gives the `[name][]` and `[name]` references whose text is no longer the name the form that has both. A name with
- * brackets has no spelling there, so such a reference becomes inline. Returns whether one changed.
- */
-function nameReferences(engine, tree, diagnostics, options) {
-    // The writer can name the text beside a reference, so each one in the block is tried alone.
-    const blocks = new Set(diagnostics.map(({ path }) => nodeAt(tree, /^\/children\/\d+/.exec(String(path ?? ''))?.[0] ?? '')));
-    const refused = [...blocks].flatMap((block) => ['link', 'image'].flatMap((type) => nodesOf(type, [block])))
-        .filter(({ refForm }) => ['collapsed', 'shortcut'].includes(refForm))
-        .filter((node) => !writable(engine, tree, between(node), options));
-    for (const node of refused) {
-        const { key, namespace, refForm } = node;
-        node.refForm = 'full';
-        const address = node.type === 'link' ? 'href' : 'src';
-        if (typeof node[address] !== 'string' || writable(engine, tree, between(node), options)) continue;
-        for (const field of ['key', 'namespace', 'refForm']) delete node[field];
-        node[address] = destination(node[address], node);
-        // Something else is at fault.
-        if (!writable(engine, tree, between(node), options)) Object.assign(node, { key, namespace, refForm });
-    }
-    return refused.some(({ refForm }) => !['collapsed', 'shortcut'].includes(refForm));
-}
-
 function writeAlts(engine, tree, options) {
     for (;;) {
         try {

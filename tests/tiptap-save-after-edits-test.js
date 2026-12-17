@@ -155,6 +155,23 @@ for (const [source, saved] of [
     json.content[0].content[1].text = 'r[t'
     assert.strictEqual(serializeToCarve(json, { engine }), 'x [r\\[t][rt] y\n\n[rt]: /u\n')
 }
+// A name with brackets that only the code in it lost stays a name.
+{
+    const json = carveToProseMirror('x [`a [b]`][] y\n', { engine })
+    json.content[0].content[1].text = 'a \n [b]'
+    assert.strictEqual(serializeToCarve(json, { engine }), 'x [`a\n[b]`][] y\n')
+}
+// A link that becomes inline goes where its heading is now.
+{
+    const source = '= rt [b]\n\nx [rt [b]][] y\n'
+    const json = carveToProseMirror(source, { engine })
+    json.content[1].content[1].text = 'rst [b]'
+    json.content.unshift({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'rt b' }] })
+    for (const options of [{ engine }, { engine, source }]) {
+        const saved = serializeToCarve(json, options)
+        assert.match(saved, /\[rst \[b\\?\]\]\(#rt-b-2\)/, saved)
+    }
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })
