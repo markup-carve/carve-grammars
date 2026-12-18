@@ -413,12 +413,12 @@ function writeWithDefinitions(engine, tree, document, options) {
 }
 
 /** The nodes of `type` in `nodes` and below, without the content of included files, which has definitions of its own. */
-function nodesOf(type, nodes, found = []) {
+function nodesOf(type, nodes, found = [], included = false) {
     for (const node of nodes) {
         if (node === null || typeof node !== 'object') continue;
         if (node.type === type) found.push(node);
         const { children, ...rest } = node;
-        nodesOf(type, Object.values(node.type === 'include' ? rest : node).filter((value) => value !== null && typeof value === 'object'), found);
+        nodesOf(type, Object.values(node.type === 'include' && !included ? rest : node).filter((value) => value !== null && typeof value === 'object'), found, included);
     }
     return found;
 }
@@ -435,6 +435,28 @@ function writable(engine, tree, child, options) {
     } catch {
         return false;
     }
+}
+
+/** The place of each heading that `blocks` show, by address; a note's by its key, which stays when notes move. */
+function headingPlaces(blocks) {
+    const places = new Map();
+    const visit = (node, path) => {
+        if (Array.isArray(node)) {
+            // A note by its key and, for a second one of that key, its count.
+            const seen = new Map();
+            return node.forEach((child, at) => {
+                if (child?.type !== 'footnote') return visit(child, [...path, at]);
+                seen.set(child.key, (seen.get(child.key) ?? -1) + 1);
+                visit(child, [...path, ['^', child.key, seen.get(child.key)]]);
+            });
+        }
+        if (node === null || typeof node !== 'object') return;
+        const id = node.type === 'heading' ? node.attrs?.id ?? node.generatedId : undefined;
+        if (typeof id === 'string' && !places.has(`#${id}`)) places.set(`#${id}`, JSON.stringify(path));
+        for (const [key, value] of Object.entries(node)) if (key !== 'attrs' && value !== null && typeof value === 'object') visit(value, [...path, key]);
+    };
+    visit(withoutUnusedNotes(blocks), []);
+    return places;
 }
 
 /** `blocks` without the footnotes and snippets that nothing refers to, whose headings are no targets. */
@@ -491,19 +513,31 @@ function readdress(engine, source, { renamed, parse, loaded }, original) {
     if (renamed.size === 0) return false;
     const named = [...renamed].filter(([link, { key, href }]) => (loaded.has(link) || before.has(`${key}\n${href}`)));
     if (named.length === 0 || typeof engine.parse !== 'function') return false;
-    let read;
+    // A footnote in a name would bring back the headings of a note that nothing else refers to, and change which
+    // heading another name finds, so each such name is read on its own.
+    const noted = [...new Set(named.map(([, { key }]) => key).filter((key) => key.includes('[^')))];
+    const groups = [[...new Set(named.map(([, { key }]) => key).filter((key) => !key.includes('[^')))], ...noted.map((key) => [key])];
+    // The address of each heading in the saved document, by its place.
+    const saved = () => new Map([...headingPlaces(engine.parse(source, parse).children ?? [])].map(([address, place]) => [place, address]));
+    const addresses = new Map();
     let shown = null;
-    try {
-        // A footnote in a name would bring back the headings of a note that nothing else refers to.
-        if (named.some(([, { key }]) => key.includes('[^'))) {
-            const blocks = withoutUnusedNotes(engine.parse(source, parse).children ?? []);
-            shown = new Set(nodesOf('heading', blocks).map(({ attrs, generatedId }) => `#${attrs?.id ?? generatedId}`));
+    for (const group of groups.filter(({ length }) => length > 0)) {
+        let blocks;
+        try {
+            if (group[0].includes('[^')) shown ??= saved();
+            blocks = engine.parse(source + group.map((key) => `\n[${key}][]\n`).join(''), parse).children ?? [];
+        } catch {
+            return false;
         }
-        read = engine.parse(source + named.map(([, { key }]) => `\n[${key}][]\n`).join(''), parse);
-    } catch {
-        return false;
+        const probes = blocks.slice(-group.length);
+        if (probes.some(({ type }) => type !== 'paragraph')) return false;
+        // A probe can give a heading another address: the one found takes the address it has in the saved document.
+        const found = group[0].includes('[^') ? headingPlaces(blocks.slice(0, -group.length)) : null;
+        for (const { key, href } of linksOf(probes)) {
+            const address = found === null ? href : shown.get(found.get(href));
+            if (address !== undefined) addresses.set(key, address);
+        }
     }
-    const addresses = new Map(linksOf([read]).filter(({ href }) => shown === null || shown.has(href)).map(({ key, href }) => [key, href]));
     const moved = named.filter(([link, { key }]) => addresses.get(key) !== undefined && destination(addresses.get(key), link) !== link.href);
     for (const [link, { key }] of moved) link.href = destination(addresses.get(key), link);
     return moved.length > 0;
@@ -516,7 +550,7 @@ function readdress(engine, source, { renamed, parse, loaded }, original) {
  */
 function writeSpellable(given, tree, settings, original) {
     const { write: options, parse, loaded, renamed } = settings;
-    const engine = overriding(given, { renamed });
+    const engine = overriding(given, { renamed, parseSettings: parse });
     const write = () => {
         const source = writeLineFeeds(engine, tree, options);
         return readdress(given, source, settings, original) ? writeLineFeeds(engine, tree, options) : source;
@@ -641,6 +675,82 @@ function nameReferences(engine, tree, diagnostics, options) {
     const blocks = new Set(diagnostics.map(({ path }) => nodeAt(tree, /^\/children\/\d+/.exec(String(path ?? ''))?.[0] ?? '')));
     const renamed = [...blocks].flatMap((block) => ['link', 'image'].flatMap((type) => nodesOf(type, [block])))
         .filter((node) => ['collapsed', 'shortcut'].includes(node.refForm) && !named(node) && refused(node));
+    // A reference to nothing shows as its text; with a name the full form cannot hold, the text becomes its name.
+    const collapse = (node) => {
+        // Inside a line, with a short definition of each note it names.
+        const notes = [...new Set(nodesOf('footnote_ref', node.children).map(({ key }) => key))]
+            .map((key) => ({ type: 'footnote', key, namespace: 'footnote', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'x' }] }] }));
+        const inline = { type: 'paragraph', children: [{ type: 'text', value: 'x' }, { type: 'link', href: 'u', children: node.children }] };
+        let key;
+        try {
+            const label = /^x\[([^]*)\]\(u\)$/.exec(engine.write({ ...tree, children: [inline, ...notes] }, options).split('\n\n')[0].replace(/\n$/, ''))?.[1];
+            key = label === undefined ? undefined : linksOf(engine.parse(`[${label}][]\n`, engine.parseSettings).children ?? [])[0]?.key;
+        } catch {
+            return false;
+        }
+        if (typeof key !== 'string') return false;
+        const old = { key: node.key, refForm: node.refForm };
+        Object.assign(node, { key, refForm: 'collapsed' });
+        if (refused(node)) {
+            Object.assign(node, old);
+            return false;
+        }
+        collapsed.push([node, old]);
+        return true;
+    };
+    // Its new name would find a target: it is written as the text it shows.
+    const flatten = (node, old) => {
+        Object.assign(node, old);
+        const parent = (function find(value) {
+            if (value === null || typeof value !== 'object') return undefined;
+            if (Array.isArray(value) && value.includes(node)) return value;
+            for (const item of Array.isArray(value) ? value : Object.values(value)) {
+                const found = find(item);
+                if (found) return found;
+            }
+            return undefined;
+        })(tree.children);
+        if (!parent) return false;
+        const at = parent.indexOf(node);
+        // Attributes behind a reference to nothing show as text too.
+        let attributes = '';
+        if (node.attrs !== undefined) {
+            try {
+                const written = engine.write({ ...tree, children: [{ type: 'paragraph', children: [{ type: 'link', href: 'u', attrs: node.attrs, children: [{ type: 'text', value: 'x' }] }] }] }, options);
+                attributes = /^\[x\]\(u\)(\{[^]*\})\n?$/.exec(written)?.[1];
+            } catch {
+                attributes = undefined;
+            }
+            if (attributes === undefined) return false;
+        }
+        parent.splice(at, 1, { type: 'text', value: '[' }, ...node.children, { type: 'text', value: `][]${attributes}` });
+        return true;
+    };
+    // Whether a new name finds a target in the saved document, read as the host reads it, once every name is in place.
+    const resolving = () => {
+        try {
+            const keys = new Set(linksOf([engine.parse(engine.write(tree, options), engine.parseSettings)]).filter(({ href }) => href !== undefined).map(({ key }) => key));
+            return ({ key }) => keys.has(key);
+        } catch {
+            // Something else keeps the document from being written: the headings, includes and definitions alone.
+            return (node) => {
+                const shown = withoutUnusedNotes(tree.children ?? []);
+                const targets = [
+                    ...nodesOf('heading', shown).map(({ type, level, attrs, children }) => ({ type, level, ...(attrs ? { attrs } : {}), children })),
+                    ...nodesOf('include', shown).map(({ caption, ...include }) => include),
+                    // Every note, as an included file can refer to one: a note that cannot be written leaves the text unlinked.
+                    ...(tree.children ?? []).filter(({ type }) => SCOPED_DEFINITIONS.has(type) || type === 'footnote'),
+                ];
+                try {
+                    const read = engine.parse(engine.write({ ...tree, children: [{ type: 'paragraph', children: [node] }, ...targets] }, options), engine.parseSettings);
+                    return linksOf([read]).some((link) => link.key === node.key && link.href !== undefined);
+                } catch {
+                    return true;
+                }
+            };
+        }
+    };
+    const collapsed = [];
     let changed = false;
     for (const node of renamed) {
         const { key, namespace, refForm } = node;
@@ -660,9 +770,23 @@ function nameReferences(engine, tree, diagnostics, options) {
                 continue;
             }
             node[address] = href;
+        } else if (node.type === 'link' && collapse(node)) {
+            changed = true;
+            continue;
         }
         // Something else is at fault.
         Object.assign(node, { key, namespace, refForm });
+    }
+    // A flattened name in a heading can give another name a target, so it is checked again until none changes.
+    // Only a name flattened in a heading, or with an id, changes the targets the others are checked against.
+    const inHeadings = new Set(['link', 'image'].flatMap((type) => nodesOf(type, nodesOf('heading', tree.children ?? []))));
+    for (let pending = collapsed, resolves = pending.length > 0 && resolving(), known = new Map(); pending.length > 0;) {
+        const entry = pending.find(([node]) => known.get(node) ?? known.set(node, resolves(node)).get(node));
+        if (!entry) break;
+        if (!flatten(...entry)) Object.assign(...entry);
+        pending = pending.filter((other) => other !== entry);
+        // A flattened id can free one that a heading's generated id gives way to.
+        if (pending.length > 0 && (inHeadings.has(entry[0]) || entry[0].attrs?.id !== undefined)) [resolves, known] = [resolving(), new Map()];
     }
     return changed;
 }

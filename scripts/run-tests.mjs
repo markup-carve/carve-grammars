@@ -36,6 +36,7 @@ for (const file of [
     'tests/titled-div-braced-comment-test.js',
     'tests/word-characters-and-div-openers-test.js',
     'tests/div-names-and-quoted-fences-test.js',
+    'tests/fence-opener-attributes-test.js',
     'tests/leaf-extension-syntax-test.js',
     'tests/semantic-name-scope-test.js',
     'tests/continuation-labels-test.js',
