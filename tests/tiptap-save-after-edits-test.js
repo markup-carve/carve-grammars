@@ -258,6 +258,72 @@ for (const [included, note, address] of [['x [^m]\n\n[^m]: # rt\n\n[^m]: # Foo\n
     const saved = serializeToCarve(json, { engine, parse })
     assert.ok(saved.includes(`(#${address})`) && !saved.includes('#undefined'), saved)
 }
+// A reference to nothing whose name holds a note keeps showing as text: its edited text becomes its name.
+for (const [source, text, line] of [
+    ['x [foo [^n]][] y\n\n[^n]: Hey\n', 'edited', 'x [edited[^n]][] y'],
+    ['x [foo [^n]][] y\n\n[^n]: Hey\n', ' edited', 'x [ edited[^n]][] y'],
+    ['x [foo [^n]][] y\n\n[^n]: see [a][]\n\n[a]: /url\n', 'edited', 'x [edited[^n]][] y'],
+    // A name that would find the heading is written as text.
+    ['= edited\n\nx [foo [^n]][] y\n\n[^n]: Hey\n', 'edited', 'x \\[edited[^n]]\\[] y'],
+]) {
+    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"foo "', `"text":${JSON.stringify(text)}`))
+    for (const options of [{ engine }, { engine, source }]) {
+        const saved = serializeToCarve(json, options)
+        const paragraph = engine.parse(saved).children.find((block) => JSON.stringify(block).includes('"x '))
+        assert.ok(saved.split('\n').includes(line), saved)
+        assert.ok(!JSON.stringify(paragraph).includes('"href"'), saved)
+    }
+}
+// More references to nothing: brackets without a note, two in one line, the parse settings of the host, and attributes.
+for (const [source, edits, parse, line] of [
+    ['x [foo [b]][] y\n', [['foo [b]', 'bar [b]']], {}, 'x [bar [b]][] y'],
+    ['x [foo [^n]][] and [foo [^n]][] y\n\n[^n]: Hey\n', [['foo ', 'one'], ['foo ', 'two']], {}, 'x [one[^n]][] and [two[^n]][] y'],
+    ['= edited\n\nx [foo [^n]][] y\n\n[^n]: Hey\n', [['foo ', 'edited']], { headingIds: 'off' }, 'x [edited[^n]][] y'],
+    ['x [foo [^n]][] y\n\n[^n]: Hey\n\n{{ inc.crv }}\n', [['foo ', 'edited']], { includes: () => ({ id: 'inc.crv', text: '= edited\n' }) }, 'x \\[edited[^n]]\\[] y'],
+    ['= edited\n\nx [foo [^n]][]{#hello .hi} y\n\n[^n]: Hey\n', [['foo ', 'edited']], {}, 'x \\[edited[^n]]\\[]{#hello .hi} y'],
+]) {
+    let json = JSON.stringify(carveToProseMirror(source, { engine, parse }))
+    for (const [from, to] of edits) json = json.replace(`"text":${JSON.stringify(from)}`, `"text":${JSON.stringify(to)}`)
+    for (const options of [{ engine, parse }, { engine, parse, source }]) {
+        const saved = serializeToCarve(JSON.parse(json), options)
+        const paragraph = engine.parse(saved, parse).children.find((block) => JSON.stringify(block).includes('"x '))
+        assert.ok(saved.split('\n').includes(line), saved)
+        assert.ok(!JSON.stringify(paragraph).includes('"href"'), saved)
+    }
+}
+// A heading in an unused note finds nothing, and an included file is read as it is when saving.
+{
+    const source = 'x [foo [^n]][] y\n\n[^n]: Hey\n\n[^m]: # edited\n'
+    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"foo "', '"text":"edited"'))
+    assert.ok(serializeToCarve(json, { engine }).startsWith('x [edited[^n]][] y\n'))
+}
+{
+    let text = '= none\n'
+    const parse = { includes: () => ({ id: 'i', text }) }
+    const json = JSON.parse(JSON.stringify(carveToProseMirror('x [foo [b]][] y\n\n{{ i }}\n', { engine, parse })).replace('"text":"foo [b]"', '"text":"bar [b]"'))
+    text = '= bar [b]\n'
+    const saved = serializeToCarve(json, { engine, parse })
+    assert.ok(!JSON.stringify(engine.parse(saved, parse).children[0]).includes('"href"'), saved)
+}
+// The whole saved document decides: a note that an included file refers to, a caption still to repair, a heading
+// that a flattened name changes, and an unused note that cannot be written.
+for (const [source, files, edits, expected, kept] of [
+    ['x [foo [b]][] y\n\n{{ i }}\n\n[^m]: # bar [b]\n', 'Hi [^m]\n', [['foo [b]', 'bar [b]']], 'x \\[bar \\[b]]\\[] y', null],
+    ['x [foo [b]][] y\n\n{{ c.js @code:js }}\n^ cap [baz [b]][] z\n', 'let a\n', [['foo [b]', 'bar [b]'], ['baz [b]', 'qux [b]']], 'x [bar [b]][] y', '^ cap [qux [b]][] z'],
+    ['# Up [foo [b]][]\n\n# bar [b]\n\nx [baz [b]][] y\n', '', [['foo [b]', 'bar [b]'], ['baz [b]', 'Up [bar [b]][]']], null, null],
+    ['x [foo [b]][] y\n\n# Head\n\n[^m]: [Head][]\n', '', [['foo [b]', 'bar [b]'], ['Head', 'Other']], null, null],
+    ['x [foo [b]][] y\n\n{{ i }}\n\n[^m]: # bar [b]\n\n# Head\n\n[Head][]\n', 'Hi [^m]\n', [['foo [b]', 'bar [b]'], ['Head', 'Other']], null, null],
+    ['# Up [foo [b]][]\n\n# bar [b]\n\nx [baz [b]][] y\n\n# Head\n\n[Head][]\n', '', [['foo [b]', 'bar [b]'], ['baz [b]', 'Up bar [b]'], ['Head', 'Other']], 'x [Up bar [b]][] y', null],
+]) {
+    const parse = { includes: (target) => ({ id: target.path ?? String(target), text: files }) }
+    let json = JSON.stringify(carveToProseMirror(source, { engine, parse }))
+    for (const [from, to] of edits) json = json.replace(`"text":${JSON.stringify(from)}`, `"text":${JSON.stringify(to)}`)
+    const saved = serializeToCarve(JSON.parse(json), { engine, parse })
+    const paragraph = engine.parse(saved, parse).children.find((block) => block.type === 'paragraph' && JSON.stringify(block).includes('"x '))
+    assert.ok(!JSON.stringify(paragraph).includes('"href"'), saved)
+    if (expected !== null) assert.ok(saved.split('\n').includes(expected), saved)
+    if (kept !== null) assert.ok(saved.split('\n').includes(kept), saved)
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })
