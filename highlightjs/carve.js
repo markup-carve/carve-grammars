@@ -938,6 +938,9 @@ function isolateResumeMatchers(mode) {
     const ATTR_ITEM = /(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#][A-Za-z0-9_][\w-]*|[A-Za-z_][\w-]*(?:=(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^\s"'{}|\\]+))?)/.source;
     // The parts of C2-I-029 to C2-I-032: an unquoted value holds no pipe or backslash.
     const STRICT_ATTR_ITEM = /(?::(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[.#][\w-]+|[A-Za-z_][\w-]*=(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^\s"'\\|}]+)|[A-Za-z][\w-]*)/.source;
+    // The glued attribute blocks that may end a code or div opener (C2-B-254).
+    const OPENER_ATTR_RUN = '(?:\\{[ \\t]*' + STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*[ \\t]*\\})+';
+    const OPENER_ATTR_TAIL = '(?= *' + OPENER_ATTR_RUN + '[ \\t]*$(?![^\\r\\n]))';
     // A valid block glued to no host is one literal atom (C2-I-035, C2-I-036).
     const ATTRIBUTE_UNATTACHED = {
         begin: new RegExp('(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\)\\{[ \\t]*' + STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*[ \\t]*\\}'),
@@ -3247,9 +3250,9 @@ function isolateResumeMatchers(mode) {
     const FENCE_TITLE = '"[^"\\n]*"';
     const FENCE_LABEL = '\\[[^\\]\\n]*\\]';
     const CODE_FENCE_INFO =
-        '(?:' + FENCE_LANGUAGE + '(?: +' + FENCE_TITLE + ')?(?: +' + FENCE_LABEL + ')?'
+        '(?:(?:' + FENCE_LANGUAGE + '(?: +' + FENCE_TITLE + ')?(?: +' + FENCE_LABEL + ')?'
         + '|' + FENCE_TITLE + '(?: +' + FENCE_LABEL + ')?'
-        + '|' + FENCE_LABEL + ')';
+        + '|' + FENCE_LABEL + ')(?: *' + OPENER_ATTR_RUN + ')?|' + OPENER_ATTR_RUN + ')';
     // A raw block is a code fence whose info string is `=` immediately followed
     // by a format name (grammar.ebnf `raw_block`): ```=html, and ``` =html with
     // the one permitted space, but never ```= html. It takes no title and no
@@ -3380,6 +3383,8 @@ function isolateResumeMatchers(mode) {
         { className: 'keyword', begin: new RegExp('(?==)' + FENCE_INFO_LEAD + RAW_FENCE_INFO) },
         { className: 'string', begin: new RegExp(FENCE_TITLE) },
         { className: 'symbol', begin: new RegExp(FENCE_LABEL) },
+        // The opener matched CODE_FENCE_INFO, so a run ending its line is its attribute blocks.
+        { className: 'attr', begin: new RegExp(OPENER_ATTR_RUN + '(?=[ \\t]*$(?![^\\r\\n]))') },
     ];
 
     /**
@@ -3584,9 +3589,15 @@ function isolateResumeMatchers(mode) {
         relevance: 0,
     };
 
+    // The parts of a div opener that may stand before its attribute blocks (C2-B-119, C2-B-254).
+    const DIV_ATTR_PARTS = '(?: *[-0-9A-Za-z_]+(?: +"(?:\\\\.|[^"\\\\\\n])*")?(?: +\\[[^\\]\\n]*\\])?'
+        + '| +"(?:\\\\.|[^"\\\\\\n])*"(?: +\\[[^\\]\\n]*\\])?| +\\[[^\\]\\n]*\\])';
+    // Such an opener stops before the blocks, and DIV_OPENER_ATTRIBUTES scopes them in the body.
+    const DIV_ATTR_OPENER = '(?:' + DIV_ATTR_PARTS + '|(?= ))' + OPENER_ATTR_TAIL;
+    const DIV_OPENER_LINE = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*(:{3,})(?: +(?:\||\\|>)[^\r\n]*| *[-0-9A-Za-z_]+[^\r\n]*| +"(?:\\.|[^"\\\n])*"[^\r\n]*| +\[[^\]\n]*\]| +\S[^\r\n]*)[ \t]*$(?![^\r\n])/;
     const DIV_BLOCK = {
         beginScope: 'keyword',
-        begin: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*(:{3,})(?: +(?:\||\\|>)[^\r\n]*| *[-0-9A-Za-z_]+[^\r\n]*| +"(?:\\.|[^"\\\n])*"[^\r\n]*| +\[[^\]\n]*\]| +\S[^\r\n]*)[ \t]*$(?![^\r\n])/,
+        begin: RegExp(DIV_OPENER_LINE.source.replace('(:{3,})', '(:{3,})(?:' + DIV_ATTR_OPENER + '|') + ')'),
         'on:begin': openColonFence,
         endScope: 'keyword',
         end: /^(?<![^\r\n])[ \t]*(:{3,})[ \t]*$(?![^\r\n])/,
@@ -3637,7 +3648,7 @@ function isolateResumeMatchers(mode) {
     // close in order.
     const FIGURE_GROUP_BLOCK = {
         beginScope: 'section',
-        begin: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*(:{3,}) +figure[ \t]*$(?![^\r\n])/,
+        begin: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*(:{3,}) +figure(?:' + OPENER_ATTR_TAIL + '|[ \\t]*$(?![^\\r\\n]))'),
         'on:begin': openColonFence,
         endScope: 'section',
         end: /^(?<![^\r\n])[ \t]*(:{3,})[ \t]*$(?![^\r\n])/,
@@ -3769,15 +3780,20 @@ function isolateResumeMatchers(mode) {
         };
         return [container, closer];
     };
-    const [FIGURE_GROUP_ON_MARKER_LINE, FIGURE_GROUP_MARKER_LINE_CLOSER] = markerLineContainer('section', ' +figure[ \\t]*$(?![^\\r\\n])');
+    const [FIGURE_GROUP_ON_MARKER_LINE, FIGURE_GROUP_MARKER_LINE_CLOSER] = markerLineContainer('section', ' +figure(?:' + OPENER_ATTR_TAIL + '|[ \\t]*$(?![^\\r\\n]))');
     const [LINE_BLOCK_ON_MARKER_LINE, LINE_BLOCK_MARKER_LINE_CLOSER] = markerLineContainer('keyword', ' +\\|[^\\r\\n]*$(?![^\\r\\n])',
         (m) => markerIsParagraphText({ input: m.input, index: lineStartBefore(m.input, m.index) }));
     // A trailing comment is left to the container's own modes, so it stays a
     // comment whether the opener holds or folds into the item as text.
     const MARKER_LINE_TAIL_COMMENT = '[ \\t]+%%|[ \\t]*\\{%';
-    const DIV_ON_MARKER_LINE_OPENER =
+    const DIV_ON_MARKER_LINE_OPENER = '(?:' + DIV_ATTR_OPENER + '|' +
         '(?: +(?:\\||\\\\|>)[^\\r\\n]*| *[-0-9A-Za-z_]+(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +"(?:\\\\.|[^"\\\\\\n])*"(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +\\[[^\\]\\n]*\\]| +(?!' + MARKER_LINE_TAIL_COMMENT + ')\\S(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*)?'
-        + '(?=(?:' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n]*$(?![^\\r\\n])|[ \\t]*$(?![^\\r\\n]))';
+        + '(?=(?:' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n]*$(?![^\\r\\n])|[ \\t]*$(?![^\\r\\n])))';
+    // The attribute blocks ending a div or figure group opener, which the opener left to the body.
+    const DIV_OPENER_ATTRIBUTES = {
+        className: 'attr',
+        begin: RegExp('(?=\\{)(?<=:{3,}(?: +figure|' + DIV_ATTR_PARTS + ')? *)' + OPENER_ATTR_RUN + '(?=[ \\t]*$(?![^\\r\\n]))'),
+    };
     const [DIV_ON_MARKER_LINE, DIV_MARKER_LINE_CLOSER] = markerLineContainer('keyword', DIV_ON_MARKER_LINE_OPENER);
     // Inside a group, like DIV_BLOCK_IN_GROUP: its body must not offer a group.
     const [DIV_ON_MARKER_LINE_IN_GROUP, DIV_IN_GROUP_MARKER_LINE_CLOSER] =
@@ -4455,7 +4471,7 @@ function isolateResumeMatchers(mode) {
     // A quoted div fence line scopes as an unquoted one, further words included (C2-B-122).
     BLOCKQUOTE.contains.push({
         className: 'keyword',
-        begin: RegExp('(?=:)' + QUOTED + DIV_BLOCK.begin.source.slice(DIV_BLOCK.begin.source.indexOf('(:{3,})'))
+        begin: RegExp('(?=:)' + QUOTED + DIV_OPENER_LINE.source.slice(DIV_OPENER_LINE.source.indexOf('(:{3,})'))
             .replace('(:{3,})(?:', '(:{3,})(?:[ \\t]*$(?![^\\r\\n])|')),
         'on:begin': (m) => { m.rule.scope = quotedMarkerIsParagraphText(m) ? undefined : 'keyword'; },
     });
@@ -4917,7 +4933,7 @@ function isolateResumeMatchers(mode) {
     const IN_CONTAINER = CONTAINS
         .filter((mode) => !LATER_METADATA.includes(mode) && mode !== SNIPPET_DEFINITION)
         .map((mode) => (mode === BARE_DIV_BLOCK ? BARE_FENCE_LINE : mode));
-    DIV_BLOCK.contains = IN_CONTAINER;
+    DIV_BLOCK.contains = [DIV_OPENER_ATTRIBUTES, ...IN_CONTAINER];
     BARE_DIV_BLOCK.contains = IN_CONTAINER;
 
     // A composite figure's body is the div body MINUS FIGURE_GROUP_BLOCK (PART 9
@@ -4945,13 +4961,13 @@ function isolateResumeMatchers(mode) {
             if (mode === DIV_ON_MARKER_LINE) return DIV_ON_MARKER_LINE_IN_GROUP;
             return mode;
         });
-    FIGURE_GROUP_BLOCK.contains = IN_GROUP;
-    DIV_BLOCK_IN_GROUP.contains = IN_GROUP;
+    FIGURE_GROUP_BLOCK.contains = [DIV_OPENER_ATTRIBUTES, ...IN_GROUP];
+    DIV_BLOCK_IN_GROUP.contains = [DIV_OPENER_ATTRIBUTES, ...IN_GROUP];
 
     // A marker-line container's body is the line-start one's, led by its closer.
-    DIV_ON_MARKER_LINE.contains = [DIV_MARKER_LINE_CLOSER, ...IN_CONTAINER];
-    FIGURE_GROUP_ON_MARKER_LINE.contains = [FIGURE_GROUP_MARKER_LINE_CLOSER, ...IN_GROUP];
-    DIV_ON_MARKER_LINE_IN_GROUP.contains = [DIV_IN_GROUP_MARKER_LINE_CLOSER, ...IN_GROUP];
+    DIV_ON_MARKER_LINE.contains = [DIV_MARKER_LINE_CLOSER, DIV_OPENER_ATTRIBUTES, ...IN_CONTAINER];
+    FIGURE_GROUP_ON_MARKER_LINE.contains = [FIGURE_GROUP_MARKER_LINE_CLOSER, DIV_OPENER_ATTRIBUTES, ...IN_GROUP];
+    DIV_ON_MARKER_LINE_IN_GROUP.contains = [DIV_IN_GROUP_MARKER_LINE_CLOSER, DIV_OPENER_ATTRIBUTES, ...IN_GROUP];
 
     // Every inline list that reads a tag reads an unattached block as one atom
     // first: after the attached-block rules, before a sink that takes a lone `{`.

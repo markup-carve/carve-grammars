@@ -20,6 +20,10 @@ All notable changes to `carve-grammars` are documented here.
 - `alignColumn` keeps a CSV or TSV table in its format, with `aligns` on the table. The table used to be written with pipes, which dropped spaces and line feeds at the edges and inside of cells. (#1162)
 - `alignColumn` in a table without a header also counts for the cells a short row lacks, once they get text. (#1162)
 
+### Improvements
+
+- Prism, highlight.js, TextMate and Shiki color the attribute blocks that end a code fence or div opener (```` ```python {.numberLines} ````, `::: note {.x}`) as attributes, and keep the language, name and title colors before them. (markup-carve/carve#7275)
+
 ## [0.2.8] - 2026-12-17
 
 Editing around figures and tables in the Tiptap kit no longer damages the block next to the selection.

@@ -1,0 +1,139 @@
+/**
+ * All three highlighters: a code fence opener and a div opener that is no sigil
+ * div may end with a run of glued attribute blocks (C2-B-254, C2-B-255). The run
+ * takes the attribute scopes, the language, name and title keep theirs, and a
+ * code body stays verbatim. A raw fence (C2-B-105), a sigil div, a comment fence,
+ * two spaced blocks and an invalid block are not attributes.
+ */
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+
+import Prism from 'prismjs';
+import hljs from 'highlight.js';
+import carve from '../highlightjs/carve.mjs';
+import { textmateLineTokenizer } from './lib/textmate-lines.js';
+
+globalThis.Prism = Prism;
+await import('../prism/carve.js');
+hljs.registerLanguage('carve', carve);
+const full = await textmateLineTokenizer(resolve('textmate/carve.tmLanguage.json'));
+const compact = await textmateLineTokenizer(resolve('textmate/carve.compact.tmLanguage.json'));
+
+const KINDS = {
+    attr: { prism: ['attributes'], hljs: ['attr'], textmate: ['meta.attributes.carve'] },
+    language: { prism: ['language'], hljs: ['title'], textmate: ['fenced_code.block.language.carve'] },
+    title: { prism: ['string'], hljs: ['string'], textmate: ['string.quoted.double.fenced.title.carve', 'string.quoted.double.admonition.title.carve'] },
+    divName: { prism: ['class-name'], hljs: [], textmate: ['entity.name.tag.admonition.carve'] },
+    figure: { prism: ['figure-group-delimiter'], hljs: ['section'], textmate: ['punctuation.definition.figure-group.carve', 'entity.name.tag.figure-group.carve'] },
+    strong: { prism: ['bold'], hljs: ['strong'], textmate: ['markup.bold.carve', 'punctuation.definition.bold.carve'] },
+};
+
+// Text under one of `kinds`, not counting an attribute block unless asked for.
+function prismCovered(source, kinds) {
+    let out = '';
+    const visit = (node, inKind) => {
+        if (typeof node === 'string') {
+            if (inKind) out += node;
+        } else if (Array.isArray(node)) node.forEach((child) => visit(child, inKind));
+        else if (node.type !== 'attributes' || kinds.includes('attributes')) visit(node.content, inKind || kinds.includes(node.type));
+    };
+    visit(Prism.tokenize(source, Prism.languages.carve), false);
+    return out;
+}
+const unescape = (text) => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&');
+function hljsCovered(source, kinds) {
+    const stack = [];
+    let out = '';
+    for (const [, open, text] of hljs.highlight(source, { language: 'carve' }).value.matchAll(/<span class="([^"]*)">|<\/span>|([^<]+)/g)) {
+        if (open !== undefined) stack.push(open);
+        else if (text === undefined) stack.pop();
+        else if (stack.some((c) => kinds.some((kind) => c.split(' ').includes(`hljs-${kind}`)))) out += unescape(text);
+    }
+    return out;
+}
+const textmateCovered = (tokenize) => (source, scopes) => tokenize(source)
+    .filter((leaf) => leaf.scope.split(' ').some((scope) => scopes.includes(scope)))
+    .map((leaf) => leaf.text)
+    .join('');
+const highlighters = [['prism', prismCovered], ['hljs', hljsCovered], ['textmate', textmateCovered(full)], ['textmate', textmateCovered(compact)]];
+
+let count = 0;
+const check = (rows) => {
+    for (const [name, cover] of highlighters) {
+        for (const [source, kind, expected, only] of rows) {
+            if ((only && !only.includes(name)) || !KINDS[kind][name].length) continue;
+            const squash = (text) => text.replace(/\s+/g, '');
+            assert.equal(squash(cover(source, KINDS[kind][name])), squash(expected), `${name}: ${kind} in ${JSON.stringify(source)}`);
+            count++;
+        }
+    }
+};
+
+// Code fence openers: the run is attributes, the language and title keep their scopes, the body stays verbatim.
+check([
+    ['```python {.numberLines}\nx *b*\n```\n', 'attr', '{.numberLines}'],
+    ['```python {.numberLines}\nx *b*\n```\n', 'language', 'python'],
+    ['```python {.numberLines}\nx *b*\n```\n', 'strong', ''],
+    ['```python{.a}{.b}\nx *b*\n```\n', 'attr', '{.a}{.b}'],
+    ['```python{.a}{.b}\nx *b*\n```\n', 'language', 'python'],
+    ['```python{.a}{.b}\nx *b*\n```\n', 'strong', ''],
+    ['```python "T" {#id .a key=v}\nx *b*\n```\n', 'attr', '{#id .a key=v}'],
+    ['```python "T" {#id .a key=v}\nx *b*\n```\n', 'language', 'python'],
+    ['```python "T" {#id .a key=v}\nx *b*\n```\n', 'title', '"T"'],
+    ['```python "T" {#id .a key=v}\nx *b*\n```\n', 'strong', ''],
+    ['```csv {table}\na,b\n```\n', 'attr', '{table}'],
+    ['```csv {table}\na,b\n```\n', 'language', 'csv'],
+    ['```js [l] {.x}\nx *b*\n```\n', 'attr', '{.x}'],
+    ['```js [l] {.x}\nx *b*\n```\n', 'strong', ''],
+    ['``` {.x}\nx *b*\n```\n', 'attr', '{.x}'],
+    ['``` {.x}\nx *b*\n```\n', 'strong', ''],
+    ['```{.x}\nx *b*\n```\n', 'attr', '{.x}'],
+    ['- ```js {.x}\n  x *b*\n  ```\n', 'attr', '{.x}'],
+    ['- ```js {.x}\n  x *b*\n  ```\n', 'strong', ''],
+    ['::: note\n```js {.x}\nx *b*\n```\n:::\n', 'attr', '{.x}'],
+    ['::: note\n```js {.x}\nx *b*\n```\n:::\n', 'strong', ''],
+    ['> ```js {.x}\n> x *b*\n> ```\n', 'attr', '{.x}', ['prism']],
+    ['> ```js {.x}\n> x *b*\n> ```\n', 'strong', ''],
+]);
+
+// Not attributes: two spaced blocks, a second space behind the fence, a raw fence, an invalid block.
+check([
+    ['```python {.a} {.b}\nx *b*\n```\n', 'attr', ''],
+    ['```python {.a} {.b}\nx *b*\n```\n', 'language', 'python', ['prism', 'textmate']],
+    ['```python {.a} {.b}\nx *b*\n```\n', 'strong', ''],
+    ['```  {.x}\nx\n```\n', 'attr', ''],
+    ['```=html {.x}\n<b>\n```\n', 'attr', ''],
+    ['```=rtf {.x}\nx\n```\n', 'attr', ''],
+    ['```js {_x}\nx\n```\n', 'attr', ''],
+    ['```js {.x} "T"\nx\n```\n', 'attr', ''],
+]);
+
+// Div openers: the run is attributes after a name, a title, a label or the spaces of an anonymous div.
+check([
+    ['::: note {.x}\nbody *b*\n:::\n', 'attr', '{.x}'],
+    ['::: note {.x}\nbody *b*\n:::\n', 'divName', 'note'],
+    ['::: note {.x}\nbody *b*\n:::\n', 'strong', '*b*'],
+    ['::: note{.x}\nbody\n:::\n', 'attr', '{.x}'],
+    ['::: {.warning}\nbody\n:::\n', 'attr', '{.warning}'],
+    ['::: note "T" {.x}{.y}\nbody\n:::\n', 'attr', '{.x}{.y}'],
+    ['::: note "T" {.x}{.y}\nbody\n:::\n', 'title', '"T"', ['prism', 'textmate']],
+    ['::: note "T" {.x}{.y}\nbody\n:::\n', 'divName', 'note'],
+    ['::: "T" [l] {.x}\nbody\n:::\n', 'attr', '{.x}'],
+    ['::: figure {#f}\nbody\n:::\n', 'attr', '{#f}'],
+    ['::: figure {#f}\nbody\n:::\n', 'figure', '::: figure:::'],
+    ['- ::: note {.x}\n  body\n  :::\n', 'attr', '{.x}'],
+    ['- ::: figure {#f}\n  body\n  :::\n', 'attr', '{#f}'],
+    ['> ::: note {.x}\n> body\n> :::\n', 'attr', '{.x}', ['prism', 'textmate']],
+]);
+
+// Not attributes on a div opener: spaced blocks, a block before a title, a sigil div, a comment fence, a glued anonymous run.
+check([
+    ['::: note {.x} {.y}\nbody\n:::\n', 'attr', ''],
+    ['::: note {.x} "T"\nbody\n:::\n', 'attr', ''],
+    ['::: > {.x}\nbody\n:::\n', 'attr', ''],
+    ['::: | {.x}\nbody\n:::\n', 'attr', ''],
+    ['%%% {.x}\nbody\n%%%\n', 'attr', ''],
+    ['::: {_x}\nbody\n:::\n', 'attr', ''],
+]);
+
+console.log(`Fence opener attributes: ${count} assertions passed`);

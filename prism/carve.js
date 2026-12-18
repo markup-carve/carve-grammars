@@ -212,8 +212,21 @@
             'string': new RegExp('\\[' + bracketText + '\\]'),
         },
     };
-    // A fence's info string (grammar.ebnf `code_fence_info`), or a raw format.
-    var codeFenceInfo = '[A-Za-z0-9_+#./-]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?|"[^"\\r\\n]*"(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]|=[A-Za-z_][\\w-]*';
+    // The glued attribute blocks that may end a code or div opener (C2-B-254).
+    var openerAttrRun = '(?:\\{[ \\t]*' + strictAttrItem + '(?:[ \\t]+' + strictAttrItem + ')*[ \\t]*\\})+';
+    // A fence's info string (grammar.ebnf `code_fence_info`), or a raw format, which takes no attributes (C2-B-105).
+    var codeFenceInfo = '(?:[A-Za-z0-9_+#./-]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?|"[^"\\r\\n]*"(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?|' + openerAttrRun + '|=[A-Za-z_][\\w-]*';
+    // The attribute blocks ending a code fence opener whose fence follows `lead`; a raw fence takes none.
+    var fenceAttributes = (lead) => ({
+        pattern: RegExp('(^' + lead + '(?:`{3,}|~{3,})(?: ?(?:(?:(?!=)[^\\s`~{"\\[]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?|"[^"\\r\\n]*"(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]) *)?)?)'
+            + openerAttrRun + '(?=[ \\t]*(?:\\r\\n?|\\n|$(?![\\s\\S])))'),
+        lookbehind: true,
+        alias: 'attr-value',
+        inside: null,
+    });
+    var codeOpenerAttributes = fenceAttributes('\\uFEFF?[ \\t]*');
+    var quotedCodeOpenerAttributes = fenceAttributes(' [ \\t]*');
+    var itemCodeOpenerAttributes = fenceAttributes('');
     // A delimited comment joins no attribute run (carve#2932), so a glued block
     // fails when its run starts right after a comment's `%}`; the opener is
     // required because `{k=a%}` ends an attribute block the same way. Checked
@@ -2315,6 +2328,7 @@
                     lookbehind: true,
                     inside: tsvBody,
                 },
+                'attributes': codeOpenerAttributes,
                 'string': { pattern: /(^[^\r\n]*?)"[^"\r\n]*"/, lookbehind: true },
                 'symbol': { pattern: /(^[^\r\n]*?)\[(?:[^\]\r\n`]|`[^`\r\n]*`)*\]/, lookbehind: true },
                 // BEFORE `punctuation`, which consumes the opening fence this
@@ -2463,7 +2477,7 @@
         },
 
         'figure-group': {
-            pattern: containerPattern(' +figure[ \\t]*$(?![^\\r\\n])'),
+            pattern: containerPattern(' +figure(?: *' + openerAttrRun + ')?[ \\t]*$(?![^\\r\\n])'),
             lookbehind: true,
             inside: {
                 // THIS container's own two delimiter lines, each claimed whole
@@ -2484,8 +2498,9 @@
                 // to its end (`$` with no `m` is the end of the token, and an
                 // unclosed group has no closer line to match).
                 'figure-group-delimiter': {
-                    pattern: /^(?<![^\r\n])\uFEFF?[ \t]*:{3,} +figure[ \t]*(?=(?:\r\n?|\n)|$(?![^\r\n]))|(?<=(?:\r\n?|\n))[ \t]*:{3,}[ \t]*$(?![^\r\n])/,
+                    pattern: RegExp('^(?<![^\\r\\n])\\uFEFF?[ \\t]*:{3,} +figure(?: *' + openerAttrRun + ')?[ \\t]*(?=(?:\\r\\n?|\\n)|$(?![^\\r\\n]))|(?<=(?:\\r\\n?|\\n))[ \\t]*:{3,}[ \\t]*$(?![^\\r\\n])'),
                     inside: {
+                        'attributes': { pattern: RegExp(openerAttrRun + '(?=[ \\t]*$)'), alias: 'attr-value', inside: null },
                         'punctuation': /:{3,}/,
                         'class-name': /figure/,
                     },
@@ -2536,8 +2551,10 @@
                 // line closes that gap.
                 'div-delimiter': [
                     {
-                        pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*:{3,}(?: +(?:\||\\|>)[^\r\n]*| *[-0-9A-Za-z_]+(?: +"[^"\r\n]*")?(?: +\[[^\]\r\n]*\])?| +"(?:\\.|[^"\\\r\n])*"(?: +\[[^\]\r\n]*\])?| +\[[^\]\r\n]*\])?[ \t]*$(?![^\r\n])/m,
+                        pattern: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*:{3,}(?: +(?:\\||\\\\|>)[^\\r\\n]*|(?:(?: *[-0-9A-Za-z_]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?| +"(?:\\\\.|[^"\\\\\\r\\n])*"(?: +\\[[^\\]\\r\\n]*\\])?| +\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?| +' + openerAttrRun + '))?[ \\t]*$(?![^\\r\\n])', 'm'),
                         inside: {
+                            // Not on a sigil div, which takes no attributes (C2-B-254).
+                            'attributes': { pattern: RegExp('(?=\\{)(?<!^\\uFEFF?[ \\t]*:{3,} +[|\\\\>][^\\r\\n]*)' + openerAttrRun + '(?=[ \\t]*$)'), alias: 'attr-value', inside: null },
                             'punctuation': /:{3,}/,
                             'string': /"(?:\\.|[^"\\\r\n])*"/,
                             'symbol': /\[[^\]\r\n]*\]/,
@@ -2844,6 +2861,7 @@
                             pattern: /^(\uFEFF?[ \t]*(?:> )*>) [^\r\n]+/,
                             lookbehind: true,
                             inside: {
+                                'attributes': quotedCodeOpenerAttributes,
                                 'language': {
                                     pattern: /(^ [ \t]*(?:`{3,}|~{3,})[ \t]*)[^\s`~]+/,
                                     lookbehind: true,
@@ -2875,6 +2893,7 @@
                             pattern: /(^\uFEFF?[ \t]*(?:> )*> [^ \t\r\n]+(?: +\[.\])? +)(?:`{3,}|~{3,})[^\r\n]*/,
                             lookbehind: true,
                             inside: {
+                                'attributes': itemCodeOpenerAttributes,
                                 'language': {
                                     pattern: /(^(?:`{3,}|~{3,})[ \t]*)[^\s`~]+/,
                                     lookbehind: true,
@@ -3810,6 +3829,8 @@
     delete Prism.languages.carve['inline-footnote'].inside['inline-footnote'];
     delete Prism.languages.carve['inline-footnote'].inside['footnote'];
     var delimiterInside = Prism.languages.carve['div'].inside['div-delimiter'][0].inside;
+    delimiterInside['attributes'].inside = attributes.inside;
+    Prism.languages.carve['figure-group'].inside['figure-group-delimiter'].inside['attributes'].inside = attributes.inside;
     delimiterInside['string'] = { pattern: /"(?:\\.|[^"\\\r\n])*"/, inside: { 'title-text': runBetween('^"', '"$'), 'punctuation': /"/ } };
     delimiterInside['symbol'] = { pattern: /\[[^\]\r\n]*\]/, inside: { 'label-text': runBetween('^\\[', '\\]$'), 'punctuation': /\[|\]/ } };
     Prism.languages.carve['div'].inside['div-delimiter'][2].inside['string'] = delimiterInside['string'];
@@ -3955,7 +3976,7 @@
                 inside: Prism.languages.carve.table.inside,
             },
         }, own);
-        const fenceLine = '(?: +(?:\\||\\\\|>)[^\\r\\n]*| *[-0-9A-Za-z_]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?| +"(?:\\\\.|[^"\\\\\\r\\n])*"(?: +\\[[^\\]\\r\\n]*\\])?| +\\[[^\\]\\r\\n]*\\])?[ \\t]*';
+        const fenceLine = '(?: +(?:\\||\\\\|>)[^\\r\\n]*|(?: *[-0-9A-Za-z_]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?| +"(?:\\\\.|[^"\\\\\\r\\n])*"(?: +\\[[^\\]\\r\\n]*\\])?| +\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?| +' + openerAttrRun + ')?[ \\t]*';
         // Further words after a name or a title (C2-B-122), as the top-level div reads them.
         const fenceWords = [' *[-0-9A-Za-z_]+[^\\r\\n]*', ' +"(?:\\\\.|[^"\\\\\\r\\n])*"[^\\r\\n]*', ' +\\S[^\\r\\n]*'];
         const fenceOpener = '(?:' + fenceLine + '|' + fenceWords.join('|') + ')';
@@ -4178,7 +4199,11 @@
     for (var markerFence of Prism.languages.carve['code-block-on-marker-line']) {
         markerFence.inside = Prism.languages.carve['code-block'].inside;
     }
+    codeOpenerAttributes.inside = attributes.inside;
+    quotedCodeOpenerAttributes.inside = attributes.inside;
+    itemCodeOpenerAttributes.inside = attributes.inside;
     Prism.languages.carve['code-block-in-container'].inside = {
+        'attributes': codeOpenerAttributes,
         'language': { pattern: /(^[ \t]*(?:`{3,}|~{3,}) ?)[A-Za-z0-9_+#.\/=-]+/, lookbehind: true, alias: 'class-name' },
         'punctuation': { pattern: /(^[ \t]*)(?:`{3,}|~{3,})/, lookbehind: true },
     };
