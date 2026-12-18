@@ -282,6 +282,8 @@ for (const [source, edits, parse, line] of [
     ['x [foo [^n]][] y\n\n[^n]: Hey\n\n{{ inc.crv }}\n', [['foo ', 'edited']], { includes: () => ({ id: 'inc.crv', text: '= edited\n' }) }, 'x \\[edited[^n]]\\[] y'],
     ['= edited\n\nx [foo [^n]][]{#hello .hi} y\n\n[^n]: Hey\n', [['foo ', 'edited']], {}, 'x \\[edited[^n]]\\[]{#hello .hi} y'],
     ['= edited\n\nx [foo [^n]][]{:en} y\n\n[^n]: Hey\n', [['foo ', 'edited']], {}, 'x \\[edited[^n]]\\[]{:en} y'],
+    ['= edited\n\nx [foo [^n]][]{:} y\n\n[^n]: Hey\n', [['foo ', 'edited']], {}, 'x \\[edited[^n]]\\[]{:} y'],
+    ['= edited\n\nx [foo [^n]][]{: .hi} y\n\n[^n]: Hey\n', [['foo ', 'edited']], {}, 'x \\[edited[^n]]\\[]{.hi :} y'],
     ['= edited\n\nx [foo [^n]][]{:en .hi} y\n\n[^n]: Hey\n', [['foo ', 'edited']], {}, 'x \\[edited[^n]]\\[]{.hi :en} y'],
 ]) {
     let json = JSON.stringify(carveToProseMirror(source, { engine, parse }))

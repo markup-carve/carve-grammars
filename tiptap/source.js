@@ -717,7 +717,7 @@ function nameReferences(engine, tree, diagnostics, options) {
         if (node.attrs !== undefined || node.lang !== undefined) {
             const { attrs, lang } = node;
             try {
-                const written = engine.write({ ...tree, children: [{ type: 'paragraph', children: [{ type: 'link', href: 'u', ...(attrs ? { attrs } : {}), ...(lang ? { lang } : {}), children: [{ type: 'text', value: 'x' }] }] }] }, options);
+                const written = engine.write({ ...tree, children: [{ type: 'paragraph', children: [{ type: 'link', href: 'u', ...(attrs !== undefined ? { attrs } : {}), ...(lang !== undefined ? { lang } : {}), children: [{ type: 'text', value: 'x' }] }] }] }, options);
                 attributes = /^\[x\]\(u\)(\{[^]*\})\n?$/.exec(written)?.[1];
             } catch {
                 attributes = undefined;
