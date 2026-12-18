@@ -1,7 +1,7 @@
-import { Editor } from '@tiptap/core';
+import { Editor, Extension } from '@tiptap/core';
 import * as engine from '@markup-carve/carve';
-import { Slice } from '@tiptap/pm/model';
-import { TextSelection } from '@tiptap/pm/state';
+import { DOMParser as ModelParser, Fragment, Slice } from '@tiptap/pm/model';
+import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { ReplaceAroundStep } from '@tiptap/pm/transform';
 import { CarveKit, carveToProseMirror, serializeToCarve } from '../index.js';
@@ -27,7 +27,9 @@ function check(source, edit, expected = source, options = {}, editorProps = {}) 
         view.someProp('handleKeyDown', handler => handler(view, new KeyboardEvent('keydown', { key, shiftKey })));
     }
     function copy(from, to) {
-        if (to !== undefined) commands.setTextSelection({ from, to });
+        // A text selection cannot end behind a block without text.
+        if (from === 0 && to === view.state.doc.content.size) commands.selectAll();
+        else if (to !== undefined) commands.setTextSelection({ from, to });
         else if (from !== undefined) commands.setNodeSelection(from);
         const clipboardData = new DataTransfer();
         view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
@@ -40,7 +42,7 @@ function check(source, edit, expected = source, options = {}, editorProps = {}) 
         view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
     }
     try {
-        edit({ commands, view, positions, select, key, paste, copy });
+        edit({ editor, commands, view, positions, select, key, paste, copy });
         const saved = serializeToCarve(editor.getJSON(), { engine, source });
         const again = serializeToCarve(carveToProseMirror(saved, { engine }), { engine, source: saved });
         if (saved !== expected || again !== saved) throw Error(JSON.stringify({ source, expected, saved, again }));
@@ -136,10 +138,19 @@ for (const [source, expected] of [[figure, '\n'], [nested, '>\n^ Outer\n'], [mat
         commands.deleteSelection();
     }, expected);
 }
-check(figure, ({ positions, commands }) => {
+check(figure, ({ positions, commands, view }) => {
     commands.setNodeSelection(positions('image')[0]);
-    commands.insertContent('New');
+    const { from, to } = view.state.selection;
+    view.someProp('handleTextInput', handler => handler(view, from, to, 'New'));
 }, 'New\n');
+// The comment lines of a figure can go one by one; the figure stays.
+for (const [type, index, expected] of [['carveInline', 0, '![a](a.png)\n%% two\n^ Cap\n'], ['carveInline', 1, '![a](a.png)\n%% one\n^ Cap\n'],
+    ['carveSoftBreak', 1, '![a](a.png)\n%% one\n%% two\n^ Cap\n']]) {
+    check('![a](a.png)\n%% one\n%% two\n^ Cap\n', ({ positions, commands }) => {
+        commands.setNodeSelection(positions(type)[index]);
+        commands.deleteSelection();
+    }, expected);
+}
 check('|= A |= B |\n| 1 | 2 |\n^ Table\n\nEnd\n', ({ positions, commands, key }) => {
     commands.setCellSelection({ anchorCell: positions('tableHeader')[0], headCell: positions('tableCell')[1] });
     key('Delete');
@@ -182,7 +193,8 @@ const unguarded = new Editor({
 });
 unguarded.commands.selectAll();
 unguarded.commands.toggleBold();
-if (!unguarded.state.doc.firstChild.firstChild.firstChild.marks.length) throw Error('editingRules opt-out');
+// The schema itself keeps marks off a figure's image.
+if (unguarded.state.doc.firstChild.firstChild.firstChild.marks.length) throw Error('marked image in a figure');
 unguarded.destroy();
 
 check('| a | b |\n', ({ positions, commands, paste }) => {
@@ -462,10 +474,6 @@ check('%% note\n\n{#h}\n## Titel\n', ({ positions, commands, key }) => {
     commands.setTextSelection(positions('text', 'Titel')[0]);
     key('Backspace');
 });
-check('![img](a.png)\n^ Caption\n\n%% Secret note\n', ({ positions, commands, paste }) => {
-    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Secret note')[0] + 2 });
-    paste('', 'one\ntwo');
-}, 'one\n\ntwo\n\n%% cret note\n');
 check('| ![i](i.png) |\n\n```\ncode\n```\n', ({ positions, commands }) => {
     commands.setTextSelection(positions('image')[0]);
     commands.deleteTable();
@@ -499,8 +507,7 @@ check('- First\n  - Second\n\n![img](a.png)\n^ Caption\n', ({ positions, command
     paste(html, text);
 }, '- First\n  - Second\n\n\n\n- eco\n\naption\n');
 check('%% hidden\n\n![img](a.png)\n^ Caption\n\nVisible\n', ({ positions, commands, copy, paste }) => {
-    const at = positions('text', 'hidden')[0];
-    const [html, text] = copy(at, at + 6);
+    const [html, text] = copy(positions('carveComment')[0]);
     commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Visible')[0] + 1 });
     paste(html, text);
 }, '%% hidden\n\n%% hidden\n\nisible\n');
@@ -584,91 +591,551 @@ check('One\nTwo\n', ({ select, commands }) => {
 // Visible text never moves into a comment, raw block or frontmatter (#1140);
 // text typed inside one stays.
 for (const hiddenSource of ['%% note\n\nVisible\n', '```=html\n<b>x</b>\n```\n\nVisible\n', '---\ntitle: T\n---\n\nVisible\n']) {
+    check(hiddenSource, ({ positions, commands, key, view }) => {
+        commands.setTextSelection(positions('text', 'Visible')[0]);
+        key('Backspace');
+        if (!(view.state.selection instanceof NodeSelection)) throw Error('Backspace did not select the block');
+        commands.joinBackward();
+    });
     check(hiddenSource, ({ positions, commands, key }) => {
         commands.setTextSelection(positions('text', 'Visible')[0]);
         key('Backspace');
+        key('Backspace');
+    }, 'Visible\n');
+}
+check('Visible\n\n%% note\n', ({ select, key, view }) => {
+    select('Visible');
+    key('Delete');
+    if (!(view.state.selection instanceof NodeSelection)) throw Error('Delete did not select the block');
+});
+check('%% note\n\nVisible\n', ({ commands, view }) => {
+    commands.setNodeSelection(0);
+    view.someProp('handleTextInput', handler => handler(view, 0, 1, 'x'));
+}, '%% note\n\nx\n\nVisible\n');
+check('%% note\n\nVisible\n', ({ commands }) => {
+    commands.setNodeSelection(0);
+    commands.insertContent('x');
+}, '%% note\n\nx\n\nVisible\n');
+// A definition list has no place for a paragraph, so it goes behind the list.
+for (const act of [({ view }) => view.someProp('handleTextInput', handler => handler(view, 0, 1, 'x')), ({ commands }) => commands.insertContent('x'), ({ paste }) => paste('', 'x')]) {
+    check(':: term\n\n%% note\n: desc\n', (tools) => {
+        tools.commands.setNodeSelection(tools.positions('carveComment')[0]);
+        act(tools);
+    }, ':: term\n\n%% note\n: desc\n\nx\n');
+}
+check('%% note\n\nVisible\n', ({ positions, commands }) => {
+    commands.setTextSelection(positions('text', 'Visible')[0]);
+    if (!commands.joinBackward()) throw Error('the rules apply although they are off');
+}, 'Visible\n', { editingRules: false });
+// A command right after loading, before the editor reports that it was created.
+for (const source of ['---\ntitle: T\n---\n\nBody\n', '---\ntitle: T\n---\n']) {
+    const fresh = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+    fresh.commands.insertContent('Hello');
+    const saved = serializeToCarve(fresh.getJSON(), { engine });
+    if (saved !== source.replace(/---\n(\nBody\n)?$/, '---\n\nHello\n$1')) throw Error(`the first insertion: ${saved}`);
+    fresh.destroy();
+}
+// Plain text goes in as it is, and what the host wants reported is reported.
+for (const text of ['List<T>', '&amp;']) {
+    const given = new Editor({ extensions: [CarveKit], content: carveToProseMirror(figure, { engine }) });
+    given.commands.setNodeSelection(2);
+    given.commands.insertContent(text);
+    if (given.state.doc.firstChild.textContent !== text) throw Error(`inserted ${given.state.doc}`);
+    given.destroy();
+}
+check('%% note\n\nVisible\n', ({ commands, paste }) => {
+    commands.setNodeSelection(0);
+    paste('', 'Hello');
+}, '%% note\n\nHello\n\nVisible\n');
+// Inline content a command inserts into a figure's line stands beside the figure, or over it when the image is selected.
+const symbol = { type: 'carveInline', attrs: { carve: { type: 'symbol', name: 'smile' } } };
+for (const [offset, content, expected] of [[1, 'New', figure + '\nNew\n'], [0, 'New', 'New\n\n' + figure], [1, symbol, figure + '\n:smile:\n']]) {
+    check(figure, ({ positions, commands }) => {
+        commands.setTextSelection(positions('image')[0] + offset);
+        commands.insertContent(content);
+    }, expected);
+}
+check(figure, ({ positions, commands }) => {
+    commands.setNodeSelection(positions('image')[0]);
+    commands.insertContent('New');
+}, 'New\n');
+// A range over the image, as Shift and an arrow key make it, is replaced like the selected image.
+check(figure, ({ positions, commands, view }) => {
+    const at = positions('image')[0];
+    commands.setTextSelection({ from: at, to: at + 1 });
+    view.someProp('handleTextInput', handler => handler(view, at, at + 1, 'New'));
+}, 'New\n');
+// The comment lines of a replaced image stay.
+for (const write of [({ view }, at) => view.someProp('handleTextInput', handler => handler(view, at, at + 1, 'New')), ({ commands }) => commands.insertContent('New')]) {
+    check('{#fig .wide}\n![a](a.png)\n%% why\n^ Cap\n', (tools) => {
+        const at = tools.positions('image')[0];
+        tools.commands.setNodeSelection(at);
+        write(tools, at);
+        tools.commands.insertContent('!');
+    }, '{#fig .wide}\nNew!\n%% why\n');
+}
+// A range that starts in a figure's line keeps all text behind it, and none of it moves into the caption.
+for (const [offset, text, act, expected] of [
+    [0, 'Cap', ({ key }) => key('Backspace'), 'ap\n\n- Body\n'], [1, 'Cap', ({ key }) => key('Backspace'), '![a](a.png)\n^ ap\n\n- Body\n'],
+    [1, 'Cap', ({ commands }) => commands.insertContent('x'), '![a](a.png)\n^ xap\n\n- Body\n'], [1, 'Body', ({ key }) => key('Backspace'), '![a](a.png)\n\n- ody\n'],
+    [1, 'Body', ({ commands }) => commands.insertContent('x')],
+]) {
+    check('![a](a.png)\n^ Cap\n\n- Body\n', (tools) => {
+        tools.commands.setTextSelection({ from: tools.positions('image')[0] + offset, to: tools.positions('text', text)[0] + 1 });
+        act(tools);
+    }, expected);
+}
+check('%% note\n\nVisible\n', ({ commands, view }) => {
+    for (const init of [{ shiftKey: true }, { ctrlKey: true }]) {
+        commands.setNodeSelection(0);
+        view.someProp('handleKeyDown', handler => handler(view, new KeyboardEvent('keydown', { key: 'Enter', ...init })));
+    }
+});
+// Text typed over a selection from behind the image into the next block joins that block, not the caption.
+check(figure + '\nBody\n', ({ positions, commands, view }) => {
+    const from = positions('image')[0] + 1, to = positions('text', 'Body')[0] + 1;
+    commands.setTextSelection({ from, to });
+    view.someProp('handleTextInput', handler => handler(view, from, to, 'x'));
+}, '![a](a.png)\n\nxody\n');
+// A wrapper's id stays with a raw block changed in the same chain, and no id goes to an empty paragraph nobody saves.
+check('{#r}\n> ```=html\n> <b>x</b>\n> ```\n', ({ editor, positions }) => {
+    editor.chain().setNodeSelection(positions('carveRawBlock')[0]).updateAttributes('carveRawBlock', { value: 'changed\n' }).toggleBlockquote().run();
+}, '{#r}\n```=html\nchanged\n```\n');
+check('{#q}\n> %% note\n>\n> Text\n', ({ editor, positions }) => {
+    const at = positions('text', 'Text')[0];
+    editor.commands.deleteRange({ from: at, to: at + 4 });
+    editor.chain().selectAll().clearNodes().run();
+}, '{#q}\n> %% note\n');
+// Each field has undo steps of its own, and none in a read-only editor.
+check('%% one\n\n```=html\ntwo\n```\n', ({ view, editor }) => {
+    const fields = [...view.dom.querySelectorAll('textarea.carve-source')];
+    const write = (field, value) => {
+        field.focus();
+        field.value = value;
+        field.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+    const undo = () => fields[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+    write(fields[0], 'one!');
+    write(fields[1], 'two!\n');
+    editor.setEditable(false);
+    undo();
+    if (fields[1].value !== 'two!\n') throw Error('undo changed a read-only document');
+    editor.setEditable(true);
+    undo();
+}, '%% one!\n\n```=html\ntwo\n```\n');
+// Content the host wants checked is refused beside a figure as elsewhere.
+check(figure, ({ positions, commands }) => {
+    commands.setNodeSelection(positions('image')[0]);
+    let refused = false;
+    try {
+        commands.insertContent('<unknown>keep</unknown>', { errorOnInvalidContent: true });
+    } catch {
+        refused = true;
+    }
+    if (!refused) throw Error('invalid content was inserted');
+});
+// A symbol a transaction puts into the line itself is refused.
+check(figure, ({ positions, view }) => {
+    view.dispatch(view.state.tr.insert(positions('image')[0] + 1, view.state.schema.nodeFromJSON(symbol)));
+});
+check(figure + '\nEnd\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection(positions('image')[0] + 1);
+    paste('abc<p>paragraph</p>');
+}, figure + '\nabc\n\nparagraph\n\nEnd\n');
+// The field follows the editor's editable state while it has the focus.
+check('%% note\n\nVisible\n', ({ view, editor }) => {
+    const field = view.dom.querySelector('textarea.carve-source');
+    field.focus();
+    editor.setEditable(false);
+    if (!field.readOnly) throw Error('the field is still editable');
+    field.value = 'lost';
+    field.dispatchEvent(new window.Event('input', { bubbles: true }));
+    if (field.value !== 'note') throw Error('the field shows text the document does not have');
+    editor.setEditable(true);
+    if (field.readOnly) throw Error('the field stays read-only');
+    editor.setEditable(false);
+    editor.setEditable(true, false);
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    if (field.readOnly) throw Error('the field stays read-only after a silent change');
+});
+// The caret stays where a comment line was deleted.
+check('![a](a.png)\n%% one\n%% two\n%% three\n^ Cap\n', ({ positions, commands, view }) => {
+    const at = positions('carveInline')[0];
+    commands.setTextSelection(at + 1);
+    view.dispatch(view.state.tr.delete(at, at + 1));
+    if (view.state.selection.from > at) throw Error(`the caret moved to ${view.state.selection.from}`);
+}, '![a](a.png)\n%% two\n%% three\n^ Cap\n');
+// One undo of the browser is one step, and an edit after leaving the field is a step of its own.
+check('%% note\n\nVisible\n', ({ view, commands }) => {
+    const field = view.dom.querySelector('textarea.carve-source');
+    const write = (value) => {
+        field.value = value;
+        field.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+    field.focus();
+    write('one');
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    view.dispatch(view.state.tr.delete(0, 1));
+    commands.undo();
+    if (view.state.doc.firstChild.textContent !== 'one') throw Error('undo took the field edit along');
+    const again = view.dom.querySelector('textarea.carve-source');
+    again.focus();
+    again.value = 'two';
+    again.dispatchEvent(new window.Event('input', { bubbles: true }));
+    again.dispatchEvent(new window.InputEvent('beforeinput', { inputType: 'historyUndo', bubbles: true }));
+    again.value = 'browser';
+    again.dispatchEvent(new window.InputEvent('input', { inputType: 'historyUndo', bubbles: true }));
+}, '%% one\n\nVisible\n');
+// A comment and a raw block in the editor carry their type, as their HTML does, for a host's styles.
+check('%% note\n\n```=html\n<b>x</b>\n```\n', ({ view }) => {
+    const types = [...view.dom.querySelectorAll('pre')].map((element) => element.getAttribute('data-carve-type'));
+    if (types.join() !== 'comment,raw_block') throw Error(types.join());
+});
+// Input of an input method can be canceled, so it leaves a selected image alone.
+check(figure, ({ positions, commands, view }) => {
+    commands.setNodeSelection(positions('image')[0]);
+    view.dom.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true }));
+    view.dom.dispatchEvent(new window.CompositionEvent('compositionend', { bubbles: true }));
+});
+// Text over a figure's image with `updateSelection: false`: what is typed next follows it, and a selected comment stays so.
+for (const [node, text] of [['image'], ['text', 'Cap'], ['carveInline']]) {
+    check('![a](a.png)\n%% why\n^ Cap\n\nBody\n', ({ editor, commands, positions }) => {
+        const [image] = positions('image');
+        const [at] = positions(node, text);
+        if (text) commands.setTextSelection(at + 1);
+        else commands.setNodeSelection(at);
+        commands.insertContentAt({ from: image, to: image + 1 }, 'abc', { updateSelection: false });
+        if (node === 'carveInline') {
+            if (editor.state.selection.node?.type.name !== node) throw Error(`${editor.state.selection.toJSON().type} instead of the comment`);
+        } else commands.insertContent('!');
+    }, `abc${node === 'carveInline' ? '' : '!'}\n%% why\n\nBody\n`);
+}
+// A range a command names can end in code, whatever is selected.
+for (const selected of [true, false]) {
+    check('![a](a.png)\n^ Cap\n\n```\ncode\n```\n', ({ editor, commands, positions }) => {
+        const range = { from: positions('image')[0], to: positions('text', 'code')[0] + 1 };
+        if (selected) commands.setTextSelection(range);
+        else commands.setTextSelection(positions('text', 'code')[0] + 3);
+        commands.insertContentAt(range, 'X');
+        if (editor.state.doc.textContent !== 'Xode') throw Error('not replaced');
+    }, 'X\n\n```\node\n```\n');
+}
+// A selection of the whole document stays one.
+check('%% one\n\n![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
+    const [image] = positions('image');
+    commands.selectAll();
+    commands.insertContentAt({ from: image, to: image + 1 }, 'abc', { updateSelection: false });
+    commands.deleteSelection();
+}, '\n');
+// A range a command names is replaced, also one position before a selected block.
+check('%% one\n\n%% two\n\nText\n', ({ commands }) => {
+    commands.setNodeSelection(1);
+    commands.insertContentAt({ from: 0, to: 2 }, { type: 'horizontalRule' });
+}, '***\n\nText\n');
+// A range a command names can reach from a figure's image into its caption, wherever the caret is.
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
+    const [image] = positions('image');
+    commands.setTextSelection(image + 1);
+    commands.insertContentAt({ from: image, to: positions('text', 'Cap')[0] + 1 }, 'Z');
+}, 'Zap\n\nBody\n');
+// Blocks a figure cannot hold go beside it, from its image and from its caption.
+for (const [side, expected] of [[0, '***\n\n![a](a.png)\n^ Cap\n\nBody\n'], [1, '![a](a.png)\n^ Cap\n\n***\n\nBody\n'], [4, '![a](a.png)\n^ Cap\n\n***\n\nBody\n']]) {
+    check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
+        commands.setTextSelection(side > 1 ? positions('text', 'Cap')[0] + 1 : positions('image')[0] + side);
+        commands.insertContent([{ type: 'horizontalRule' }]);
+    }, expected);
+}
+// A symbol over a figure's image and the start of its caption.
+for (const [side, expected] of [[0, ':smile:\n\nthor\n\nBody\n'], [1, '![a](a.png)\n\n:smile:\n\nthor\n\nBody\n']]) {
+    check('![a](a.png)\n^ Author\n\nBody\n', ({ positions, commands }) => {
+        const [symbol] = carveToProseMirror(':smile:\n', { engine }).content[0].content;
+        commands.insertContentAt({ from: positions('image')[0] + side, to: positions('text', 'Author')[0] + 2 }, symbol);
+    }, expected);
+}
+// Text over a figure's image and the start of the next block keeps the id and classes, typed or inserted.
+for (const typed of [true, false]) {
+    check('{#fig .wide}\n![a](a.png)\n^ Cap\n\nBody\n\nSee </#fig>.\n', ({ view, positions, commands }) => {
+        const [from, to] = [positions('image')[0], positions('text', 'Body')[0] + 1];
+        commands.setTextSelection({ from, to });
+        if (typed) view.someProp('handleTextInput', (handler) => handler(view, from, to, 'Z'));
+        else commands.insertContent('Z');
+    }, '{#fig .wide}\nZody\n\nSee </#fig>.\n');
+}
+// A paragraph inserted at a figure's image goes beside the figure, as text does.
+for (const value of ['<p>New</p>', { type: 'paragraph', content: [{ type: 'text', text: 'New' }] }]) {
+    for (const [side, saved] of [[0, 'New\n\n![a](a.png)\n^ Cap\n\nBody\n'], [1, '![a](a.png)\n^ Cap\n\nNew\n\nBody\n']]) {
+        check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
+            commands.setTextSelection(positions('image')[0] + side);
+            commands.insertContent(value);
+        }, saved);
+    }
+}
+// Text over a figure's image or the end of its line and the start of the caption leaves the caret behind the text.
+for (const [start, saved] of [[0, 'XYZ|ap\n\nBody\n'], [1, '![a](a.png)\n^ XYZ|ap\n\nBody\n']]) {
+    check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
+        const range = { from: positions('image')[0] + start, to: positions('text', 'Cap')[0] + 1 };
+        commands.setTextSelection(range);
+        commands.insertContentAt(range, 'XYZ', { updateSelection: false });
+        commands.insertContent('|');
+    }, saved);
+}
+// A formula over several lines cannot have a caption.
+for (const length of [1, 5]) {
+    for (const [value, saved] of [['x\ny', undefined], ['xy', length === 1 ? '$$`xy`\n^ Cap\n\nBody\n' : '$$`xy`\n^ ap\n\nBody\n']]) {
+        check('![a](a.png)\n^ Cap\n\nBody\n', ({ positions, commands }) => {
+            const from = positions('image')[0];
+            commands.setTextSelection({ from, to: from + length });
+            commands.insertContent({ type: 'carveMath', attrs: { display: true, value } });
+        }, saved);
+    }
+}
+// A comment in braces goes beside the figure, not behind its image, which has no place for it.
+for (const [side, saved] of [[0, '{% hi %}\n\n![a](a.png)\n^ Cap\n'], [1, '![a](a.png)\n^ Cap\n\n{% hi %}\n']]) {
+    check('![a](a.png)\n^ Cap\n', ({ positions, commands }) => {
+        commands.setTextSelection(positions('image')[0] + side);
+        commands.insertContent(carveToProseMirror('A {% hi %} B\n', { engine }).content[0].content[1]);
+    }, saved);
+}
+// A selected figure that the range only reaches up to stays selected.
+check('![a](a.png)\n^ Cap\n\n![b](b.png)\n^ Two\n', ({ view, positions, commands }) => {
+    const [from, to] = positions('image');
+    commands.setNodeSelection(positions('carveCaptioned')[1]);
+    commands.insertContentAt({ from, to }, 'Z', { updateSelection: false });
+    if (view.state.selection.node?.type.name !== 'carveCaptioned') throw Error('the second figure is no longer selected');
+}, 'Z\n\n![b](b.png)\n^ Two\n');
+// Typing over a figure and the start of the next block runs no paste rules over the rest.
+for (const side of [0, 1]) {
+    check('![a](a.png)\n^ Cap\n\nBody \\*x* tail\n', ({ view, positions, commands }) => {
+        const [from, to] = [positions('image')[0] + side, positions('text', 'Body *x* tail')[0] + 1];
+        commands.setTextSelection({ from, to });
+        view.someProp('handleTextInput', (handler) => handler(view, from, to, 'z'));
+    }, `${side ? '![a](a.png)\n\n' : ''}zody \\*x* tail\n`);
+}
+// An image's line made a paragraph first takes no text either.
+for (const command of [(chain) => chain.setParagraph(), (chain) => chain.setHeading({ level: 2 })]) {
+    check('![a](a.png)\n^ Cap\n\nBody\n', ({ editor, positions, commands }) => {
+        commands.setTextSelection(positions('image')[0] + 1);
+        command(editor.chain()).insertContent('abc').run();
     });
 }
-check('%% note\n\nVisible\n', ({ select, commands }) => {
-    select('note');
-    commands.insertContent(' more');
+// The line break before a figure's comment stays, and the press is no undo step.
+check('![a](a.png)\n%% why\n^ Cap\n\nBody\n', ({ editor, positions, commands, key }) => {
+    commands.setTextSelection(positions('text', 'Cap')[0] + 3);
+    commands.insertContent('Z');
+    commands.setTextSelection(positions('carveSoftBreak')[0] + 1);
+    const { doc } = editor.state;
+    editor.view.dispatch(editor.state.tr.delete(positions('carveSoftBreak')[0], positions('carveSoftBreak')[0] + 1));
+    key('Backspace');
+    if (editor.state.doc !== doc) throw Error('the line break is an edit');
+    commands.undo();
+});
+// Safari names the field of a selected block as the target of a copy or cut, also without the focus in it.
+for (const [source, type] of [['%% one\n\nText\n', 'carveComment'], ['---\ntitle: T\n---\n\nText\n', 'carveFrontmatter']]) {
+    for (const name of ['copy', 'cut']) {
+        check(source, ({ view, commands, positions }) => {
+            commands.setNodeSelection(positions(type)[0]);
+            const field = view.dom.querySelector('textarea.carve-source');
+            const send = () => {
+                const data = {};
+                const event = new window.Event(name, { bubbles: true, cancelable: true });
+                event.clipboardData = { clearData() {}, setData(kind, value) { data[kind] = value; } };
+                field.dispatchEvent(event);
+                return data['text/html'];
+            };
+            field.focus();
+            if (send()) throw Error(`${name} in the field of ${type} took the block`);
+            field.blur();
+            if (!send()?.includes('data-carve')) throw Error(`${name} of a selected ${type} copied nothing`);
+        }, name === 'cut' ? 'Text\n' : source);
+    }
+}
+// With another block right behind it, the browser needs a line to write an input method's text in.
+for (const [source, block, lines] of [['%% one\n%% two\n\nText\n', 0, 1], ['%% one\n%% two\n\nText\n', 1, 0], ['%% one\n\nText\n', 0, 0]]) {
+    check(source, ({ view, commands, positions }) => {
+        const count = () => view.dom.querySelectorAll('.carve-insertion-point').length;
+        commands.setNodeSelection(positions('carveComment')[block]);
+        if (count() !== lines) throw Error(`${count()} lines behind block ${block} of ${source}`);
+        commands.setTextSelection(positions('text', 'Text')[0]);
+        if (count()) throw Error('the line stayed');
+    });
+}
+// A host's own parser still reads what is pasted.
+check('Text\n', ({ view, select, paste }) => {
+    const parser = ModelParser.fromSchema(view.state.schema);
+    let calls = 0;
+    view.setProps({ domParser: { parseSlice: (...given) => { calls++; return parser.parseSlice(...given); } } });
+    select('Text');
+    paste('<b>!</b>');
+    if (calls !== 1) throw Error('the host parser did not run');
+}, 'Text{*!*}\n');
+// A paste without content leaves a selected block alone.
+check('---\ntitle: T\n---\n\nBody\n', ({ commands, paste }) => {
+    commands.setNodeSelection(0);
+    paste('<p><br></p>');
+});
+// No command but those that delete or replace on purpose loses a selected hidden block.
+{
+    const args = {
+        insertContent: ['x'], insertContentAt: [1, 'x'], setHeading: [{ level: 2 }], toggleHeading: [{ level: 2 }], setImage: [{ src: '/a.svg' }],
+        setLink: [{ href: '/x' }], toggleLink: [{ href: '/x' }], setNode: ['paragraph'], toggleNode: ['heading', 'paragraph', { level: 2 }],
+        wrapIn: ['blockquote'], toggleWrap: ['blockquote'], lift: ['blockquote'], toggleList: ['bulletList', 'listItem'], wrapInList: ['bulletList'],
+        liftListItem: ['listItem'], sinkListItem: ['listItem'], splitListItem: ['listItem'], setMark: ['bold'], toggleMark: ['bold'], unsetMark: ['bold'],
+        deleteNode: ['paragraph'], keyboardShortcut: ['Enter'], updateAttributes: ['paragraph', {}], resetAttributes: ['paragraph', []],
+    };
+    const onPurpose = new Set(['setContent', 'setCarveContent', 'clearContent', 'deleteSelection', 'deleteCurrentNode', 'deleteRange', 'cut', 'undo', 'redo', 'command', 'first', 'forEach']);
+    const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
+    const find = (doc) => {
+        let at = null;
+        doc.descendants((node, pos) => { if (hidden.has(node.type.name)) at = pos; });
+        return at;
+    };
+    for (const source of ['---\ntitle: T\n---\n\nBody\n', 'Pre\n\n%% note\n\nBody\n', 'Pre\n\n```=html\n<b>r</b>\n```\n\nBody\n', ':: term\n\n%% note\n: desc\n', '> a\n>\n> %% note\n>\n> b\n']) {
+        const swept = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+        const start = swept.getJSON();
+        for (const name of Object.keys(swept.commands).filter(name => !onPurpose.has(name))) {
+            swept.commands.setContent(start);
+            swept.commands.setNodeSelection(find(swept.state.doc));
+            const value = swept.state.selection.node.attrs.value;
+            try {
+                swept.commands[name](...(args[name] ?? []));
+            } catch {
+                // A command without arguments that fit it; only the document counts.
+            }
+            const at = find(swept.state.doc);
+            if (at === null || swept.state.doc.nodeAt(at).attrs.value !== value) throw Error(`${name} loses the block of ${source}: ${swept.state.doc}`);
+        }
+        swept.destroy();
+    }
+}
+check('---\ntitle: T\n---\n\nBody\n', ({ commands }) => {
+    commands.setNodeSelection(0);
+    commands.insertTable({ rows: 1, cols: 1, withHeaderRow: false });
+    commands.insertContent('a');
+}, '---\ntitle: T\n---\n\n| a |\n\nBody\n');
+// Text over a selected image may start with a break.
+for (const [content, text] of [['<br>abc', 'abc'], ['abc<br>def', 'abc']]) {
+    const given = new Editor({ extensions: [CarveKit], content: carveToProseMirror(figure, { engine }) });
+    given.commands.setNodeSelection(2);
+    given.commands.insertContent(content);
+    if (!given.state.doc.textContent.includes(text)) throw Error(`inserted ${given.state.doc}`);
+    given.destroy();
+}
+// Another document replaces one that is a single selected block.
+{
+    const whole = new Editor({ extensions: [CarveKit.configure({ starterKit: { trailingNode: false } })], content: carveToProseMirror('---\ntitle: T\n---\n', { engine }) });
+    for (const options of [undefined, { parseOptions: { preserveWhitespace: 'full' } }]) {
+        whole.commands.setCarveContent(carveToProseMirror('---\ntitle: T\n---\n', { engine }));
+        whole.commands.setNodeSelection(0);
+        whole.commands.setContent('<p>new</p>', options);
+        if (String(whole.state.doc) !== 'doc(paragraph("new"))') throw Error(`kept ${whole.state.doc}`);
+    }
+    whole.destroy();
+}
+// Content over a selection from one image to the next leaves the next figure whole, as a paste does.
+for (const put of [({ commands }) => commands.insertContent('Y'), ({ paste }) => paste('', 'Y'),
+    ({ editor, positions }) => editor.chain().insertContentAt(editor.state.doc.content.size, { type: 'paragraph' }).setTextSelection({ from: positions('image')[0], to: positions('image')[1] }).insertContent('Y').run()]) {
+    check('![a](a.png)\n^ One\n\n![b](b.png)\n^ Two\n', (tools) => {
+        const [first, second] = tools.positions('image');
+        tools.commands.setTextSelection({ from: first, to: second });
+        put(tools);
+    }, 'Y\n\n![b](b.png)\n^ Two\n');
+}
+for (const text of ['List<T>', '&amp;']) {
+    const given = new Editor({ extensions: [CarveKit], content: carveToProseMirror('![a](a.png)\n^ One\n\nText\n', { engine }) });
+    let end;
+    given.state.doc.descendants((node, pos) => { if (node.text === 'Text') end = pos + 1; });
+    given.commands.setTextSelection({ from: 3, to: end });
+    given.commands.insertContent(text);
+    if (!given.state.doc.textContent.includes(`${text}ext`)) throw Error(`inserted ${given.state.doc}`);
+    given.destroy();
+}
+// A range given to the command counts, not the selection, and the options of the command hold.
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ editor, commands, positions }) => {
+    const to = positions('text', 'Body')[0] + 1;
+    commands.setTextSelection(to + 1);
+    commands.insertContentAt({ from: positions('image')[0] + 1, to }, 'X', { updateSelection: false });
+    const { $from } = editor.state.selection;
+    if ($from.parent.textContent.slice($from.parentOffset) !== 'dy') throw Error(`the caret moved to ${$from.pos}`);
+}, '![a](a.png)\n\nXody\n');
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
+    const broken = [{ type: 'image', attrs: { src: 'b.png' }, content: [{ type: 'text', text: 'x' }] }];
+    let refused = false;
+    try {
+        refused = !commands.insertContentAt({ from: positions('image')[0], to: positions('text', 'Body')[0] + 1 }, broken, { errorOnInvalidContent: true });
+    } catch {
+        refused = true;
+    }
+    if (!refused) throw Error('invalid content was inserted');
+});
+// The empty paragraph a list item needs stays, and so does the comment beside it.
+check('- %% note\n\n  b\n', ({ editor, commands }) => {
+    commands.setTextSelection(3);
+    if (editor.state.selection.$from.parent.content.size) throw Error('not the empty paragraph');
+    commands.joinForward();
+});
+// Loading leaves the selection to the host.
+check('First\n\n%% note\n\nLast\n', ({ editor, positions }) => {
+    const at = positions('carveComment')[0];
+    editor.chain().setContent(editor.getJSON()).setNodeSelection(at).run();
+    if (editor.state.selection.from !== at) throw Error('the selection moved');
+});
+// A frontmatter field and the comment behind it are two undo steps, also for the browser's own undo.
+check('---\ntitle: T\n---\n\n%% note\n', ({ view }) => {
+    const field = view.dom.querySelector('.carve-comment textarea');
+    field.focus();
+    field.value = 'note!';
+    field.dispatchEvent(new window.Event('input', { bubbles: true }));
+    const title = view.dom.querySelector('.carve-frontmatter-fields input');
+    title.value = 'New';
+    title.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const undo = new window.InputEvent('beforeinput', { inputType: 'historyUndo', bubbles: true, cancelable: true });
+    field.dispatchEvent(undo);
+    if (!undo.defaultPrevented) throw Error('the browser undoes on its own');
+}, '---\ntitle: T\n---\n\n%% note!\n');
+// The text is written in a field of its own, where Escape selects the block and the arrow keys leave it.
+check('%% note\n\nVisible\n', ({ commands, key, view }) => {
+    const field = view.dom.querySelector('textarea.carve-source');
+    const press = (name, init = {}) => field.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init }));
+    commands.setNodeSelection(0);
+    key('Enter');
+    if (document.activeElement !== field) throw Error('Enter did not open the field');
+    for (const value of ['note m', 'note more']) {
+        field.value = value;
+        field.dispatchEvent(new window.Event('input', { bubbles: true }));
+    }
+    if (view.state.doc.firstChild.textContent !== 'note more') throw Error('the field did not write');
+    press('z', { ctrlKey: true });
+    if (field.value !== 'note') throw Error(`undo left ${field.value}`);
+    press('z', { ctrlKey: true, shiftKey: true });
+    press('Escape');
+    // happy-dom reports its selection late, so the block itself is checked in a browser.
+    if (document.activeElement === field) throw Error('Escape did not leave the field');
+    commands.setTextSelection(3);
+    field.setSelectionRange(9, 9);
+    press('ArrowDown');
+    if (view.state.selection.$from.parent.textContent !== 'Visible') throw Error('the arrow key did not leave the field');
 }, '%% note more\n\nVisible\n');
 check('```\ncode\n```\n\nVisible\n', ({ positions, commands, key }) => {
     commands.setTextSelection(positions('text', 'Visible')[0]);
     key('Backspace');
 }, '```\ncodeVisible\n```\n');
-// The join is judged by its boundary, not the caret: joinBackward is refused;
-// a frontmatter edit with the caret in the body and a whole replacement are not.
 check('%% note\n\nVisible\n', ({ positions, commands }) => {
     commands.setTextSelection(positions('text', 'Visible')[0]);
     commands.joinBackward();
 });
 check('---\ntitle: T\n---\n\nBody\n', ({ positions, commands, view }) => {
     commands.setTextSelection(positions('text', 'Body')[0]);
-    const pos = 0;
-    const node = view.state.doc.nodeAt(pos);
-    view.dispatch(view.state.tr.replaceWith(pos + 1, pos + node.nodeSize - 1, view.state.schema.text('title: Longer\nauthor: A')));
+    view.dispatch(view.state.tr.setNodeAttribute(0, 'value', 'title: Longer\nauthor: A'));
 }, '---\ntitle: Longer\nauthor: A\n---\n\nBody\n');
 check('%% hi\n\nBody\n\n%% longer\n\nTail\n', ({ positions, commands, copy, paste, view }) => {
-    const [html, text] = copy(positions('text', 'longer')[0], positions('text', 'Tail')[0] + 4);
+    const [html, text] = copy(positions('carveComment')[1], positions('text', 'Tail')[0] + 4);
     commands.selectAll();
     paste(html, text);
 }, '%% longer\n\nTail\n');
-check('%% Long comment\n\nVisible\n', ({ positions, commands, key }) => {
-    commands.setTextSelection({ from: positions('text', 'Long comment')[0] + 5, to: positions('text', 'Visible')[0] + 2 });
-    key('Backspace');
-});
-check('%% note\n\nBody\n\nVisible\n', ({ positions, commands, key }) => {
-    commands.setTextSelection({ from: positions('text', 'note')[0] + 2, to: positions('text', 'Visible')[0] + 2 });
-    key('Backspace');
-});
 check('%% note\n\nVisible\\\n', ({ positions, commands, key }) => {
     commands.setTextSelection(positions('text', 'Visible')[0]);
     key('Backspace');
 });
-check('%% note\n\nVisible\n', ({ positions, commands }) => {
-    const at = positions('text', 'Visible')[0];
-    commands.command(({ tr }) => {
-        tr.delete(at + 6, at + 7);
-        tr.delete(at - 3, at + 1);
-        return true;
-    });
-});
-// An attribute update and a join in one transaction: the transaction is refused.
-check('```=html\n<b>x</b>\n```\n\nVisible\n', ({ positions, commands, view }) => {
-    commands.setTextSelection(positions('text', 'Visible')[0]);
-    let joinRan = false;
-    commands.command(({ tr, commands: chained }) => {
-        const node = tr.doc.nodeAt(0);
-        tr.setNodeMarkup(0, undefined, { ...node.attrs, carve: { ...node.attrs.carve, format: 'latex' } });
-        joinRan = chained.joinBackward();
-        return true;
-    });
-    if (!joinRan) throw Error('the join did not run');
-});
-// A pasted comment does not absorb the unselected rest of the line it lands in.
-check('One\n\n%% note\n\nVisible\n', ({ positions, commands, copy, paste }) => {
-    const [html, text] = copy(positions('text', 'One')[0] + 1, positions('text', 'note')[0] + 2);
-    commands.setTextSelection(positions('text', 'Visible')[0] + 2);
-    paste(html, text);
-}, 'One\n\n%% note\n\nVisible\n');
-// A comment whose own text stays unchanged still may not take in the rest of a later paragraph.
-check('%% A note\n', ({ positions, commands, view }) => {
-    commands.setTextSelection(view.state.doc.firstChild.nodeSize - 1);
-    commands.exitCode();
-    commands.insertContent('Take note');
-    commands.splitBlock();
-    commands.insertContent('Other');
-    commands.setTextSelection({ from: positions('text', 'A note')[0] + 2, to: positions('text', 'Take note')[0] + 5 });
-    commands.deleteSelection();
-}, '%% A note\n\nTake note\n\nOther\n');
-// A one-character rest after the pasted comment stays visible too.
-check('One\n\n%% note\n\nVis\n', ({ positions, commands, copy, paste }) => {
-    const [html, text] = copy(positions('text', 'One')[0] + 1, positions('text', 'note')[0] + 2);
-    commands.setTextSelection(positions('text', 'Vis')[0] + 2);
-    paste(html, text);
-});
-
 // Open findings of the clipboard review: a partial figure around a repaired one, an empty media
 // line, a number pasted into a caption, duplicate ids the document already had, and the id of a
 // block a paste cuts into.
@@ -766,9 +1233,11 @@ check('![a](a.png)\n^ Fig #: One\n\n![b](b.png)\n^ Fig #: Two\n', ({ positions, 
 }, '![a](a.png)\n^ Fig # 2: Two\n');
 for (const act of [({ key }) => key('Enter'), ({ paste }) => paste('<p>uu</p><p>vv</p>')]) {
     check('![a](a.png)\n^ Caption\n\n%% Secret note\n\nEnd\n', (tools) => {
-        const { positions, commands } = tools;
-        commands.setTextSelection({ from: positions('text', 'Caption')[0] + 3, to: positions('text', 'Secret note')[0] + 3 });
+        const { positions, commands, view } = tools;
+        commands.setTextSelection({ from: positions('text', 'Caption')[0] + 3, to: positions('text', 'End')[0] + 1 });
         act(tools);
+        if (view.state.doc.child(0).textContent.includes('Secret')) throw Error('the comment is visible');
+        commands.undo();
     });
 }
 check('> ![a](a.png)\n> ^ Caption\n\n***\n\nText\n', ({ positions, commands, paste }) => {
@@ -857,7 +1326,7 @@ for (const first of ['![a](a.png)\n^ A', '{#p}\n![a](a.png)\n^ A', '%% note', '>
 }
 check('%% Hello\n\nHello\n', ({ positions, commands, copy, paste }) => {
     const [html, text] = copy(positions('carveComment')[0]);
-    const from = positions('text', 'Hello')[1];
+    const from = positions('text', 'Hello')[0];
     commands.setTextSelection({ from, to: from + 5 });
     paste(html, text);
 }, '%% Hello\n\n%% Hello\n');
@@ -1015,6 +1484,91 @@ check('|= A |= B |\n| 1 | 2 |\n', ({ positions, commands, paste }) => {
     paste('', 'X');
     commands.undo();
 });
+// With `updateSelection: false` a selection that was replaced becomes a caret, and one elsewhere stays.
+check(figure + '\nText\n', ({ view, commands, positions }) => {
+    const range = { from: positions('image')[0], to: positions('text', 'Text')[0] + 1 };
+    commands.setTextSelection(range);
+    commands.insertContentAt(range, 'Z', { updateSelection: false });
+    if (!view.state.selection.empty) throw Error(`${view.state.selection.from} to ${view.state.selection.to}`);
+    commands.insertContent('!');
+}, 'Z!ext\n');
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
+    const range = { from: positions('image')[0], to: positions('text', 'Body')[0] };
+    commands.setTextSelection(range);
+    commands.insertContentAt(range, 'X', { updateSelection: false });
+    commands.insertContent('!');
+}, 'X!\n\nBody\n');
+check('![a](a.png)\n^ Cap\n\nBody\n\n%% hid\n', ({ commands, positions }) => {
+    commands.setNodeSelection(positions('image')[0]);
+    commands.insertContentAt({ from: positions('image')[0], to: positions('text', 'Body')[0] + 1 }, 'XYZ', { updateSelection: false });
+    commands.insertContent('!');
+}, 'XYZ!ody\n\n%% hid\n');
+// A step before it in the same command moves the range.
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ editor, positions }) => {
+    const range = { from: positions('image')[0], to: positions('text', 'Body')[0] + 1 };
+    editor.commands.command(({ tr, commands }) => {
+        tr.insert(0, editor.schema.nodes.paragraph.create(null, editor.schema.text('First')));
+        return commands.insertContentAt({ from: range.from + 7, to: range.to + 7 }, 'X');
+    });
+}, 'First\n\nXody\n');
+// The part of a caption that was not selected stays, also when the new text is the letter that went.
+for (const [content, expected] of [['C', 'Cap'], ['X', 'Xap'], [{ type: 'carveMath', attrs: { display: false, value: 'x' } }, '$`x`\n\nap']]) {
+    check('![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
+        commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Cap')[0] + 1 });
+        commands.insertContent(content);
+    }, `${expected}\n\nBody\n`);
+}
+check('![a](a.png)\n^ Cap\n\nBody\n', ({ commands, positions }) => {
+    commands.setTextSelection({ from: positions('image')[0], to: positions('text', 'Cap')[0] });
+    commands.insertContent({ type: 'carveMath', attrs: { display: false, value: 'x' } });
+}, '$`x`\n\nCap\n\nBody\n');
+// Text of a list does not become the caption of the figure before it, whatever range a command names.
+for (const edit of [
+    (editor, range) => editor.chain().setTextSelection(range).insertContent('X').run(),
+    (editor, range) => editor.commands.insertContentAt(range, 'X'),
+]) {
+    check('![a](a.png)\n^ Cap\n\n- Body\n', ({ editor, positions }) => {
+        edit(editor, { from: positions('image')[0] + 1, to: positions('text', 'Body')[0] + 1 });
+    });
+}
+check('%% note\n\n' + figure + '\nText\n', ({ view, commands, positions }) => {
+    commands.setNodeSelection(positions('carveComment')[0]);
+    commands.insertContentAt({ from: positions('image')[0], to: positions('text', 'Text')[0] + 1 }, 'Z', { updateSelection: false });
+    if (view.state.selection.node?.type.name !== 'carveComment') throw Error('the comment is no longer selected');
+}, '%% note\n\nZext\n');
+check(figure + '\nText\n', ({ view, commands, positions }) => {
+    const image = positions('image')[0];
+    commands.setNodeSelection(image);
+    commands.insertContentAt({ from: image + 1, to: positions('text', 'Text')[0] + 1 }, 'Z', { updateSelection: false });
+    if (view.state.selection.node?.type.name !== 'image') throw Error('the image is no longer selected');
+}, '![a](a.png)\n\nZext\n');
+{
+    const errors = [];
+    const reporting = new Editor({ extensions: [CarveKit], content: carveToProseMirror(figure + '\nText\n', { engine }), emitContentError: true, onContentError: ({ error }) => errors.push(error) });
+    let to;
+    reporting.state.doc.descendants((node, pos) => { if (node.text === 'Text') to = pos + 1; });
+    reporting.commands.insertContentAt({ from: 2, to }, '<unknown>keep</unknown>');
+    if (errors.length !== 1) throw Error(`${errors.length} reports of invalid content`);
+    // As in the stock command, text in unknown tags goes in with them.
+    if (!reporting.state.doc.textContent.includes('</unknown>ext')) throw Error(`inserted ${reporting.state.doc}`);
+    reporting.destroy();
+}
+// A host's own clipboard parser stays in charge.
+{
+    const host = Extension.create({ name: 'hostParser', addProseMirrorPlugins: () => [new Plugin({ props: { clipboardParser: {
+        parseSlice: () => new Slice(Fragment.from(hosted.schema.text('Host')), 0, 0),
+    } } })] });
+    const hosted = new Editor({ extensions: [CarveKit, host], content: '<p>a</p>' });
+    hosted.commands.setTextSelection(2);
+    hosted.view.pasteHTML('<p>b</p>');
+    if (hosted.state.doc.textContent !== 'aHost') throw Error(`pasted ${hosted.state.doc}`);
+    hosted.destroy();
+}
+check('---\na: b\n---\n\n%% note\n\nText\n', ({ commands, positions }) => {
+    const at = positions('carveComment')[0];
+    commands.setNodeSelection(at);
+    commands.insertContentAt({ from: at - 1, to: at + 1 }, '<p>New</p>');
+}, 'New\n\nText\n');
 // Copied text leaves out what readers do not see, unless that is all there is.
 check('---\ntitle: T\n---\n\nOne\n\n%% secret\n\n- a\n\n  %% inner\n\n  b\n\n```=html\n<b>r</b>\n```\n\nTwo\n', ({ view, copy, positions }) => {
     const [html, text] = copy(0, view.state.doc.content.size);
@@ -1048,22 +1602,6 @@ check('a\uE000b\uE000\uE000c\n\n%% secret\n', ({ view, copy }) => {
 check('- One\n\n  %% secret\n\n  Two\n', ({ copy, positions }) => {
     const text = copy(positions('text', 'One')[0] + 1, positions('text', 'Two')[0] + 2)[1];
     if (text !== 'ne\n\nTw') throw Error(JSON.stringify(text));
-});
-for (const next of ['# Hi', '> Hi', '- Hi']) {
-    check(`%% secret\n\n${next}\n`, ({ view, copy, positions }) => {
-        const text = copy(positions('carveComment')[0] + 1, positions('text', 'Hi')[0])[1];
-        if (text.trim() !== 'secret') throw Error(`${view.state.selection.from}: ${JSON.stringify(text)}`);
-    });
-}
-check('```\nHi\n```\n\n%% secret\n\n```\nHo\n```\n', ({ copy, positions }) => {
-    const comment = positions('carveComment')[0] + 1;
-    for (const text of [copy(comment, positions('text', 'Ho')[0])[1], copy(positions('text', 'Hi')[0] + 2, comment + 6)[1]]) {
-        if (text.trim() !== 'secret') throw Error(JSON.stringify(text));
-    }
-});
-check('%% secret\n\n> ```\n> ```\n>\n> ```\n> Ho\n> ```\n', ({ copy, positions }) => {
-    const text = copy(positions('carveComment')[0] + 1, positions('text', 'Ho')[0])[1];
-    if (text.includes('secret')) throw Error(JSON.stringify(text));
 });
 // Other code can ask for the text of a slice that is not selected.
 check('One\n\n%% secret\n\nTwo\n', ({ view }) => {

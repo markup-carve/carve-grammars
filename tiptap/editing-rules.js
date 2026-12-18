@@ -4,17 +4,34 @@ import * as View from '@tiptap/pm/view';
 import Link from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, copiedText, holdsCells, isHidden, pasteIntoCells, pasteLine, transformPasted, validLine, exposesHidden, hidden } from './one-line.js';
-import { besideFigure, figureDepth, invalidMedia, isPaste, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
+import { enterLine, lineDepth, copiedText, holdsCells, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
+import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineComment, media, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
-import { Fragment, Slice } from '@tiptap/pm/model';
+import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
+import { insertionPoint, pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? (tr => Boolean(tr.getMeta('history$')));
 
+// ProseMirror fits what is left behind a range that starts after a figure's image into the figure's caption.
+function restInCaption(tr, $from, to, mapping) {
+    const depth = figureDepth($from);
+    if (!depth || !$from.parentOffset || to <= $from.after(depth)) return false;
+    const rest = tr.doc.resolve(mapping.map(to, 1));
+    const figure = mapping.map($from.before(depth), -1);
+    for (let at = rest.depth; at > 0; at--) {
+        if (rest.node(at).type.name === 'carveCaption' && rest.before(at - 1) === figure) return true;
+    }
+    return false;
+}
+
 function staysInContext(tr, state) {
-    const { $from, $to } = state.selection;
+    // ProseMirror deletes the selection for a paste without content.
+    if (sourceSelected(state) && tr.getMeta('paste') && tr.mapping.mapResult(state.selection.from).deletedAfter) return false;
+    // A command names the range it replaces where that is not the selection.
+    const range = tr.getMeta('carveRange');
+    const { $from, $to } = range ? { $from: state.doc.resolve(range.from), $to: state.doc.resolve(range.to) } : state.selection;
     // A block insertion can split a title into a shorter title and a body
     // without violating the schema. Keep edits inside the original line.
     if (['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name) && $from.sameParent($to)) {
@@ -24,12 +41,21 @@ function staysInContext(tr, state) {
         if (mapped.depth !== $from.depth || mapped.parent.type !== $from.parent.type) return false;
         if (!mapped.sameParent(tr.doc.resolve(tr.mapping.map($from.end(), 1)))) return false;
     }
-    if (figureDepth($from) && $from.sameParent($to)) {
+    const depth = figureDepth($from);
+    if (restInCaption(tr, $from, $to.pos, tr.mapping)) return false;
+    // A command can replace another range than the one that was selected.
+    const spilled = tr.steps.some((step, index) => {
+        let found = false;
+        step.getMap().forEach((from, to) => { found ||= restInCaption(tr, tr.docs[index].resolve(from), to, tr.mapping.slice(index)); });
+        return found;
+    });
+    if (spilled) return false;
+    if (depth && $from.sameParent($to)) {
         const left = tr.doc.resolve(tr.mapping.map($from.start(), -1));
         const right = tr.doc.resolve(tr.mapping.map($from.end(), 1));
         if (figureDepth(left) && !left.sameParent(right)) return false;
         const owner = tr.doc.nodeAt(tr.mapping.map($from.before(figureDepth($from))));
-        if (owner?.type.name === 'carveCaptioned' && owner.firstChild.type.name !== 'paragraph') return false;
+        if (owner?.type.name === 'carveCaptioned' && !['paragraph', 'carveMedia'].includes(owner.firstChild.type.name)) return false;
     }
     return true;
 }
@@ -60,12 +86,10 @@ function hasContent(content) {
     return found;
 }
 
-// A code block (or a comment, raw or frontmatter block) made from, or joined with, a block holding such content would
-// drop it silently. Content the selection covered is the author's to delete.
+// A code block made from, or joined with, a block holding such content would drop it silently. Content the selection covered is the author's to delete.
 function losesAtomsToCode(tr, state, start, end) {
     // A join that leaves the code block itself unchanged ends right beside it.
-    // A source block (code, a comment, raw output, frontmatter) the edit changed, or
-    // one whose closing boundary it removed (a join from either side); not one that
+    // A code block the edit changed, or one whose closing boundary it removed (a join from either side); not one that
     // merely stands beside the change.
     let code = false;
     const back = tr.mapping.invert();
@@ -93,7 +117,8 @@ function losesAtomsToCode(tr, state, start, end) {
     const converted = tr.steps.some((step, index) => step instanceof ReplaceAroundStep && step.insert === 1
         && step.gapFrom === step.from + 1 && step.gapTo === step.to - 1
         && tr.docs[index].nodeAt(step.from)?.type !== step.slice.content.firstChild?.type);
-    let { from, to } = state.selection;
+    // A command can name the range instead.
+    let { from, to } = tr.getMeta('carveRange') ?? state.selection;
     let deleted = 0;
     tr.steps.forEach((step, index) => {
         const covers = (step instanceof ReplaceStep || step instanceof ReplaceAroundStep) && step.from <= from && step.to >= to;
@@ -108,68 +133,34 @@ function losesAtomsToCode(tr, state, start, end) {
     return atoms(tr.doc) < atoms(tr.before) - deleted;
 }
 
-function hiddenSize(fragment, from, to) {
-    let size = 0;
-    fragment.nodesBetween(from, to, (node, pos) => {
-        if (hidden.has(node.type.name)) size += Math.min(to, pos + node.nodeSize - 1) - Math.max(from, pos + 1);
-        return !node.isTextblock;
-    });
-    return size;
+// ProseMirror fits each pasted piece to the caret's context. In a figure the second piece of a line would become
+// its caption, so a pasted line arrives there as one paragraph.
+function clipboardParser(editor) {
+    const own = {
+        parseSlice(dom, options) {
+            const { schema, view } = editor;
+            const parser = view.someProp('clipboardParser', (other) => (other === own ? undefined : other)) ?? view.someProp('domParser') ?? DOMParser.fromSchema(schema);
+            const slice = parser.parseSlice(dom, options);
+            const { content } = slice;
+            return options?.context && figureDepth(options.context) && content.childCount > 1 && schema.nodes.paragraph.validContent(content)
+                ? new Slice(Fragment.from(schema.nodes.paragraph.create(null, content)), 1, 1) : slice;
+        },
+    };
+    return own;
 }
 
-// A join can rebuild its range in one step, which maps the moved text as deleted:
-// the same text with more of it in a hidden block.
-const rebuildsHidden = (step, doc) => step instanceof ReplaceStep && step.slice.content.firstChild?.isBlock === true
-    && hiddenSize(step.slice.content, 0, step.slice.content.size) > hiddenSize(doc, step.from, step.to)
-    && step.slice.content.textBetween(0, step.slice.content.size) === doc.textBetween(step.from, step.to);
-
-// A comment, raw output or frontmatter is not shown: no surviving character of
-// visible text may end up inside one (a join from the next paragraph, a pasted
-// comment absorbing the rest of a line). Typing or pasting inside one, and
-// replacing one whole, move no visible text and stay allowed (#1140).
-function hidesText(tr) {
-    // Every hidden block of the result, found in one pass over the blocks (their inline
-    // content is skipped): one that kept its place maps back onto itself and costs nothing.
-    const ranges = [];
-    tr.doc.descendants((node, pos) => {
-        if (hidden.has(node.type.name)) ranges.push([pos + 1, pos + node.nodeSize - 1]);
-        return !node.isTextblock;
-    });
-    if (!ranges.length) return false;
-    if (!isPaste(tr) && tr.steps.some((step, index) => rebuildsHidden(step, tr.docs[index]))) return true;
-    // Only text that maps back into one of them can have moved in. The ranges it maps
-    // back to are merged, so a paste of many comments over one selection reads it once.
-    const back = tr.mapping.invert();
-    const sources = ranges.map(([from, to]) => [back.map(from, -1), Math.min(tr.before.content.size, back.map(to, 1))])
-        .sort((left, right) => left[0] - right[0])
-        .reduce((merged, range) => {
-            const last = merged[merged.length - 1];
-            if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
-            else merged.push([...range]);
-            return merged;
-        }, []);
-    // One pass over the original document that only descends into nodes overlapping a
-    // source range; mapped positions grow with the original ones, so pointers walk both lists.
-    let moved = false;
-    let source = 0;
-    let index = 0;
-    tr.before.descendants((node, pos) => {
-        if (moved) return false;
-        const end = pos + node.nodeSize;
-        while (source < sources.length && sources[source][1] <= pos) source++;
-        if (source === sources.length || end <= sources[source][0] || hidden.has(node.type.name)) return false;
-        if (!node.isText) return true;
-        for (let offset = 0; offset < node.nodeSize && !moved; offset++) {
-            const char = tr.mapping.mapResult(pos + offset, 1);
-            // deleted, not deletedAfter: older prosemirror-transform marks the character after an insertion.
-            if (char.deleted) continue;
-            while (index < ranges.length && ranges[index][1] <= char.pos) index++;
-            if (index < ranges.length && char.pos >= ranges[index][0]) moved = true;
-        }
-        return false;
-    });
-    return moved;
+/** Whether all an edit does is delete the line break before a figure's comment, which the repair would put back as an undo step. */
+function onlyBreak(tr) {
+    const [step] = tr.steps;
+    if (tr.steps.length !== 1 || !(step instanceof ReplaceStep) || step.slice.size || step.to - step.from !== 1) return false;
+    const $at = tr.before.resolve(step.from);
+    if ($at.parent.type.name !== 'carveMedia' || $at.nodeAfter?.type.name !== 'carveSoftBreak') return false;
+    const next = $at.parent.maybeChild($at.index() + 1);
+    return Boolean(next) && next.type.name !== 'carveSoftBreak';
 }
+
+// A loaded figure can have a comment in braces behind its image. An edit keeps that one, but brings no new one.
+const spelled = (previous) => (node) => lineComment(node) || Boolean(previous?.content.content.some((other) => other.eq(node)));
 
 function allowed(tr, state) {
     // The kit's own repairs follow an edit that was allowed.
@@ -180,14 +171,23 @@ function allowed(tr, state) {
     // A document replacement (setContent) is independent of the old cursor.
     if (tr.getMeta('carveSetContent')) return true;
     if (tr.getMeta('preventUpdate') !== undefined && tr.steps[0]?.from === 0 && tr.steps[0].to === tr.before.content.size) return true;
-    if (!staysInContext(tr, state)) return false;
+    if (onlyBreak(tr) || !staysInContext(tr, state)) return false;
     if (losesAtomsToCode(tr, state, start, end.b)) return false;
-    if (hidesText(tr)) return false;
     const back = tr.mapping.invert();
     let valid = true;
     tr.doc.nodesBetween(start, Math.max(start, end.b), (node, pos) => {
         const previous = tr.before.nodeAt(back.map(pos));
-        if (!validLine(node, previous) || invalidMedia(node, previous)) valid = false;
+        if (!validLine(node, previous) || (node.type.name === 'carveMedia' && holdsOther(node, spelled(previous)))) valid = false;
+        // A formula over several lines cannot have a caption.
+        if (node.type.name === 'carveCaptioned' && previous?.type === node.type) {
+            const lines = ({ firstChild }) => (firstChild.firstChild?.type.name === 'carveMath' ? firstChild.firstChild.attrs.value : '')?.includes('\n');
+            if (lines(node) && !lines(previous)) valid = false;
+        }
+        // A command can make the image's line a paragraph before it writes into it.
+        if (node.type.name === 'carveCaptioned' && previous?.type === node.type && previous.firstChild.type.name === 'carveMedia' && node.firstChild.type.name === 'paragraph') {
+            const { content } = node.firstChild;
+            if (content.content.some(media) && (!previous.firstChild.type.validContent(content) || holdsOther(node.firstChild, spelled(previous.firstChild)))) valid = false;
+        }
         if (node.type.name === 'carveFigureGroup' && !isPaste(tr) && nestedGroup(tr.doc.resolve(pos))) valid = false;
         return valid && !node.isTextblock;
     });
@@ -246,7 +246,7 @@ function clearBefore(tr, whole = false) {
         deleteBetween(tr, $from.after(depth), $to.pos);
         // A figure keeps its image or formula when the selection starts behind it.
         const line = $from.parentOffset ? $from.parent.cut(0, $from.parentOffset) : $from.parent.type.create();
-        tr.replaceWith($from.before(depth), $from.after(depth), line);
+        tr.replaceWith($from.before(depth), $from.after(depth), asParagraph(line));
         caret = $from.before(depth) + 1 + $from.parentOffset;
     } else {
         deleteBetween(tr, $from.end(), $to.pos);
@@ -303,6 +303,63 @@ export const CarvePasteFallback = Extension.create({
     addProseMirrorPlugins: () => [new Plugin({ props: { handlePaste: (view, event, slice) => pasteToFigure(view, slice) }, appendTransaction: collapseAtFigure })],
 });
 
+/** The paragraphs opened for an input method, with the state before. */
+const opened = new WeakMap();
+/** The views whose paragraph was opened when the input had already begun. Another input ends that. */
+const late = new WeakSet();
+/** The views whose input ended since. */
+const ended = new WeakSet();
+const forget = (view) => { if (!view.composing) late.delete(view); };
+
+/** Opens a paragraph for an input method beside a selected block or a figure, whose line holds no text. */
+function openForInput(view) {
+    const { state } = view;
+    if (view.editable && (writeBehindSource(view, '') || besideFigure(view, '', true))) opened.set(view, state);
+    return false;
+}
+
+function openLate(view) {
+    const before = opened.get(view);
+    openForInput(view);
+    if (opened.get(view) !== before) late.add(view);
+    // A later input in that paragraph writes there in full.
+    else if (ended.has(view)) late.delete(view);
+    ended.delete(view);
+    return false;
+}
+
+/** Takes out what the browser left of the input in a paragraph opened late: there it can lose track of its first letters. */
+function dropLeftovers(view, text, before) {
+    const { selection: { empty, $from }, tr } = view.state;
+    const left = $from.parent.textContent.length - text.length;
+    if (!empty || !$from.depth || left <= 0 || !$from.parent.textContent.endsWith(text)) return;
+    // The caret can have moved to another paragraph since.
+    if (!view.state.tr.delete($from.before(), $from.after()).doc.eq(before.doc)) return;
+    view.dispatch(tr.delete($from.start(), $from.start() + left).setMeta('composition', view.input?.compositionID));
+}
+
+/** Removes that paragraph again when nothing was written, as after a canceled input. The view reads the last input a moment later. */
+function closeUnused(view, { data } = {}) {
+    if (typeof data === 'string') ended.add(view);
+    const before = opened.get(view);
+    if (before) setTimeout(() => {
+        if (view.isDestroyed || opened.get(view) !== before) return;
+        // Another input began in the paragraph: what is in it now can be written already.
+        if (view.composing) return void late.delete(view);
+        opened.delete(view);
+        if (late.delete(view) && typeof data === 'string') dropLeftovers(view, data, before);
+        const { selection: { empty, $from }, tr } = view.state;
+        if (empty && $from.depth && !$from.parent.content.size) tr.delete($from.before(), $from.after());
+        // Something was written, perhaps without an input method. What one writes elsewhere later is a step of its own.
+        if (!tr.docChanged || !tr.doc.eq(before.doc)) return view.dispatch(History.closeHistory(view.state.tr));
+        // With the document of before, its steps to undo and redo fit again.
+        const history = view.state.plugins.find(({ key }) => key === 'history$');
+        if (history) tr.setMeta(history, { historyState: history.getState(before) });
+        view.dispatch(tr.setSelection(Selection.fromJSON(tr.doc, before.selection.toJSON())));
+    }, 50);
+    return false;
+}
+
 const stock = extensions.Commands.config.addCommands();
 
 /** The address that Tiptap's own link paste would set for `slice`, if the host allows it. */
@@ -347,11 +404,7 @@ function pasteLink(editor, view, event, slice) {
     if (!plain) return false;
     // Tiptap reads lines as one text.
     let { content } = slice;
-    for (let depth = 0; content.childCount === 1 && !content.firstChild.isLeaf; depth++) {
-        // A comment copied as a whole is no text.
-        if (isHidden(content.firstChild) && depth >= slice.openStart) return false;
-        content = content.firstChild.content;
-    }
+    while (content.childCount === 1 && !content.firstChild.isLeaf) content = content.firstChild.content;
     if (!content.childCount || !content.content.every((node) => node.isText)) return false;
     const href = pastedAddress(editor, view, event, slice);
     // A copied link can lead elsewhere than its text says, and a footnote is more than an address. Plain text comes with the bold or italic of the selection.
@@ -392,7 +445,6 @@ export const CarveEditingRules = Extension.create({
                 // In a chain each split reads the document after the deletion.
                 if (selection instanceof TextSelection && !selection.$from.sameParent(selection.$to)) {
                     if (splitBefore(this.editor, selection)) return true;
-                    if (exposesHidden(selection.$to)) return true;
                     this.editor.chain().deleteSelection().command(({ state, commands }) => {
                         const { $from } = state.selection;
                         if (lineDepth($from) || figureDepth($from)) return true;
@@ -416,8 +468,10 @@ export const CarveEditingRules = Extension.create({
         return [new Plugin({
             filterTransaction: allowed,
             props: {
+                clipboardParser: clipboardParser(this.editor),
                 transformPasted,
                 clipboardTextSerializer: (slice) => copiedText(slice, this.editor),
+                decorations: insertionPoint,
                 // A copied caption number carries the number it shows now, for a paste that writes it as text.
                 transformCopied(slice, view) {
                     const numbers = displayedCaptionNumbers(view.state.doc);
@@ -434,17 +488,43 @@ export const CarveEditingRules = Extension.create({
                     };
                     return new Slice(live(slice.content), slice.openStart, slice.openEnd);
                 },
-                handlePaste: (view, event, slice) => pasteLink(this.editor, view, event, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
+                handlePaste: (view, event, slice) => pasteLink(this.editor, view, event, slice) || pasteBehindSource(view, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
                         || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice),
-                handleDOMEvents: { cut: cutToFigure },
+                // A figure's line holds no text, so what the browser writes there would be dropped. It goes beside the
+                // figure before that: letters as they come, an input method into an empty paragraph.
+                handleDOMEvents: {
+                    cut: cutToFigure,
+                    beforeinput(view, event) {
+                        forget(view);
+                        // Some write the result of an input as plain text, without ending it.
+                        if (view.composing && event.inputType === 'insertText') ended.add(view);
+                        if (event.inputType !== 'insertText' || !event.data || !view.editable) return false;
+                        if (!writeBehindSource(view, event.data) && !besideFigure(view, event.data)) return false;
+                        event.preventDefault();
+                        return true;
+                    },
+                    // Most browsers announce an input method with this key before it starts, when the caret can still move.
+                    keydown(view, event) {
+                        forget(view);
+                        return event.keyCode === 229 && !view.composing && openForInput(view);
+                    },
+                    keyup: (view) => !view.composing && closeUnused(view),
+                    compositionstart: openLate,
+                    compositionend: closeUnused,
+                },
                 handleTextInput(view, from, to, text) {
+                    if (writeBehindSource(view, text)) return true;
                     if (from !== to && endsAtFigure(view.state.selection)) {
                         const { $from, $to } = view.state.selection;
                         const tr = clearBefore(view.state.tr).ensureMarks($from.marksAcross($to) ?? []);
                         view.dispatch(tr.insertText(text).scrollIntoView());
                         return true;
                     }
-                    if (from === to && besideFigure(view, text)) return true;
+                    const { selection: { $from, $to }, schema, storedMarks } = view.state;
+                    if ((from === to || $from.pos === from) && besideFigure(view, text)) return true;
+                    // Over a selection that leaves the figure, text goes where a paste does. It is none to the host's paste rules.
+                    const typed = { state: view.state, dispatch: (tr) => view.dispatch(tr.setMeta('paste', undefined).setMeta('uiEvent', undefined)) };
+                    if (figureDepth($from) && $to.pos > $from.after(figureDepth($from)) && pasteAcrossFigure(typed, new Slice(Fragment.from(schema.text(text, storedMarks)), 0, 0), true)) return true;
                     if (!lineDepth(view.state.doc.resolve(from)) || !/^\s$/.test(text)) return false;
                     view.dispatch(view.state.tr.insertText(text, from, to));
                     return true;

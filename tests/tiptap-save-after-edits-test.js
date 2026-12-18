@@ -2,21 +2,22 @@ import assert from 'node:assert'
 import { Window } from 'happy-dom'
 
 const window = new Window()
-for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'KeyboardEvent']) {
+for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'KeyboardEvent', 'requestAnimationFrame']) {
     if (globalThis[name] === undefined) {
         Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name], configurable: true, writable: true })
     }
 }
 
-const { Editor, Node: TiptapNode } = await import('@tiptap/core')
+const { Editor, Extension, Node: TiptapNode } = await import('@tiptap/core')
 const { NodeSelection, TextSelection } = await import('@tiptap/pm/state')
+const { closeHistory } = await import('@tiptap/pm/history')
 const engine = await import('@markup-carve/carve')
 const { CarveKit, carveToProseMirror, proseMirrorPointer, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve, treeToProseMirror } = await import('../tiptap/index.js')
 
-function open(source) {
+function open(source, options = {}) {
     const element = document.createElement('div')
     document.body.append(element)
-    return new Editor({ element, extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
+    return new Editor({ element, extensions: [CarveKit.configure(options)], content: carveToProseMirror(source, { engine }) })
 }
 
 /** The caret after `text`, `offset` characters on. */
@@ -29,10 +30,241 @@ function after(editor, text, offset = 0) {
     editor.commands.setTextSelection(at)
 }
 
+/** The text of the first comment, raw block or frontmatter, written as its field writes it. */
+function write(editor, value) {
+    const field = editor.view.dom.querySelector('textarea.carve-source')
+    field.value = value
+    field.dispatchEvent(new window.Event('input', { bubbles: true }))
+}
+
 const type = (editor, text) => editor.view.dispatch(editor.state.tr.insertText(text))
 const all = (command, ...args) => (editor) => {
     editor.commands.selectAll()
     editor.commands[command](...args)
+}
+
+// A key pressed right after a click in the text acts there, not on the block whose field had the focus.
+{
+    const editor = open('%% one\n\nText\n')
+    editor.view.dom.querySelector('textarea.carve-source').focus()
+    await null
+    editor.view.dom.focus()
+    const text = [...editor.view.dom.querySelectorAll('p')].at(-1).firstChild
+    document.getSelection().setBaseAndExtent(text, 4, text, 4)
+    editor.view.dom.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'F5', bubbles: true }))
+    assert.ok(editor.state.selection.empty && editor.state.selection.$from.parentOffset === 4, String(editor.state.selection.from))
+    editor.destroy()
+}
+
+// A carriage return that is text stays when the field changes something else. A text field shows none.
+{
+    const editor = open('```=html\na\r\r\nb\r\r\nb\n```\n')
+    const stored = () => editor.getJSON().content[0].attrs.value
+    const [before, field] = [stored(), editor.view.dom.querySelector('textarea.carve-source')]
+    assert.ok(before.includes('a\r\nb\r\nb') && !field.value.includes('\r'))
+    write(editor, field.value.replace('b', 'xy'))
+    assert.strictEqual(stored(), before.replace('b', 'xy'))
+    editor.destroy()
+    // A new line behind a carriage return is not taken for a part of it.
+    const other = open('%% x\n\nText\n')
+    other.view.dispatch(other.state.tr.setNodeMarkup(0, undefined, { ...other.state.doc.firstChild.attrs, value: 'a\rb' }))
+    write(other, 'a\n\nb')
+    assert.strictEqual(other.view.dom.querySelector('textarea.carve-source').value, 'a\n\nb')
+    // Before a CRLF it is a line of its own in the field.
+    other.view.dispatch(other.state.tr.setNodeMarkup(0, undefined, { ...other.state.doc.firstChild.attrs, value: 'a\r\r\nb' }))
+    write(other, 'a\n\nbc')
+    assert.strictEqual(other.state.doc.firstChild.attrs.value, 'a\r\r\nbc')
+    // HTML can have its lines apart by a tag.
+    other.commands.setContent('<pre data-carve-type="comment"><code>a<br>b</code></pre>')
+    assert.strictEqual(other.state.doc.firstChild.attrs.value, 'a\nb')
+    other.destroy()
+}
+
+// A loaded figure with a comment in braces keeps its caption when something else changes.
+{
+    const tree = engine.parse('![a](a.png)\n%% x\n^ Cap\n\nText\n')
+    tree.children[0].children[2].form = 'braced'
+    const editor = new Editor({ element: document.createElement('div'), extensions: [CarveKit], content: treeToProseMirror(tree) })
+    after(editor, 'Text')
+    type(editor, 'x')
+    assert.strictEqual(editor.state.doc.firstChild.type.name, 'carveCaptioned')
+    assert.ok(editor.state.doc.textContent.includes('Cap'))
+    editor.destroy()
+    // A new one in braces has no spelling there.
+    const other = open('![a](a.png)\n%% x\n^ Cap\n')
+    let at
+    other.state.doc.descendants((node, pos) => { if (node.type.name === 'carveInline') at = pos })
+    other.commands.setNodeSelection(at)
+    const comment = other.state.doc.nodeAt(at).toJSON()
+    other.commands.insertContent({ ...comment, attrs: { ...comment.attrs, carve: { ...comment.attrs.carve, form: 'braced' } } })
+    assert.match(serializeToCarve(other.getJSON(), { engine }), /\^ Cap/)
+    other.destroy()
+}
+
+// The editor's blur command also takes the focus from a field.
+{
+    const editor = open('%% one\n\nText\n')
+    const field = editor.view.dom.querySelector('textarea.carve-source')
+    field.focus()
+    await null
+    editor.commands.blur()
+    await new Promise((done) => { requestAnimationFrame(() => setTimeout(done)) })
+    assert.notStrictEqual(document.activeElement, field)
+    assert.strictEqual(editor.isFocused, false)
+    editor.destroy()
+}
+
+// A command right after typing in a field is an undo step of its own, while the field still has the focus.
+{
+    const editor = open('%% one\n\nText\n')
+    editor.view.dom.querySelector('textarea.carve-source').focus()
+    await null
+    write(editor, 'onex')
+    write(editor, 'onexy')
+    editor.chain().insertContentAt(editor.state.doc.content.size, '<p>Hello</p>').run()
+    editor.commands.undo()
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), '%% onexy\n\nText\n')
+    editor.commands.undo()
+    assert.strictEqual(serializeToCarve(editor.getJSON(), { engine }), '%% one\n\nText\n')
+    editor.destroy()
+}
+
+// An input method gets a paragraph before it starts, which goes again when nothing is written.
+for (const [source, type] of [['![a](a.png)\n^ Cap\n\nText\n', 'image'], [':: term\n\n%% note\n: desc\n', 'carveComment']]) {
+    const editor = open(source)
+    let at
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === type) at = pos })
+    editor.commands.insertContentAt(editor.state.doc.content.size, '<p>Hello</p>')
+    editor.commands.undo()
+    editor.commands.setNodeSelection(at)
+    const before = editor.getJSON()
+    const key = (name) => editor.view.dom.dispatchEvent(new window.KeyboardEvent(name, { key: 'Process', keyCode: 229, bubbles: true }))
+    key('keydown')
+    assert.ok(editor.state.selection.empty && editor.state.selection.$from.parent.type.name === 'paragraph')
+    key('keyup')
+    await new Promise((done) => { setTimeout(done, 100) })
+    assert.deepStrictEqual(editor.getJSON(), before)
+    assert.strictEqual(editor.state.selection.from, at)
+    assert.ok(!editor.can().undo())
+    // What is written goes with its paragraph in one step, also when it comes late.
+    const { history$: steps } = editor.state
+    key('keydown')
+    const late = editor.state.tr.insertText('西').setMeta('composition', editor.view.input.compositionID)
+    editor.view.dispatch(late.setTime(Date.now() + 2000))
+    await new Promise((done) => { setTimeout(done, 100) })
+    editor.commands.undo()
+    assert.deepStrictEqual(editor.getJSON(), before)
+    // The key can write without an input method. One that starts later elsewhere is a step of its own.
+    key('keydown')
+    editor.view.dispatch(editor.state.tr.insertText('n'))
+    key('keyup')
+    await new Promise((done) => { setTimeout(done, 100) })
+    const written = editor.getJSON()
+    editor.view.dispatch(editor.state.tr.insertText('西', editor.state.doc.content.size - 1).setMeta('composition', editor.view.input.compositionID))
+    editor.commands.undo()
+    assert.deepStrictEqual(editor.getJSON(), written)
+    editor.commands.undo()
+    assert.deepStrictEqual(editor.getJSON(), before)
+    editor.view.dispatch(editor.state.tr.setMeta('history$', { historyState: steps }))
+    assert.ok(editor.commands.redo())
+    assert.match(serializeToCarve(editor.getJSON(), { engine }), /Hello/)
+    editor.destroy()
+}
+
+// An attribute that a host adds to a comment shows after a change.
+{
+    const Lang = Extension.create({ name: 'lang', addGlobalAttributes: () => [{ types: ['carveComment'], attributes: { lang: { default: 'en' } } }] })
+    const editor = new Editor({ element: document.createElement('div'), extensions: [CarveKit, Lang], content: carveToProseMirror('%% one\n\nText\n', { engine }) })
+    editor.commands.setNodeSelection(0)
+    editor.commands.updateAttributes('carveComment', { lang: 'de' })
+    assert.strictEqual(editor.view.dom.querySelector('textarea.carve-source').closest('[lang]').lang, 'de')
+    editor.destroy()
+}
+
+// The steps of one composition in a field are one undo step.
+{
+    const editor = open('%% one\n\nText\n')
+    const field = editor.view.dom.querySelector('textarea.carve-source')
+    field.focus()
+    await null
+    const { now } = Date
+    field.dispatchEvent(new window.Event('compositionstart'))
+    for (const [at, value] of ['onen', 'oneni', 'one你'].entries()) {
+        Date.now = () => now() + 5000 * (at + 1)
+        write(editor, value)
+    }
+    Date.now = now
+    field.dispatchEvent(new window.Event('compositionend'))
+    editor.commands.undo()
+    assert.strictEqual(field.value, 'one')
+    editor.destroy()
+}
+
+// A host on Windows can write the text of a block with its own line ends.
+for (const source of ['%%%\na\n\nb\n%%%\n', '```=html\na\nb\n```\n', '---\na: 1\nb: 2\n---\n\nx\n']) {
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].attrs.value = json.content[0].attrs.value.replace(/\n/g, '\r\n')
+    assert.strictEqual(serializeToCarve(json, { engine }), source)
+    // A carriage return of the text itself stays.
+    const literal = source.replace('\nb', '\r\r\nb').replace('\n\r', '\r')
+    const kept = carveToProseMirror(literal, { engine })
+    assert.ok(kept.content[0].attrs.value.includes('\r\n'), JSON.stringify(literal))
+    assert.deepStrictEqual(proseMirrorToTree(kept).children[0].value, engine.parse(literal).children[0].value)
+}
+
+// Tiptap 2 does not check stored attributes.
+for (const value of [null, 5]) {
+    const json = { type: 'doc', content: [{ type: 'carveFrontmatter', attrs: { carve: { format: 'toml' }, value } }, { type: 'paragraph' }] }
+    const editor = new Editor({ element: document.createElement('div'), extensions: [CarveKit.configure({ carveFrontmatter: { fields: [{ key: 'title' }] } })], content: json })
+    editor.destroy()
+}
+
+// The field of a block takes the selection and the host's focus events along, and an undo its caret.
+for (const editingRules of [true, false]) {
+    const editor = open('%% one\n\n%% two\n\nText\n', { editingRules })
+    const log = []
+    editor.on('focus', () => log.push('focus'))
+    editor.on('blur', () => log.push(`blur ${editor.state.doc.child(1).attrs.value}`))
+    editor.commands.selectAll()
+    const field = editor.view.dom.querySelectorAll('textarea.carve-source')[1]
+    field.focus()
+    await null
+    assert.ok(editor.state.selection instanceof NodeSelection && editor.state.selection.from === 1)
+    const write = (value) => { field.value = value; field.dispatchEvent(new window.Event('input', { bubbles: true })) }
+    write('xtwo')
+    editor.commands.undo()
+    assert.deepStrictEqual([field.value, field.selectionStart], ['two', 0])
+    editor.commands.redo()
+    assert.deepStrictEqual([field.value, field.selectionStart], ['xtwo', 1])
+    field.blur()
+    await null
+    assert.deepStrictEqual(log, ['focus', 'blur xtwo'])
+    assert.strictEqual(editor.isFocused, false)
+    // A move between the text and a field is neither for the host.
+    log.length = 0
+    const { dom } = editor.view
+    const move = (from, to) => {
+        from.dispatchEvent(new window.FocusEvent('blur', { relatedTarget: to }))
+        to?.dispatchEvent(new window.FocusEvent('focus', { relatedTarget: from }))
+    }
+    dom.dispatchEvent(new window.FocusEvent('focus'))
+    move(dom, field)
+    assert.strictEqual(editor.isFocused, true)
+    move(field, dom)
+    assert.deepStrictEqual(log, ['focus'])
+    move(dom, null)
+    assert.deepStrictEqual(log, ['focus', 'blur xtwo'])
+    // In a run of one letter the caret still goes where the text changed.
+    field.focus()
+    await null
+    for (const value of ['aaa', 'aaaa']) {
+        editor.view.dispatch(closeHistory(editor.state.tr))
+        write(value)
+    }
+    field.setSelectionRange(4, 4)
+    editor.commands.undo()
+    assert.deepStrictEqual([field.value, field.selectionStart], ['aaa', 3])
+    editor.destroy()
 }
 
 // An alt text over two lines, as from a host's dialog, has no spelling above a caption or in a cell.
@@ -531,9 +763,9 @@ for (const [name, source, edit, expected] of [
         editor.commands.toggleCodeBlock()
     }, '::: code-group\na\n:::\n'],
     ['a raw block turned into a heading', '```=html\nx\n```\n', (editor) => {
-        after(editor, 'x')
-        editor.commands.setHeading({ level: 2 })
-    }, null],
+        editor.commands.setNodeSelection(0)
+        assert.strictEqual(editor.commands.setHeading({ level: 2 }), false)
+    }, '```=html\nx\n```\n'],
     ['a heading over a selected list item', '{#l}\n- One\n- Two\n', (editor) => {
         editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 1)))
         editor.commands.setHeading({ level: 2 })
@@ -577,7 +809,7 @@ for (const [name, source, edit, expected] of [
         editor.view.dispatch(editor.state.tr.replaceWith(at, at + 6, definition).delete(0, definition.nodeSize))
     }, '>\n^ Caption\n\n[r]: https://x\n\n[a][r]\n'],
     ['a quote around frontmatter alone', '---\ntitle: T\n---\n\nBody\n', (editor) => {
-        editor.commands.setTextSelection(2)
+        editor.commands.setNodeSelection(0)
         editor.commands.toggleBlockquote()
     }, '---\ntitle: T\n---\n\nBody\n'],
     ['a quote around spelled-out frontmatter', '---yaml\ntitle: T\n---\n\nBody\n', all('toggleBlockquote'), '---yaml\ntitle: T\n---\n\n> Body\n'],
@@ -690,8 +922,7 @@ for (const [name, source, edit, expected] of [
         editor.view.dispatch(editor.state.tr.insertText(' ', 3))
     }, '{+a\\\nb+}\n'],
     ['a space typed at the end of a comment', '%% note\n', (editor) => {
-        after(editor, 'note')
-        type(editor, ' ')
+        write(editor, 'note ')
     }, '%% note\n'],
 
     // A line comment must not swallow what an edit puts behind it.
@@ -709,8 +940,7 @@ for (const [name, source, edit, expected] of [
         editor.commands.toggleBulletList()
     }, '- One\n\n%%%\nnote\n%%%\n\nTwo\n'],
     ['a second line typed into a comment', '%% note\n', (editor) => {
-        after(editor, 'note')
-        type(editor, '\nmore')
+        write(editor, 'note\nmore')
     }, '%%%\nnote\nmore\n%%%\n'],
 
     // A reference outlives its definition.
@@ -829,8 +1059,7 @@ for (const [name, source, edit, expected] of [
         editor.view.dispatch(editor.state.tr.insert(at, editor.schema.text(' ')))
     }, 'One *two* %% hi\n'],
     ['a second line in a comment behind a list', '- a\n\n\n{.c}\n%% x\n- b\n', (editor) => {
-        after(editor, 'x')
-        type(editor, '\ny')
+        write(editor, 'x\ny')
     }, '- a\n\n%%%\nx\ny\n%%%\n\n\n\n{.c}\n- b\n'],
 
     // A tag or mention ends where a word goes on.

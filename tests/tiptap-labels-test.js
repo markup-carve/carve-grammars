@@ -14,6 +14,8 @@ const source = '---\nlang: de\n---\n\n::: tabs\n:::: tab "A"\nText\n::::\n:::\n\
 const english = {
     frontmatter: 'Document metadata',
     untitled: 'Untitled',
+    comment: 'Comment',
+    rawBlock: 'Raw output',
     tabs: {
         rename: 'Rename tab', renameHint: 'Double-click to rename this tab',
         moveLeft: 'Move this tab left', moveRight: 'Move this tab right',
@@ -28,6 +30,8 @@ const english = {
 const german = {
     frontmatter: 'Dokument-Metadaten',
     untitled: 'Ohne Titel',
+    comment: 'Kommentar',
+    rawBlock: 'Rohausgabe',
     tabs: {
         rename: 'Reiter umbenennen', renameHint: 'Diesen Reiter per Doppelklick umbenennen',
         moveLeft: 'Reiter nach links verschieben', moveRight: 'Reiter nach rechts verschieben',

@@ -1,8 +1,8 @@
-import { TextSelection } from '@tiptap/pm/state';
+import { controlEvent, sourceField, sourceText } from './source-view.js';
 
 /*
  * Quick fields above the frontmatter text: one input per configured key, read from and written to the
- * frontmatter source. The text itself stays the node's editable content.
+ * frontmatter source, and a field with the source itself below them.
  */
 
 export const DEFAULT_FRONTMATTER_FIELDS = [
@@ -174,7 +174,8 @@ function fieldControl(descriptor) {
 /** The NodeView of `carveFrontmatter` for the configured `fields`. */
 export function frontmatterView(fields, labels) {
     const descriptors = normalizeFrontmatterFields(fields);
-    return ({ node, editor, getPos }) => {
+    return (props) => {
+        const { node, editor } = props;
         let current = node;
         const format = () => current.attrs.carve?.format ?? 'yaml';
         const dom = document.createElement('section');
@@ -205,22 +206,13 @@ export function frontmatterView(fields, labels) {
         chrome.append(toggle, body);
         const pre = document.createElement('pre');
         pre.className = 'carve-frontmatter';
-        const code = document.createElement('code');
-        pre.appendChild(code);
+        const text = sourceField(props, labels.frontmatter);
+        pre.appendChild(text.field);
         dom.append(chrome, pre);
+        text.watch(dom);
 
-        const positioned = () => typeof getPos === 'function' && typeof getPos() === 'number';
-        const commit = (text) => {
-            if (!editor.isEditable || !positioned() || text === current.textContent) return;
-            const pos = getPos();
-            editor.chain().command(({ tr, state }) => {
-                const content = text === '' ? [] : state.schema.text(text);
-                tr.replaceWith(pos + 1, pos + 1 + current.content.size, content);
-                return true;
-            }).run();
-        };
         const render = () => {
-            const source = current.textContent;
+            const source = sourceText(current);
             const title = frontmatterField(source, 'title', format()) || labels.untitled;
             const lang = frontmatterField(source, 'lang', format());
             toggle.textContent = `${labels.frontmatter} · ${title}${lang ? ` · ${lang}` : ''}`;
@@ -230,19 +222,13 @@ export function frontmatterView(fields, labels) {
                 input.disabled = !editable;
             }
         };
-        const focusText = () => {
-            if (!positioned()) return;
-            const pos = getPos();
-            editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, pos + 1)));
-            editor.view.focus();
-        };
         toggle.addEventListener('click', () => {
             body.hidden = !body.hidden;
             toggle.setAttribute('aria-expanded', String(!body.hidden));
             if (body.hidden) return;
             const first = inputs.values().next().value;
             if (first !== undefined) first.focus();
-            else focusText();
+            else text.field.focus();
         });
         for (const [key, input] of inputs) {
             input.addEventListener('change', () => {
@@ -251,21 +237,22 @@ export function frontmatterView(fields, labels) {
                     input.reportValidity?.();
                     return;
                 }
-                commit(setFrontmatterField(current.textContent, key, input.value, format()));
+                text.commit(setFrontmatterField(sourceText(current), key, input.value, format()), true);
             });
         }
         render();
         return {
             dom,
-            contentDOM: code,
             update: (updated) => {
                 if (updated.type !== current.type) return false;
                 current = updated;
+                text.render(updated);
                 render();
                 return true;
             },
-            stopEvent: (event) => chrome.contains(event.target),
-            ignoreMutation: (mutation) => chrome.contains(mutation.target),
+            stopEvent: (event) => controlEvent(text.field, event) || controlEvent(chrome, event),
+            ignoreMutation: () => true,
+            destroy: text.destroy,
         };
     };
 }

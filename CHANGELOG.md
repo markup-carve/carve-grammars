@@ -4,6 +4,11 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Breaking
+
+- Comments, raw blocks and frontmatter are atoms in the Tiptap kit, with their text in the `value` attribute and a text field in the editor. Their text used to be node content. The kit converts stored editor JSON on load; `migrateProseMirrorJson` does it for JSON used elsewhere. Carve source does not change. (#1143)
+- The image or display formula of a figure stands in a `carveMedia` node instead of a `paragraph`. Host code that looks for that paragraph needs the new name. (#1143)
+
 ### Fixes
 
 - A link or image whose address holds a space, a tab or a line feed saves from the Tiptap kit. The whitespace is removed at the edges and percent-encoded elsewhere, as the HTML import does. It used to throw. (#1160)
@@ -20,11 +25,15 @@ All notable changes to `carve-grammars` are documented here.
 - An address pasted over selected plain, bold or italic text in a table cell, a caption or a block title links that text. Since 0.2.6 it replaced it. (#1162)
 - `alignColumn` keeps a CSV or TSV table in its format, with `aligns` on the table. The table used to be written with pipes, which dropped spaces and line feeds at the edges and inside of cells. (#1162)
 - `alignColumn` in a table without a header also counts for the cells a short row lacks, once they get text. (#1162)
+- A block inserted with the caret in a figure's image line or caption goes beside the figure. Since 0.2.6 nothing was inserted. (#1143)
 - Fence and div opener attributes: Prism and highlight.js stay fast on very long fence runs. TextMate and Shiki take only ASCII names in an opener's attribute block. Prism keeps a div label with a quote in it as a label and colors a class or id with a leading hyphen. highlight.js reads an info string past a lone carriage return. (markup-carve/carve#7275)
 - Prism stays fast on many backtick fence openers that no closer follows, such as lines split by lone carriage returns, which took quadratic time, and skips the raw inline `{=format}` search where no `` `{= `` follows. (#1179)
 
 ### Improvements
 
+- A comment line of a figure can be deleted, and the figure keeps its caption. (#1143)
+- Backspace or Delete beside a comment, raw block or frontmatter selects it first. A second press deletes it. (#1143)
+- What you type, paste or insert while a comment, raw block or frontmatter is selected goes behind it. It used to replace the block. (#1143)
 - Prism, highlight.js, TextMate and Shiki color the attribute blocks that end a code fence or div opener (```` ```python {.numberLines} ````, `::: note {.x}`) as attributes, and keep the language, name and title colors before them. (markup-carve/carve#7275)
 
 ## [0.2.8] - 2026-12-17

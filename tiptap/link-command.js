@@ -41,6 +41,9 @@ function retarget(tr, original, type, attributes) {
     }
 }
 
+// Stands for a chain that takes any mark, so that the stock command only checks the destination.
+const accepting = { setMark: () => accepting, setMeta: () => accepting, run: () => true };
+
 export function withLinkInsertion(link) {
     return link.extend({
         addCommands() {
@@ -57,9 +60,11 @@ export function withLinkInsertion(link) {
                         if (props.dispatch) retarget(props.tr, original, this.type, attributes);
                         return true;
                     }
-                    if (!selection.$from.parent.type.allowsMarkType(this.type)) return false;
+                    // Beside a figure the link goes into a paragraph of its own.
+                    const beside = selection.$from.parent.type.name === 'carveMedia';
+                    if (!beside && !selection.$from.parent.type.allowsMarkType(this.type)) return false;
                     // Let the extension validate the URI, including a host's custom policy.
-                    if (!commands.setLink(attributes)(props)) return false;
+                    if (!commands.setLink(attributes)(beside ? { ...props, chain: () => accepting } : props)) return false;
                     if (!props.dispatch) return true;
                     const mark = this.type.isInSet(selection.$from.marks());
                     const range = mark && getMarkRange(selection.$from, this.type, mark.attrs);

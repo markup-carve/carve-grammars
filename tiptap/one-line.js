@@ -2,7 +2,7 @@ import { getTextSerializersFromSchema } from '@tiptap/core';
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
-import { figureBody, plainInline } from './figure-edits.js';
+import { asParagraph, figureBody, plainInline } from './figure-edits.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
 export const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
@@ -32,29 +32,14 @@ export function validLine(node, previous) {
     return !count || (previous?.type === node.type && count <= breaks(previous));
 }
 
-function mixesHidden(fragment, openStart = null) {
-    let blocks = 0;
-    let found = false;
-    const visit = depth => node => {
-        if (node.isTextblock || (node.isLeaf && !node.isInline)) blocks++;
-        // Copied whole it is a comment, copied from inside it is text.
-        if (hidden.has(node.type.name)) found ||= blocks > 1 || openStart === null ? 'mixed' : openStart > depth ? 'text' : 'whole';
-        if (!node.isTextblock) node.forEach(visit(depth + 1));
-    };
-    fragment.forEach(visit(0));
-    return found && (blocks > 1 || found === 'whole');
-}
-
 // Delay separators until the next inline, so empty blocks and trailing breaks
 // cannot introduce a space at the edge of a cell.
-// A comment or raw block among other blocks stays hidden: only its own text, copied alone, is text.
-function inlineContent(fragment, schema, openStart = null) {
+// Comments, raw blocks and frontmatter have no inline content, so they never show up in the line.
+function inlineContent(fragment, schema) {
     const content = [];
-    const skip = mixesHidden(fragment, openStart);
     let separate = false;
     fragment.descendants(node => {
         if (!node.isInline) {
-            if (skip && hidden.has(node.type.name)) return false;
             if (node.isTextblock) separate = true;
             return true;
         }
@@ -91,7 +76,7 @@ function wholeFigure(node) {
     } catch {
         return false;
     }
-    return node.firstChild.type.name !== 'paragraph' || figureBody(node.firstChild);
+    return !['paragraph', 'carveMedia'].includes(node.firstChild.type.name) || figureBody(node.firstChild);
 }
 
 // A copy that starts or ends inside a figure leaves the figure open, at any
@@ -109,7 +94,7 @@ function closeNode(node, start, end) {
     const nodes = [];
     closed.forEach(child => {
         if (child.type.name === 'carveCaption') nodes.push(...child.content.content);
-        else nodes.push(child);
+        else nodes.push(asParagraph(child));
     });
     const depth = (edge, child) => Math.max(0, child?.type.name === 'carveCaption' ? edge - 1 : edge);
     return { nodes, start: depth(inner.start, closed.firstChild), end: depth(inner.end, closed.lastChild) };
@@ -131,9 +116,10 @@ function closeFigures(content, start, end) {
 
 // `$inline` says the loaded source held the image as text. Pasted alone on a line it is a block again.
 // The role of a line with one image or formula follows from where it lands: a caption has none.
-function asPasted(content) {
+function asPasted(content, parent = null) {
     const nodes = [];
     content.forEach(node => {
+        if (parent !== 'carveCaptioned') node = asParagraph(node);
         if (node.attrs.carve?.role && !/\n/.test(node.firstChild?.attrs.alt ?? node.firstChild?.attrs.value ?? '')) {
             const { role, ...carve } = node.attrs.carve;
             node = node.type.create({ ...node.attrs, carve: Object.keys(carve).length ? carve : null }, node.content, node.marks);
@@ -143,7 +129,7 @@ function asPasted(content) {
             const { align, ...carve } = node.attrs.carve;
             node = node.type.create({ ...node.attrs, carve }, node.content, node.marks);
         }
-        if (!node.isLeaf) nodes.push(node.copy(asPasted(node.content)));
+        if (!node.isLeaf) nodes.push(node.copy(asPasted(node.content, node.type.name)));
         else if (!node.attrs.carve?.$inline) nodes.push(node);
         else {
             const { $inline, ...carve } = node.attrs.carve;
@@ -186,10 +172,13 @@ export function transformPasted(slice, view) {
     return new Slice(normalizeCells(asPasted(closed.content), schema), closed.start, closed.end);
 }
 
-export const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
+const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
 
-/** Whether deleting up to `$to` would join the rest of a comment, raw block or frontmatter into visible text. */
-export const exposesHidden = ($to) => hidden.has($to.parent.type.name) && $to.parentOffset < $to.parent.content.size;
+function holdsSource(fragment) {
+    let found = false;
+    fragment.descendants(node => { found ||= hidden.has(node.type.name); });
+    return found;
+}
 
 /** Pastes a line into each selected cell. prosemirror-tables would put new cells there, without their type and attributes. */
 export function pasteIntoCells(view, slice) {
@@ -309,12 +298,11 @@ export function pasteLine(view, slice, clear) {
     // Leave rectangular table pastes to prosemirror-tables.
     if (cells.has($from.node(depth).type.name) && slice.content.firstChild?.type.spec.tableRole) return false;
     // A title or term and the block after it take pasted blocks as they are, and a comment has room behind the line.
-    if (!$from.sameParent($to) && (mixesHidden(slice.content, slice.openStart) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
-    const content = inlineContent(slice.content, schema, slice.openStart);
+    if (!$from.sameParent($to) && (holdsSource(slice.content) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
+    const content = inlineContent(slice.content, schema);
     if (!content.size) return true;
     let at = selection.from;
     if ($from.sameParent($to)) tr.delete(at, selection.to);
-    else if (exposesHidden($to)) return true;
     else {
         // What is left of the last block joins the line, as it does when the selection is deleted.
         at = clear(tr).selection.from;

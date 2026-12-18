@@ -9,6 +9,7 @@ execFileSync('npm', ['install', '--no-save', '--no-package-lock', '--legacy-peer
 
 for (const file of [
     'tests/tiptap-kit-test.js',
+    'tests/tiptap-migrate-json-test.js',
     'tests/tiptap-edited-block-test.js',
     'tests/tiptap-editing-commands-test.js',
     'tests/tiptap-wrapper-rules-test.js',

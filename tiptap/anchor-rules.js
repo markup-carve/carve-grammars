@@ -89,8 +89,7 @@ function editedMarkup(transactions, before) {
     return edited;
 }
 
-const unanchored = new Set(['tableCell', 'tableHeader', 'carveCaption', 'carveTitle', 'carveDefinitionTerm',
-    'carveComment', 'carveLine', 'carveRawBlock', 'carveFrontmatter']);
+const unanchored = new Set(['tableCell', 'tableHeader', 'carveCaption', 'carveTitle', 'carveDefinitionTerm', 'carveLine']);
 export function anchorable($pos) {
     for (let depth = $pos.depth; depth > 0; depth--) if (unanchored.has($pos.node(depth).type.name)) return false;
     return true;
@@ -112,7 +111,7 @@ function droppedIds(before, doc, mapping, transactions, selection) {
         if (end === null) return false;
         const $at = doc.resolve(end);
         if (!$at.parent.isTextblock) return false;
-        // Text in a cell, caption, title, term, comment, line or raw block carries no block attributes.
+        // Text in a cell, caption, title, term or line carries no block attributes.
         if (!anchorable($at)) {
             refused = true;
             return false;

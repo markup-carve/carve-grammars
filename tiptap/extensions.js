@@ -1,7 +1,7 @@
 import { CarveDecorations } from './editor-decorations.js';
 import { withLinkInsertion } from './link-command.js';
 import { withTableCommands } from './table-commands.js';
-import { Extension, Mark, Node } from '@tiptap/core';
+import { Extension, extensions, Mark, Node } from '@tiptap/core';
 import { DOMSerializer } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
@@ -31,6 +31,8 @@ import { resolveLabels } from './labels.js';
 import { CarveWrapperRules } from './wrapper-rules.js';
 import { carveDivView } from './panel-bar.js';
 import { DEFAULT_FRONTMATTER_FIELDS, frontmatterView } from './frontmatter-view.js';
+import { migrateProseMirrorJson } from './migrate.js';
+import { CarveFieldFocus, focusSource, sourceText, sourceView } from './source-view.js';
 
 // Tiptap 3 exports Table by name only, Tiptap 2 only as the default.
 const Table = TableModule.Table ?? Reflect.get(TableModule, 'default');
@@ -68,6 +70,8 @@ const STOCK_TYPES = [
 ];
 
 /** Adds the `carve` attribute to stock nodes and every mark in the editor schema. */
+const stock = extensions.Commands.config.addCommands();
+
 export const CarveAttributes = Extension.create({
     name: 'carveAttributes',
     addGlobalAttributes() {
@@ -75,8 +79,20 @@ export const CarveAttributes = Extension.create({
         const marks = this.extensions.filter((extension) => extension.type === 'mark').map((extension) => extension.name);
         return [{ types: [...new Set([...STOCK_TYPES, ...marks])], attributes: { carve: carveAttribute } }];
     },
+    onBeforeCreate() {
+        this.editor.options.content = migrateProseMirrorJson(this.editor.options.content);
+    },
     addCommands() {
         return {
+            setContent: (content, ...rest) => (props) => {
+                // Tiptap 3 inserts over the whole document, which may be one selected block.
+                props.tr.setMeta('carveReplacesDocument', true);
+                try {
+                    return stock.setContent(migrateProseMirrorJson(content), ...rest)(props);
+                } finally {
+                    props.tr.setMeta('carveReplacesDocument', false);
+                }
+            },
             // Tiptap 2 clears every mark; Tiptap 3 honors clearable: false. Keep tree metadata in both.
             unsetAllMarks: (options = {}) => ({ tr, dispatch, editor }) => {
                 if (tr.selection.empty || !dispatch) return true;
@@ -91,7 +107,7 @@ export const CarveAttributes = Extension.create({
             // `setContent` keeps the attributes of the current doc node, which hold the document's own fields.
             // Built on the transaction, since Tiptap 2 and 3 disagree on `setContent`'s second argument.
             setCarveContent: (content, options = {}) => ({ tr, dispatch, editor }) => {
-                const doc = editor.schema.nodeFromJSON(content);
+                const doc = editor.schema.nodeFromJSON(migrateProseMirrorJson(content));
                 if (dispatch) {
                     tr.replaceWith(0, tr.doc.content.size, doc.content).setDocAttribute('carve', doc.attrs.carve ?? null);
                     tr.setMeta('carveSetContent', true);
@@ -187,18 +203,46 @@ function textblockNode(name, treeType, { group = 'block', tag = 'p' } = {}) {
     });
 }
 
-function codeNode(name, treeType) {
+/** The text of a block's HTML, where a `<br>` is a line feed. */
+function htmlText(element) {
+    const copy = element.cloneNode(true);
+    for (const line of copy.querySelectorAll('br')) line.replaceWith('\n');
+    return copy.textContent;
+}
+
+/** A block that readers do not see. Its text is an attribute, edited in a field (see source-view.js). */
+function sourceNode(name, treeType, label) {
+    const className = `carve-${treeType.replace(/_/g, '-')}`;
     return Node.create({
         name,
+        // Enter on the selected block goes into its field before an item around it splits.
+        priority: 150,
         group: 'block',
-        content: 'text*',
-        marks: '',
-        code: true,
-        defining: true,
-        addAttributes: carveAttributes(),
-        parseHTML: () => [{ tag: `pre[data-carve-type="${treeType}"]`, preserveWhitespace: 'full', priority: OWN }],
-        renderHTML: ({ HTMLAttributes }) => ['pre', { ...HTMLAttributes, 'data-carve-type': treeType, class: `carve-${treeType.replace(/_/g, '-')}` }, ['code', 0]],
+        atom: true,
+        selectable: true,
+        addOptions: () => ({ labels: {} }),
+        addAttributes: carveAttributes({ value: { default: '', validate: 'string', parseHTML: htmlText, rendered: false } }),
+        // Makes the text the node's `textContent`, as it was while it was content.
+        extendNodeSchema: (extension) => (extension.name === name ? { leafText: sourceText } : {}),
+        parseHTML: () => [{ tag: `pre[data-carve-type="${treeType}"]`, priority: OWN }],
+        renderHTML: ({ HTMLAttributes, node }) => ['pre', { ...HTMLAttributes, 'data-carve-type': treeType, class: [className, HTMLAttributes.class].filter(Boolean).join(' ') }, ['code', sourceText(node)]],
+        renderText: ({ node }) => sourceText(node),
+        addNodeView() {
+            return sourceView(className, resolveLabels(this.options.labels)[label], treeType);
+        },
+        addKeyboardShortcuts() {
+            const enter = () => this.editor.state.selection.node?.type === this.type && focusSource(this.editor);
+            return { Enter: enter, 'Shift-Enter': enter, 'Mod-Enter': enter };
+        },
     });
+}
+
+const MEDIA = 'img, [data-carve-type="math"]';
+
+/** Whether an HTML paragraph holds one image or formula and otherwise only what may follow it in a figure. */
+function holdsMedia(element) {
+    return element.querySelectorAll(MEDIA).length === 1 && !element.querySelector('a, strong, em')
+        && [...element.childNodes].every((child) => (child.nodeType === 3 ? !child.textContent.trim() : child.matches?.(`${MEDIA}, [data-carve-soft-break], [data-carve-type="inline"]`)));
 }
 
 function inlineMark(name, treeType, tag = 'span') {
@@ -242,7 +286,20 @@ export const CarveFootnote = containerNode('carveFootnote', 'footnote', {
 });
 export const CarveCaption = containerNode('carveCaption', 'caption', { group: '', tag: 'figcaption' });
 /** A block with its caption: the tree keeps the caption as a field of the block. */
-export const CarveCaptioned = containerNode('carveCaptioned', 'captioned', { content: 'block carveCaption', tag: 'figure' });
+export const CarveCaptioned = containerNode('carveCaptioned', 'captioned', { content: '(block | carveMedia) carveCaption', tag: 'figure' });
+/**
+ * The line of a figure with its image or display formula and the comment lines after it. It takes no text and no marks.
+ * The medium is optional only so that ProseMirror never fills in an empty image; the figure rules remove a line without one.
+ */
+export const CarveMedia = textblockNode('carveMedia', 'media', { group: '' }).extend({
+    content: 'carveMedium? (carveSoftBreak | carveInline)*',
+    marks: '',
+    parseHTML: () => [
+        { tag: 'p[data-carve-type="media"]', priority: OWN },
+        // The HTML of 0.2.8 and earlier has a plain paragraph there.
+        { tag: 'p', context: 'carveCaptioned/', priority: OWN, getAttrs: (element) => (holdsMedia(element) ? null : false) },
+    ],
+});
 export const CarveDefinitionList = containerNode('carveDefinitionList', 'definition_list', {
     content: '(carveDefinitionTerm | carveDefinitionDescription | carveComment)+',
     tag: 'dl',
@@ -253,10 +310,10 @@ export const CarveLineBlock = containerNode('carveLineBlock', 'line_block', { co
 export const CarveLine = textblockNode('carveLine', 'line', { group: '' });
 export const CarveTitle = textblockNode('carveTitle', 'title', { group: '', tag: 'div' });
 export const CarveCitationDefinition = textblockNode('carveCitationDefinition', 'citation_definition');
-export const CarveComment = codeNode('carveComment', 'comment');
-export const CarveRawBlock = codeNode('carveRawBlock', 'raw_block');
+export const CarveComment = sourceNode('carveComment', 'comment', 'comment');
+export const CarveRawBlock = sourceNode('carveRawBlock', 'raw_block', 'rawBlock');
 /** Configured with `fields`: the quick fields shown above the frontmatter text (see frontmatter-view.js). */
-export const CarveFrontmatter = codeNode('carveFrontmatter', 'frontmatter').extend({
+export const CarveFrontmatter = sourceNode('carveFrontmatter', 'frontmatter', 'frontmatter').extend({
     addOptions: () => ({ fields: DEFAULT_FRONTMATTER_FIELDS, labels: {} }),
     addNodeView() {
         return frontmatterView(this.options.fields, resolveLabels(this.options.labels));
@@ -355,7 +412,7 @@ function strandedSoftBreaksDropped(transactions, old, state) {
 
 export const CarveMath = Node.create({
     name: 'carveMath',
-    group: 'inline',
+    group: 'inline carveMedium',
     inline: true,
     atom: true,
     selectable: true,
@@ -404,7 +461,7 @@ export const CarveTextData = Mark.create({
 
 export const CARVE_NODES = [
     CarveDiv, CarveAdmonition, CarveDirective, CarveSection, CarveFigureGroup, CarveBlockExtension, CarveFootnote,
-    CarveCaption, CarveCaptioned, CarveDefinitionList, CarveDefinitionTerm, CarveDefinitionDescription, CarveLineBlock,
+    CarveCaption, CarveCaptioned, CarveMedia, CarveDefinitionList, CarveDefinitionTerm, CarveDefinitionDescription, CarveLineBlock,
     CarveLine, CarveTitle, CarveCitationDefinition, CarveComment, CarveRawBlock, CarveFrontmatter, CarveBlock,
     CarveInline, CarveSoftBreak, CarveMath, CarveFootnoteRef,
 ];
@@ -427,6 +484,9 @@ function withoutDestination(extension, tag, attribute) {
 const renderedView = ({ node }) => DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
 const CarveLink = withoutDestination(Link, 'a', 'href');
 const CarveImage = withoutDestination(Image, 'img', 'src').extend({
+    group() {
+        return this.options.inline ? 'inline carveMedium' : 'block';
+    },
     addOptions() {
         return { ...this.parent?.(), resolveSrc: null };
     },
@@ -562,12 +622,13 @@ export const CarveKit = Extension.create({
             CarveMarkRules,
             ...CARVE_NODES.map((node) => {
                 if (node === CarveFrontmatter) return node.configure({ ...options.carveFrontmatter, labels: options.labels });
-                if (node === CarveDiv) return node.configure({ labels: options.labels });
+                if ([CarveDiv, CarveComment, CarveRawBlock].includes(node)) return node.configure({ labels: options.labels });
                 return node;
             }),
             ...(options.editingRules ? [CarveWrapperRules] : []),
             ...CARVE_MARKS,
             CarveBlockCommands.configure({ editingRules: options.editingRules }),
+            CarveFieldFocus,
             CarveAttributes,
         ];
     },

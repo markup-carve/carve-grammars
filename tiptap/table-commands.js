@@ -1,5 +1,6 @@
 import { isInTable, selectedRect, TableMap } from '@tiptap/pm/tables';
 import { Decoration } from '@tiptap/pm/view';
+import { openBehindSource } from './source-view.js';
 import { placeTableRows } from './table-headers.js';
 
 const alignments = new Set(['left', 'center', 'right']);
@@ -198,6 +199,11 @@ export function withTableCommands(table) {
             const commands = this.parent();
             return {
                 ...commands,
+                // The stock command replaces what is selected.
+                insertTable: (...args) => (props) => {
+                    if (props.dispatch) openBehindSource(props.tr);
+                    return commands.insertTable(...args)(props);
+                },
                 addColumnBefore: resize(commands.addColumnBefore, 'left'),
                 addColumnAfter: resize(commands.addColumnAfter, 'right'),
                 deleteColumn: resize(commands.deleteColumn),
