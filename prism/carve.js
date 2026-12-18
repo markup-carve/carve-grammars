@@ -218,10 +218,11 @@
     // A quoted title, escape-aware like the engine's (C2-B-117).
     var fenceTitle = '"(?:\\\\.|[^"\\\\\\r\\n])*"';
     // No backtick anywhere in the info string (C2-B-118); checked once up front, a per-run check rescans the line.
-    var codeFenceInfo = '(?![^\\r\\n]*`)(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?|' + openerAttrRun + ')|=[A-Za-z_][\\w-]*';
+    // `(?!`)` first: a fence run cut short fails at once instead of rescanning the line per length.
+    var codeFenceInfo = '(?!`)(?![^\\r\\n]*`)(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?|' + openerAttrRun + ')|=[A-Za-z_][\\w-]*';
     // The attribute blocks ending a code fence opener whose fence follows `lead`; a raw fence takes none.
     var fenceAttributes = (lead) => ({
-        pattern: RegExp('(^' + lead + '(?:`{3,}|~{3,})(?![^\\r\\n]*`)(?: ?(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]) *)?)?)'
+        pattern: RegExp('(^' + lead + '(?:`{3,}(?!`)|~{3,}(?!~))(?![^\\r\\n]*`)(?: ?(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]) *)?)?)'
             + openerAttrRun + '(?=[ \\t]*(?:\\r\\n?|\\n|$(?![\\s\\S])))'),
         lookbehind: true,
         alias: 'attr-value',
@@ -1709,6 +1710,29 @@
         };
         return matcher;
     }
+    /**
+     * `rule` with a cheap necessary check before each native search, so text
+     * that cannot match costs one scan instead of a scan per start position.
+     * The source and flags stay the rule's, for the code that copies them.
+     *
+     * @param {RegExp} rule - the full rule.
+     * @param {function(string, number): number} firstStart - the earliest index a match can start at from `from`, or -1 for none.
+     * @returns {RegExp} the matcher, global for a greedy rule.
+     */
+    function prefiltered(rule, firstStart) {
+        var matcher = RegExp(rule.source, rule.flags.replace('g', '') + 'g');
+        var native = RegExp.prototype.exec;
+        matcher.exec = function (text) {
+            var start = firstStart(text, this.lastIndex);
+            if (start < 0) {
+                this.lastIndex = 0;
+                return null;
+            }
+            this.lastIndex = start;
+            return native.call(this, text);
+        };
+        return matcher;
+    }
     // The entry definitionListLineMatcher returned last, which Prism tokenizes
     // right away: its markers, with the entry's offset in the whole text.
     var lastEntry = null;
@@ -2559,9 +2583,10 @@
                         inside: {
                             // Not on a sigil div, which takes no attributes (C2-B-254).
                             'attributes': { pattern: RegExp('(?=\\{)(?<!^\\uFEFF?[ \\t]*:{3,} +[|\\\\>][^\\r\\n]*)' + openerAttrRun + '(?=[ \\t]*$)'), alias: 'attr-value', inside: null },
+                            // Label, then title, each at its own position after a name or sigil, so a quote inside a label is no title.
+                            'symbol': { pattern: /(^\uFEFF?[ \t]*:{3,}(?: *[-0-9A-Za-z_]+| +[|\\>])?(?: +"(?:\\.|[^"\\\r\n])*")? +)\[[^\]\r\n]*\]/, lookbehind: true },
+                            'string': { pattern: /(^\uFEFF?[ \t]*:{3,}(?: *[-0-9A-Za-z_]+| +[|\\>])? +)"(?:\\.|[^"\\\r\n])*"/, lookbehind: true },
                             'punctuation': /:{3,}/,
-                            'string': /"(?:\\.|[^"\\\r\n])*"/,
-                            'symbol': /\[[^\]\r\n]*\]/,
                             'class-name': /[-0-9A-Za-z_]+|\||\\|>/,
                         },
                     },
@@ -3113,7 +3138,11 @@
 
         // Raw inline passthrough: `code`{=format}
         'raw-inline': {
-            pattern: /(`{1,16})(?:[^`]|[^`][\s\S]{0,4096}?[^`])\1\{=[A-Za-z_][\w-]*\}/,
+            // A match ends in `` `{= `` at most 4,130 characters after its start (carve-grammars#1179).
+            pattern: prefiltered(/(`{1,16})(?:[^`]|[^`][\s\S]{0,4096}?[^`])\1\{=[A-Za-z_][\w-]*\}/, function (text, from) {
+                var end = text.indexOf('`{=', from);
+                return end < 0 ? -1 : Math.max(from, end - 4130);
+            }),
             greedy: true,
             alias: 'string',
         },
@@ -3837,10 +3866,15 @@
     delete Prism.languages.carve['inline-footnote'].inside['inline-footnote'];
     delete Prism.languages.carve['inline-footnote'].inside['footnote'];
     var delimiterInside = Prism.languages.carve['div'].inside['div-delimiter'][0].inside;
-    delimiterInside['attributes'].inside = attributes.inside;
-    Prism.languages.carve['figure-group'].inside['figure-group-delimiter'].inside['attributes'].inside = attributes.inside;
-    delimiterInside['string'] = { pattern: /"(?:\\.|[^"\\\r\n])*"/, inside: { 'title-text': runBetween('^"', '"$'), 'punctuation': /"/ } };
-    delimiterInside['symbol'] = { pattern: /\[[^\]\r\n]*\]/, inside: { 'label-text': runBetween('^\\[', '\\]$'), 'punctuation': /\[|\]/ } };
+    // An opener's class and id may start with a hyphen (C2-I-030), unlike the general attribute item.
+    var openerAttributesInside = Object.assign({}, attributes.inside, {
+        'id': { pattern: /(^(?<![^\r\n])|[\s{])#[\w-]+/, lookbehind: true },
+        'class-name': { pattern: /(^(?<![^\r\n])|[\s{])\.[\w-]+/, lookbehind: true },
+    });
+    delimiterInside['attributes'].inside = openerAttributesInside;
+    Prism.languages.carve['figure-group'].inside['figure-group-delimiter'].inside['attributes'].inside = openerAttributesInside;
+    delimiterInside['string'] = { pattern: delimiterInside['string'].pattern, lookbehind: true, inside: { 'title-text': runBetween('^"', '"$'), 'punctuation': /"/ } };
+    delimiterInside['symbol'] = { pattern: delimiterInside['symbol'].pattern, lookbehind: true, inside: { 'label-text': runBetween('^\\[', '\\]$'), 'punctuation': /\[|\]/ } };
     Prism.languages.carve['div'].inside['div-delimiter'][2].inside['string'] = delimiterInside['string'];
     // No name, sigil, title or label: an anonymous div, and the rest is further words (C2-B-119, C2-B-122).
     Prism.languages.carve['div'].inside['div-delimiter'].push({
@@ -4207,9 +4241,9 @@
     for (var markerFence of Prism.languages.carve['code-block-on-marker-line']) {
         markerFence.inside = Prism.languages.carve['code-block'].inside;
     }
-    codeOpenerAttributes.inside = attributes.inside;
-    quotedCodeOpenerAttributes.inside = attributes.inside;
-    itemCodeOpenerAttributes.inside = attributes.inside;
+    codeOpenerAttributes.inside = openerAttributesInside;
+    quotedCodeOpenerAttributes.inside = openerAttributesInside;
+    itemCodeOpenerAttributes.inside = openerAttributesInside;
     Prism.languages.carve['code-block-in-container'].inside = {
         'attributes': codeOpenerAttributes,
         'language': { pattern: /(^[ \t]*(?:`{3,}|~{3,}) ?)[A-Za-z0-9_+#.\/=-]+/, lookbehind: true, alias: 'class-name' },
@@ -4312,6 +4346,42 @@ if (Prism?.languages.carve) {
         }
     }
     visit(grammar);
+    // A closed code fence: the native search scans to the end of the text for
+    // a closer at every opener it tries, so an opener with no closer line of
+    // its character after it is skipped (carve-grammars#1179).
+    function closedFenceMatcher(rule) {
+        var opener = /^(?<![^\r\n])(?:(?<![\s\S])﻿)?[ \t]*(`|~)\1{2,}[^\r\n]*/gm;
+        var closer = /^(?<![^\r\n])[ \t]*(`|~)\1{2,}[ \t]*$(?![^\r\n])/gm;
+        var lastText = null;
+        var lastCloser = null;
+        var sticky = RegExp(rule.source, rule.flags.replace('g', '') + 'y');
+        var matcher = RegExp(rule.source, rule.flags.replace('g', '') + 'g');
+        matcher.exec = function (text) {
+            if (text !== lastText) {
+                lastText = text;
+                lastCloser = {};
+                closer.lastIndex = 0;
+                for (var c; (c = closer.exec(text));) lastCloser[c[1]] = c.index;
+            }
+            opener.lastIndex = this.lastIndex;
+            for (var m; (m = opener.exec(text));) {
+                if (lastCloser[m[1]] > m.index + m[0].length) {
+                    sticky.lastIndex = m.index;
+                    var found = sticky.exec(text);
+                    if (found) {
+                        this.lastIndex = sticky.lastIndex;
+                        return found;
+                    }
+                }
+                opener.lastIndex = m.index + 1;
+            }
+            this.lastIndex = 0;
+            return null;
+        };
+        return matcher;
+    }
+    // After the rewrite above, which builds new RegExps without the matcher's `exec`.
+    grammar['code-block'].pattern = closedFenceMatcher(grammar['code-block'].pattern);
     function withoutTildeFence(pattern) {
         // Prism's clone keeps RegExp instances shared with the 0.1 grammar.
         const independent = new RegExp(pattern.source, pattern.flags);

@@ -151,7 +151,7 @@ Both groups accept `rename` for the input's accessible name, `renameHint` for th
 `moveLeft`, `moveRight`, `add` and `remove` for the buttons' accessible names.
 Use `carveFrontmatter.fields` for field labels and placeholders.
 
-## Editor JSON from 0.2.7 and earlier
+## Editor JSON from 0.2.8 and earlier
 
 Editor JSON changed in two places. The text of comments, raw blocks and frontmatter was their content and is now their `value`, and the image or display formula of a figure stood in a `paragraph` and now stands in a `carveMedia`. Carve source and the document tree are the same as before.
 

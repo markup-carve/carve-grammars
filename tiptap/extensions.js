@@ -296,7 +296,7 @@ export const CarveMedia = textblockNode('carveMedia', 'media', { group: '' }).ex
     marks: '',
     parseHTML: () => [
         { tag: 'p[data-carve-type="media"]', priority: OWN },
-        // The HTML of 0.2.7 and earlier has a plain paragraph there.
+        // The HTML of 0.2.8 and earlier has a plain paragraph there.
         { tag: 'p', context: 'carveCaptioned/', priority: OWN, getAttrs: (element) => (holdsMedia(element) ? null : false) },
     ],
 });

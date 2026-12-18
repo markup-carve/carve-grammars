@@ -26,15 +26,14 @@ All notable changes to `carve-grammars` are documented here.
 - `alignColumn` keeps a CSV or TSV table in its format, with `aligns` on the table. The table used to be written with pipes, which dropped spaces and line feeds at the edges and inside of cells. (#1162)
 - `alignColumn` in a table without a header also counts for the cells a short row lacks, once they get text. (#1162)
 - A block inserted with the caret in a figure's image line or caption goes beside the figure. Since 0.2.6 nothing was inserted. (#1143)
+- Fence and div opener attributes: Prism and highlight.js stay fast on very long fence runs. TextMate and Shiki take only ASCII names in an opener's attribute block. Prism keeps a div label with a quote in it as a label and colors a class or id with a leading hyphen. highlight.js reads an info string past a lone carriage return. (markup-carve/carve#7275)
+- Prism stays fast on many backtick fence openers that no closer follows, such as lines split by lone carriage returns, which took quadratic time, and skips the raw inline `{=format}` search where no `` `{= `` follows. (#1179)
 
 ### Improvements
 
 - A comment line of a figure can be deleted, and the figure keeps its caption. (#1143)
 - Backspace or Delete beside a comment, raw block or frontmatter selects it first. A second press deletes it. (#1143)
 - What you type, paste or insert while a comment, raw block or frontmatter is selected goes behind it. It used to replace the block. (#1143)
-
-### Improvements
-
 - Prism, highlight.js, TextMate and Shiki color the attribute blocks that end a code fence or div opener (```` ```python {.numberLines} ````, `::: note {.x}`) as attributes, and keep the language, name and title colors before them. (markup-carve/carve#7275)
 
 ## [0.2.8] - 2026-12-17
