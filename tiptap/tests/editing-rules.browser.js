@@ -1,6 +1,6 @@
 import { Editor, Extension } from '@tiptap/core';
 import * as engine from '@markup-carve/carve';
-import { DOMParser as ModelParser, Fragment, Slice } from '@tiptap/pm/model';
+import { DOMParser as ModelParser, DOMSerializer, Fragment, Slice } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { ReplaceAroundStep } from '@tiptap/pm/transform';
@@ -928,6 +928,194 @@ check('![a](a.png)\n%% why\n^ Cap\n\nBody\n', ({ editor, positions, commands, ke
     key('Backspace');
     if (editor.state.doc !== doc) throw Error('the line break is an edit');
     commands.undo();
+});
+// What readers do not see is not shown where a copy is pasted into another program, and comes back in the editor.
+for (const source of [
+    'See {% secret %} this\n', '![X](a.png){% secret %}\n', 'One\n\n%% secret\n\nTwo\n', '%%%\nsecret\n\nsecret 2\n%%%\n\nTwo\n',
+    '---\ntitle: secret\n---\n\nText\n', 'One\n\n```=html\n<b>secret</b>\n```\n\nTwo\n', '![a](a.png)\n%% secret\n^ Cap\n\nTwo\n',
+    '- One\n\n  %% secret\n\n  Two\n', '| a{% secret %} | b |\n| c | d |\n',
+]) {
+    check(source, ({ commands, copy, paste }) => {
+        commands.selectAll();
+        const [html, text] = copy();
+        const shown = document.createElement('div');
+        shown.innerHTML = html;
+        if (/secret/.test(shown.textContent + text)) throw Error(`${source} shows ${shown.textContent} and ${text}`);
+        commands.selectAll();
+        commands.deleteSelection();
+        paste(html, text);
+    });
+}
+// A span that has the class of a comment is none.
+check('One [word]{.carve-inline-comment} two\n\n%% secret\n', ({ commands, copy }) => {
+    commands.selectAll();
+    if (!copy()[0].includes('word')) throw Error('the word is gone');
+});
+// Nor is a link that holds a comment.
+check('[outer [inner{% hi %}](b)](a)\n\n%% secret\n', ({ commands, copy }) => {
+    commands.selectAll();
+    const [html] = copy();
+    if (!/>b</.test(html)) throw Error(html);
+});
+// A block the selection only touches is not copied with the comment.
+check('One\n\n%% secret\n\n# Two\n', ({ positions, commands, copy }) => {
+    const copied = copy(positions('text', 'One')[0] + 3, positions('text', 'Two')[0]);
+    if (!copied.every((part) => />secret<|^secret$/.test(part.trim()))) throw Error(`copied ${copied}`);
+});
+// A serializer of the host still writes the copy, here without classes.
+check('One {% inline %}\n\n%% secret\n', ({ editor, commands, copy }) => {
+    const plain = DOMSerializer.fromSchema(editor.schema);
+    const clipboardSerializer = { serializeFragment(...args) {
+        const dom = plain.serializeFragment(...args);
+        dom.querySelector('p').id = 'host';
+        for (const element of dom.querySelectorAll('[class]')) element.removeAttribute('class');
+        return dom;
+    } };
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer } }));
+    commands.selectAll();
+    const [html] = copy();
+    if (!html.includes('id="host"') || />(secret|inline)</.test(html)) throw Error(html);
+});
+// Its line breaks can be tags. Text in an element that a paste does not read back stays.
+check('---\ntitle: T\nname: N\n---\n\nOne {% inline %}\n', ({ editor, commands, copy }) => {
+    const plain = DOMSerializer.fromSchema(editor.schema);
+    const clipboardSerializer = { serializeFragment(...args) {
+        const dom = plain.serializeFragment(...args);
+        for (const element of dom.querySelectorAll('[data-carve-type]')) {
+            const other = document.createElement(element.matches('pre') ? 'pre' : 'i');
+            for (const { name, value } of element.attributes) other.setAttribute(name, value);
+            element.textContent.split('\n').forEach((line, index) => other.append(...(index ? [document.createElement('br')] : []), line));
+            element.replaceWith(other);
+        }
+        return dom;
+    } };
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer } }));
+    commands.selectAll();
+    const [html] = copy();
+    if (!/data-carve-value="title: T\nname: N\n?"/.test(html) || />title/.test(html) || !/inline</.test(html)) throw Error(html);
+});
+// Data that a host's serializer left unreadable does not stop the copy.
+check('One {% inline %}\n\n%% secret\n', ({ editor, commands, copy }) => {
+    const plain = DOMSerializer.fromSchema(editor.schema);
+    const clipboardSerializer = { serializeFragment(...args) {
+        const dom = plain.serializeFragment(...args);
+        for (const element of dom.querySelectorAll('[data-carve]')) element.setAttribute('data-carve', '');
+        return dom;
+    } };
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer } }));
+    commands.selectAll();
+    if (!copy()[0].includes('One')) throw Error('nothing copied');
+});
+// A host's plugin can serialize a part of the copy on the way.
+check('%% secret\n\nText\n', ({ editor, commands, copy }) => {
+    let nested = '';
+    const transformCopied = (slice, view) => {
+        if (slice.content.childCount > 1) nested = view.serializeForClipboard(view.state.doc.slice(0, view.state.doc.firstChild.nodeSize)).dom.innerHTML;
+        return slice;
+    };
+    editor.registerPlugin(new Plugin({ props: { transformCopied } }));
+    commands.selectAll();
+    const [html] = copy();
+    if (!nested || />secret</.test(html) || !html.includes('Text')) throw Error(`${nested}\n${html}`);
+});
+// It can also look at the copy with the serializer itself, and change it.
+for (const change of [false, true]) {
+    check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
+        const transformCopied = (slice) => {
+            view.someProp('clipboardSerializer').serializeFragment(slice.content, { document });
+            return change ? new Slice(Fragment.from([...slice.content.content]), slice.openStart, slice.openEnd) : slice;
+        };
+        editor.registerPlugin(new Plugin({ props: { transformCopied } }));
+        commands.selectAll();
+        const [html] = copy();
+        if (/>secret</.test(html) || !html.includes('Text')) throw Error(html);
+    });
+}
+// A copied comment shows also when a plugin rebuilds or changes the copy, which touches the blocks around it.
+for (const change of [(node) => node, (node) => (node.type.name === 'heading' ? node.type.create({ ...node.attrs, level: 3 }, node.content) : node)]) {
+    check('One\n\n%% secret\n\n= Two\n', ({ editor, commands, positions, copy }) => {
+        const transformCopied = (slice) => new Slice(Fragment.from(slice.content.content.map(change)), slice.openStart, slice.openEnd);
+        editor.registerPlugin(new Plugin({ props: { transformCopied } }));
+        const copied = copy(positions('text', 'One')[0] + 3, positions('text', 'Two')[0]);
+        if (!copied.every((part) => /secret/.test(part.replace(/data-carve-value="[^"]*"/g, '')))) throw Error(`copied ${copied}`);
+    });
+}
+// Its serializer can be the one of another editor with the kit, which hid the text already.
+check('%% secret\n\nText\n', ({ editor, commands, copy }) => {
+    const other = new Editor({ extensions: [CarveKit], content: editor.getJSON() });
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer: other.view.someProp('clipboardSerializer') } }));
+    commands.selectAll();
+    const [html] = copy();
+    other.destroy();
+    if (/>secret</.test(html) || !html.includes('data-carve-value="secret"')) throw Error(html);
+});
+// A copied empty code block is content when a plugin rebuilds the copy.
+check('```\n```\n\n%% secret\n\nText\n', ({ editor, view, copy }) => {
+    editor.registerPlugin(new Plugin({ props: { transformCopied: (slice) => new Slice(Fragment.from([...slice.content.content]), slice.openStart, slice.openEnd) } }));
+    let end = 0;
+    view.state.doc.forEach((node, offset) => { if (node.type.name !== 'paragraph') end = offset + node.nodeSize; });
+    const [html] = copy(0, end);
+    if (/>secret</.test(html)) throw Error(html);
+});
+// A copy that the host's serializer makes inside its own is filtered too.
+check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
+    let inner = '';
+    const found = view.someProp('clipboardSerializer');
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer: { serializeFragment(...args) {
+        inner = view.serializeForClipboard(view.state.doc.slice(0, view.state.doc.content.size)).dom.innerHTML;
+        return found.serializeFragment(...args);
+    } } } }));
+    commands.selectAll();
+    copy();
+    if (/>secret</.test(inner)) throw Error(inner);
+});
+// A host's serializer before the kit's, which calls it, runs once.
+check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
+    const found = view.someProp('clipboardSerializer');
+    let runs = 0;
+    editor.setOptions({ editorProps: { ...editor.options.editorProps, clipboardSerializer: { serializeFragment(...args) {
+        runs++;
+        return found.serializeFragment(...args);
+    } } } });
+    commands.selectAll();
+    const [html] = copy();
+    if (runs !== 1 || />secret</.test(html)) throw Error(`${runs} ${html}`);
+});
+// A host that fills an empty block after the kit hid it keeps the hidden value.
+check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
+    const found = view.someProp('clipboardSerializer');
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer: { serializeFragment(...args) {
+        const dom = found.serializeFragment(...args);
+        for (const pre of dom.querySelectorAll('pre')) if (!pre.textContent) pre.appendChild(document.createElement('br'));
+        return found.serializeFragment(...args) && dom;
+    } } } }));
+    commands.selectAll();
+    const [html] = copy();
+    if (!html.includes('data-carve-value="secret"')) throw Error(html);
+});
+// The host's serializer can write with the one it found.
+check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
+    const found = view.someProp('clipboardSerializer');
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer: { serializeFragment: (...args) => found.serializeFragment(...args) } } }));
+    for (let time = 0; time < 2; time++) {
+        commands.selectAll();
+        const [html] = copy();
+        if (/>secret</.test(html) || !html.includes('data-carve-value="secret"') || !html.includes('Text')) throw Error(html);
+    }
+});
+// A serializer can add to an element that holds an earlier copy.
+check('%% secret\n\nText\n', ({ view }) => {
+    const target = document.createElement('div');
+    const serializer = view.someProp('clipboardSerializer');
+    for (let time = 0; time < 2; time++) serializer.serializeFragment(view.state.doc.content, { document }, target);
+    const values = [...target.querySelectorAll('[data-carve-value]')].map((element) => element.getAttribute('data-carve-value'));
+    if (values.length !== 2 || values.some((value) => value !== 'secret')) throw Error(JSON.stringify(values));
+});
+// On its own it is what was meant to be copied.
+check('%% secret\n\nText\n', ({ commands, copy }) => {
+    commands.setNodeSelection(0);
+    const copied = copy();
+    if (!copied.every((part) => /secret/.test(part))) throw Error(`copied ${copied}`);
 });
 // Safari names the field of a selected block as the target of a copy or cut, also without the focus in it.
 for (const [source, type] of [['%% one\n\nText\n', 'carveComment'], ['---\ntitle: T\n---\n\nText\n', 'carveFrontmatter']]) {

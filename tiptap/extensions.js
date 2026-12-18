@@ -1,6 +1,7 @@
 import { CarveDecorations } from './editor-decorations.js';
 import { withLinkInsertion } from './link-command.js';
 import { withTableCommands } from './table-commands.js';
+import { htmlText, readCarve } from './one-line.js';
 import { Extension, extensions, Mark, Node } from '@tiptap/core';
 import { DOMSerializer } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
@@ -36,16 +37,6 @@ import { CarveFieldFocus, focusSource, sourceText, sourceView } from './source-v
 
 // Tiptap 3 exports Table by name only, Tiptap 2 only as the default.
 const Table = TableModule.Table ?? Reflect.get(TableModule, 'default');
-
-function readCarve(element) {
-    const raw = element.getAttribute('data-carve');
-    if (raw === null) return null;
-    try {
-        return JSON.parse(raw);
-    } catch {
-        return null;
-    }
-}
 
 /** The `carve` attribute: tree fields the editor does not own. Not copied when a node is split. */
 const carveAttribute = {
@@ -203,13 +194,6 @@ function textblockNode(name, treeType, { group = 'block', tag = 'p' } = {}) {
     });
 }
 
-/** The text of a block's HTML, where a `<br>` is a line feed. */
-function htmlText(element) {
-    const copy = element.cloneNode(true);
-    for (const line of copy.querySelectorAll('br')) line.replaceWith('\n');
-    return copy.textContent;
-}
-
 /** A block that readers do not see. Its text is an attribute, edited in a field (see source-view.js). */
 function sourceNode(name, treeType, label) {
     const className = `carve-${treeType.replace(/_/g, '-')}`;
@@ -221,7 +205,7 @@ function sourceNode(name, treeType, label) {
         atom: true,
         selectable: true,
         addOptions: () => ({ labels: {} }),
-        addAttributes: carveAttributes({ value: { default: '', validate: 'string', parseHTML: htmlText, rendered: false } }),
+        addAttributes: carveAttributes({ value: { default: '', validate: 'string', parseHTML: (element) => element.getAttribute('data-carve-value') ?? htmlText(element), rendered: false } }),
         // Makes the text the node's `textContent`, as it was while it was content.
         extendNodeSchema: (extension) => (extension.name === name ? { leafText: sourceText } : {}),
         parseHTML: () => [{ tag: `pre[data-carve-type="${treeType}"]`, priority: OWN }],
