@@ -778,12 +778,14 @@ function nameReferences(engine, tree, diagnostics, options) {
         Object.assign(node, { key, namespace, refForm });
     }
     // A flattened name in a heading can give another name a target, so it is checked again until none changes.
-    for (let pending = collapsed; pending.length > 0;) {
-        const resolves = resolving();
-        const entry = pending.find(([node]) => resolves(node));
+    // Only a name flattened in a heading changes the targets the others are checked against.
+    const inHeadings = new Set(['link', 'image'].flatMap((type) => nodesOf(type, nodesOf('heading', tree.children ?? []))));
+    for (let pending = collapsed, resolves = pending.length > 0 && resolving(), known = new Map(); pending.length > 0;) {
+        const entry = pending.find(([node]) => known.get(node) ?? known.set(node, resolves(node)).get(node));
         if (!entry) break;
         if (!flatten(...entry)) Object.assign(...entry);
         pending = pending.filter((other) => other !== entry);
+        if (inHeadings.has(entry[0])) [resolves, known] = [resolving(), new Map()];
     }
     return changed;
 }
