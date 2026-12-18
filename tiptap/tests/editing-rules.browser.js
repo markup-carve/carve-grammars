@@ -786,6 +786,11 @@ check('%% note\n\nVisible\n', ({ view, commands }) => {
     again.value = 'browser';
     again.dispatchEvent(new window.InputEvent('input', { inputType: 'historyUndo', bubbles: true }));
 }, '%% one\n\nVisible\n');
+// A comment and a raw block in the editor carry their type, as their HTML does, for a host's styles.
+check('%% note\n\n```=html\n<b>x</b>\n```\n', ({ view }) => {
+    const types = [...view.dom.querySelectorAll('pre')].map((element) => element.getAttribute('data-carve-type'));
+    if (types.join() !== 'comment,raw_block') throw Error(types.join());
+});
 // Input of an input method can be canceled, so it leaves a selected image alone.
 check(figure, ({ positions, commands, view }) => {
     commands.setNodeSelection(positions('image')[0]);

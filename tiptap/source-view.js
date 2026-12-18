@@ -324,7 +324,7 @@ export function controlEvent(element, event) {
 const others = ({ attrs: { value: _value, ...attrs } }) => JSON.stringify(attrs);
 
 /** The NodeView of a comment or raw block: its `<pre>` with the field in it. */
-export function sourceView(className, label) {
+export function sourceView(className, label, treeType) {
     return (props) => {
         const { node, HTMLAttributes } = props;
         const dom = document.createElement('pre');
@@ -332,6 +332,8 @@ export function sourceView(className, label) {
             if (value !== null && value !== undefined) dom.setAttribute(name, String(value));
         }
         dom.className = [className, HTMLAttributes?.class].filter(Boolean).join(' ');
+        // As `renderHTML` writes it, which a host's styles select.
+        if (treeType) dom.setAttribute('data-carve-type', treeType);
         const { field, render, watch, destroy } = sourceField(props, label);
         watch(dom);
         dom.appendChild(field);

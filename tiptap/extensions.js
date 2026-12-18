@@ -228,7 +228,7 @@ function sourceNode(name, treeType, label) {
         renderHTML: ({ HTMLAttributes, node }) => ['pre', { ...HTMLAttributes, 'data-carve-type': treeType, class: [className, HTMLAttributes.class].filter(Boolean).join(' ') }, ['code', sourceText(node)]],
         renderText: ({ node }) => sourceText(node),
         addNodeView() {
-            return sourceView(className, resolveLabels(this.options.labels)[label]);
+            return sourceView(className, resolveLabels(this.options.labels)[label], treeType);
         },
         addKeyboardShortcuts() {
             const enter = () => this.editor.state.selection.node?.type === this.type && focusSource(this.editor);
