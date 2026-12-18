@@ -218,10 +218,11 @@
     // A quoted title, escape-aware like the engine's (C2-B-117).
     var fenceTitle = '"(?:\\\\.|[^"\\\\\\r\\n])*"';
     // No backtick anywhere in the info string (C2-B-118); checked once up front, a per-run check rescans the line.
-    var codeFenceInfo = '(?![^\\r\\n]*`)(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?|' + openerAttrRun + ')|=[A-Za-z_][\\w-]*';
+    // `(?!`)` first: a fence run cut short fails at once instead of rescanning the line per length.
+    var codeFenceInfo = '(?!`)(?![^\\r\\n]*`)(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?|' + openerAttrRun + ')|=[A-Za-z_][\\w-]*';
     // The attribute blocks ending a code fence opener whose fence follows `lead`; a raw fence takes none.
     var fenceAttributes = (lead) => ({
-        pattern: RegExp('(^' + lead + '(?:`{3,}|~{3,})(?![^\\r\\n]*`)(?: ?(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]) *)?)?)'
+        pattern: RegExp('(^' + lead + '(?:`{3,}(?!`)|~{3,}(?!~))(?![^\\r\\n]*`)(?: ?(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]) *)?)?)'
             + openerAttrRun + '(?=[ \\t]*(?:\\r\\n?|\\n|$(?![\\s\\S])))'),
         lookbehind: true,
         alias: 'attr-value',
@@ -2559,9 +2560,10 @@
                         inside: {
                             // Not on a sigil div, which takes no attributes (C2-B-254).
                             'attributes': { pattern: RegExp('(?=\\{)(?<!^\\uFEFF?[ \\t]*:{3,} +[|\\\\>][^\\r\\n]*)' + openerAttrRun + '(?=[ \\t]*$)'), alias: 'attr-value', inside: null },
+                            // Label, then title, each at its own position after a name or sigil, so a quote inside a label is no title.
+                            'symbol': { pattern: /(^\uFEFF?[ \t]*:{3,}(?: *[-0-9A-Za-z_]+| +[|\\>])?(?: +"(?:\\.|[^"\\\r\n])*")? +)\[[^\]\r\n]*\]/, lookbehind: true },
+                            'string': { pattern: /(^\uFEFF?[ \t]*:{3,}(?: *[-0-9A-Za-z_]+| +[|\\>])? +)"(?:\\.|[^"\\\r\n])*"/, lookbehind: true },
                             'punctuation': /:{3,}/,
-                            'string': /"(?:\\.|[^"\\\r\n])*"/,
-                            'symbol': /\[[^\]\r\n]*\]/,
                             'class-name': /[-0-9A-Za-z_]+|\||\\|>/,
                         },
                     },
@@ -3837,10 +3839,15 @@
     delete Prism.languages.carve['inline-footnote'].inside['inline-footnote'];
     delete Prism.languages.carve['inline-footnote'].inside['footnote'];
     var delimiterInside = Prism.languages.carve['div'].inside['div-delimiter'][0].inside;
-    delimiterInside['attributes'].inside = attributes.inside;
-    Prism.languages.carve['figure-group'].inside['figure-group-delimiter'].inside['attributes'].inside = attributes.inside;
-    delimiterInside['string'] = { pattern: /"(?:\\.|[^"\\\r\n])*"/, inside: { 'title-text': runBetween('^"', '"$'), 'punctuation': /"/ } };
-    delimiterInside['symbol'] = { pattern: /\[[^\]\r\n]*\]/, inside: { 'label-text': runBetween('^\\[', '\\]$'), 'punctuation': /\[|\]/ } };
+    // An opener's class and id may start with a hyphen (C2-I-030), unlike the general attribute item.
+    var openerAttributesInside = Object.assign({}, attributes.inside, {
+        'id': { pattern: /(^(?<![^\r\n])|[\s{])#[\w-]+/, lookbehind: true },
+        'class-name': { pattern: /(^(?<![^\r\n])|[\s{])\.[\w-]+/, lookbehind: true },
+    });
+    delimiterInside['attributes'].inside = openerAttributesInside;
+    Prism.languages.carve['figure-group'].inside['figure-group-delimiter'].inside['attributes'].inside = openerAttributesInside;
+    delimiterInside['string'] = { pattern: delimiterInside['string'].pattern, lookbehind: true, inside: { 'title-text': runBetween('^"', '"$'), 'punctuation': /"/ } };
+    delimiterInside['symbol'] = { pattern: delimiterInside['symbol'].pattern, lookbehind: true, inside: { 'label-text': runBetween('^\\[', '\\]$'), 'punctuation': /\[|\]/ } };
     Prism.languages.carve['div'].inside['div-delimiter'][2].inside['string'] = delimiterInside['string'];
     // No name, sigil, title or label: an anonymous div, and the rest is further words (C2-B-119, C2-B-122).
     Prism.languages.carve['div'].inside['div-delimiter'].push({
@@ -4207,9 +4214,9 @@
     for (var markerFence of Prism.languages.carve['code-block-on-marker-line']) {
         markerFence.inside = Prism.languages.carve['code-block'].inside;
     }
-    codeOpenerAttributes.inside = attributes.inside;
-    quotedCodeOpenerAttributes.inside = attributes.inside;
-    itemCodeOpenerAttributes.inside = attributes.inside;
+    codeOpenerAttributes.inside = openerAttributesInside;
+    quotedCodeOpenerAttributes.inside = openerAttributesInside;
+    itemCodeOpenerAttributes.inside = openerAttributesInside;
     Prism.languages.carve['code-block-in-container'].inside = {
         'attributes': codeOpenerAttributes,
         'language': { pattern: /(^[ \t]*(?:`{3,}|~{3,}) ?)[A-Za-z0-9_+#.\/=-]+/, lookbehind: true, alias: 'class-name' },

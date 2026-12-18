@@ -20,6 +20,7 @@ All notable changes to `carve-grammars` are documented here.
 - An address pasted over selected plain, bold or italic text in a table cell, a caption or a block title links that text. Since 0.2.6 it replaced it. (#1162)
 - `alignColumn` keeps a CSV or TSV table in its format, with `aligns` on the table. The table used to be written with pipes, which dropped spaces and line feeds at the edges and inside of cells. (#1162)
 - `alignColumn` in a table without a header also counts for the cells a short row lacks, once they get text. (#1162)
+- Fence and div opener attributes: Prism and highlight.js stay fast on very long fence runs. TextMate and Shiki take only ASCII names in an opener's attribute block. Prism keeps a div label with a quote in it as a label and colors a class or id with a leading hyphen. highlight.js reads an info string past a lone carriage return. (markup-carve/carve#7275)
 
 ### Improvements
 

@@ -29,6 +29,7 @@ const KINDS = {
     title: { prism: ['string'], hljs: ['string'], textmate: ['string.quoted.double.fenced.title.carve', 'string.quoted.double.admonition.title.carve'] },
     divName: { prism: ['class-name'], hljs: [], textmate: ['entity.name.tag.admonition.carve'] },
     figure: { prism: ['figure-group-delimiter'], hljs: ['section'], textmate: ['punctuation.definition.figure-group.carve', 'entity.name.tag.figure-group.carve'] },
+    label: { prism: ['symbol'], hljs: [], textmate: [] },
     strong: { prism: ['bold'], hljs: ['strong'], textmate: ['markup.bold.carve', 'punctuation.definition.bold.carve'] },
 };
 
@@ -168,17 +169,56 @@ check([
     ['```js "t" [a "b"]\nx\n```\n', 'title', '"t"'],
 ]);
 
-// The backtick check runs once per info string: trailing spaces on an opener cost linear time.
-for (const [name, run] of [['prism', (s) => Prism.tokenize(s, Prism.languages.carve)], ['hljs', (s) => hljs.highlight(s, { language: 'carve' })]]) {
-    const source = '```js' + ' '.repeat(40000) + '\nx\n```\n';
-    let best = Infinity;
-    for (let i = 0; i < 3; i++) {
-        const start = performance.now();
-        run(source);
-        best = Math.min(best, performance.now() - start);
-    }
-    assert.ok(best < 500, `${name}: 40,000 trailing spaces took ${best.toFixed(0)} ms`);
+// Follow-up review of #1176: each assertion fails on 3db7e4d9.
+check([
+    ['```js {.café}\nx\n```\n', 'attr', ''],
+    ['```js {döner}\nx\n```\n', 'attr', ''],
+    ['::: note {#你好}\nbody\n:::\n', 'attr', ''],
+    ['::: {.café}\nbody\n:::\n', 'attr', ''],
+    ['::: note [a "b"] {.x}\nbody\n:::\n', 'title', ''],
+    ['::: note [a "b"] {.x}\nbody\n:::\n', 'divName', 'note'],
+    ['::: note [a "b"] {.x}\nbody\n:::\n', 'label', '[a "b"]'],
+    ['::: note "t [x]" [l]\nbody\n:::\n', 'label', '[l]'],
+    ['```js "a\rb" {title="a`b"}\n*prose*\n', 'strong', '*prose*', ['hljs']],
+]);
+// Prism: an opener's class and id keep their tokens with a leading hyphen (C2-I-030).
+const prismAttrParts = (source) => {
+    const out = [];
+    const visit = (node, inAttr) => {
+        if (Array.isArray(node)) node.forEach((child) => visit(child, inAttr));
+        else if (typeof node !== 'string') {
+            if (inAttr && (node.type === 'class-name' || node.type === 'id')) out.push(`${node.type}:${node.content}`);
+            visit(node.content, inAttr || node.type === 'attributes');
+        }
+    };
+    visit(Prism.tokenize(source, Prism.languages.carve), false);
+    return out.join(' ');
+};
+for (const source of ['```js {.-foo #-test}\nx\n```\n', '::: note {.-foo #-test}\nbody\n:::\n', '::: figure {.-foo #-test}\nbody\n:::\n']) {
+    assert.equal(prismAttrParts(source), 'class-name:.-foo id:#-test', JSON.stringify(source));
     count++;
+}
+
+// The backtick check runs once per info string, after the whole fence run: long space and backtick runs cost linear time.
+const longRuns = [
+    ['40,000 trailing spaces', '```js' + ' '.repeat(40000) + '\nx\n```\n'],
+    ['a closed 80,000-backtick fence', '`'.repeat(80000) + 'js\nx\n' + '`'.repeat(80000) + '\n'],
+    ['an unclosed 80,000-backtick fence', '`'.repeat(80000) + 'js\nx\n'],
+    // Prism is slow here since before #1176; only highlight.js scans the info string across a lone CR.
+    ['32,000 fence runs split by lone carriage returns', '```!\r'.repeat(32000) + '\n', 'hljs'],
+];
+for (const [name, run] of [['prism', (s) => Prism.tokenize(s, Prism.languages.carve)], ['hljs', (s) => hljs.highlight(s, { language: 'carve' })]]) {
+    for (const [label, source, only = name] of longRuns) {
+        if (only !== name) continue;
+        let best = Infinity;
+        for (let i = 0; i < 3; i++) {
+            const start = performance.now();
+            run(source);
+            best = Math.min(best, performance.now() - start);
+        }
+        assert.ok(best < 500, `${name}: ${label} took ${best.toFixed(0)} ms`);
+        count++;
+    }
 }
 
 // Shiki's JavaScript regex engine compiles both grammars, so they hold no Oniguruma-only syntax such as conditionals.
