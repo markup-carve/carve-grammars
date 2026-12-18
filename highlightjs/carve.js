@@ -3250,8 +3250,9 @@ function isolateResumeMatchers(mode) {
     const FENCE_TITLE = '"(?:\\\\.|[^"\\\\\\n])*"';
     const FENCE_LABEL = '\\[[^\\]\\n]*\\]';
     // No backtick anywhere in the info string (C2-B-118); checked once up front, a per-run check rescans the line.
+    // `(?!`)` first: a fence run cut short fails at once. A lone CR is no line end (C2-B-010), so the scan runs to LF.
     const CODE_FENCE_INFO =
-        '(?![^\\r\\n]*`)(?:(?:' + FENCE_LANGUAGE + '(?: +' + FENCE_TITLE + ')?(?: +' + FENCE_LABEL + ')?'
+        '(?!`)(?![^\\n]*`)(?:(?:' + FENCE_LANGUAGE + '(?: +' + FENCE_TITLE + ')?(?: +' + FENCE_LABEL + ')?'
         + '|' + FENCE_TITLE + '(?: +' + FENCE_LABEL + ')?'
         + '|' + FENCE_LABEL + ')(?: *' + OPENER_ATTR_RUN + ')?|' + OPENER_ATTR_RUN + ')';
     // A raw block is a code fence whose info string is `=` immediately followed
