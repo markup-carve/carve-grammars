@@ -305,6 +305,18 @@ for (const [source, edits, parse, line] of [
     const saved = serializeToCarve(json, { engine, parse })
     assert.ok(!JSON.stringify(engine.parse(saved, parse).children[0]).includes('"href"'), saved)
 }
+// The whole saved document decides, with a note that an included file refers to and a caption still to repair.
+for (const [source, files, edits, link] of [
+    ['x [foo [b]][] y\n\n{{ i }}\n\n[^m]: # bar [b]\n', 'Hi [^m]\n', [['foo [b]', 'bar [b]']], false],
+    ['x [foo [b]][] y\n\n```{{ c.js }}\n^ cap [baz [b]][] z\n', 'let a\n', [['foo [b]', 'bar [b]'], ['baz [b]', 'qux [b]']], false],
+]) {
+    const parse = { includes: (target) => ({ id: target, text: files }) }
+    let json = JSON.stringify(carveToProseMirror(source, { engine, parse }))
+    for (const [from, to] of edits) json = json.replace(`"text":${JSON.stringify(from)}`, `"text":${JSON.stringify(to)}`)
+    const saved = serializeToCarve(JSON.parse(json), { engine, parse })
+    const paragraph = engine.parse(saved, parse).children.find((block) => JSON.stringify(block).includes('"x '))
+    assert.strictEqual(JSON.stringify(paragraph).includes('"href"'), link, saved)
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })

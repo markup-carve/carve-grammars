@@ -695,8 +695,11 @@ function nameReferences(engine, tree, diagnostics, options) {
             Object.assign(node, old);
             return false;
         }
-        if (!resolves(node)) return true;
-        // Its new name would find a target: it is written as the text it shows.
+        collapsed.push([node, old]);
+        return true;
+    };
+    // Its new name would find a target: it is written as the text it shows.
+    const flatten = (node, old) => {
         Object.assign(node, old);
         const parent = (function find(value) {
             if (value === null || typeof value !== 'object') return undefined;
@@ -723,23 +726,30 @@ function nameReferences(engine, tree, diagnostics, options) {
         parent.splice(at, 1, { type: 'text', value: '[' }, ...node.children, { type: 'text', value: `][]${attributes}` });
         return true;
     };
-    // Whether the name finds a target in the document: its headings and definitions, so that another block still to repair
-    // cannot fail the probe.
-    const resolves = (node) => {
-        // Only notes something refers to, and includes as directives, which the host reads anew.
-        const shown = withoutUnusedNotes(tree.children ?? []);
-        const targets = [
-            ...nodesOf('heading', shown).map(({ type, level, attrs, children }) => ({ type, level, ...(attrs ? { attrs } : {}), children })),
-            ...nodesOf('include', shown),
-            ...shown.filter(({ type }) => SCOPED_DEFINITIONS.has(type) || type === 'footnote'),
-        ];
+    // Whether a new name finds a target in the saved document, read as the host reads it, once every name is in place.
+    const resolving = () => {
         try {
-            const read = engine.parse(engine.write({ ...tree, children: [{ type: 'paragraph', children: [node] }, ...targets] }, options), engine.parseSettings);
-            return linksOf([read]).some((link) => link.key === node.key && link.href !== undefined);
+            const keys = new Set(linksOf([engine.parse(engine.write(tree, options), engine.parseSettings)]).filter(({ href }) => href !== undefined).map(({ key }) => key));
+            return ({ key }) => keys.has(key);
         } catch {
-            return true;
+            // Something else keeps the document from being written: the headings, includes and definitions alone.
+            return (node) => {
+                const shown = withoutUnusedNotes(tree.children ?? []);
+                const targets = [
+                    ...nodesOf('heading', shown).map(({ type, level, attrs, children }) => ({ type, level, ...(attrs ? { attrs } : {}), children })),
+                    ...nodesOf('include', shown).map(({ caption, ...include }) => include),
+                    ...(tree.children ?? []).filter(({ type }) => SCOPED_DEFINITIONS.has(type) || type === 'footnote'),
+                ];
+                try {
+                    const read = engine.parse(engine.write({ ...tree, children: [{ type: 'paragraph', children: [node] }, ...targets] }, options), engine.parseSettings);
+                    return linksOf([read]).some((link) => link.key === node.key && link.href !== undefined);
+                } catch {
+                    return true;
+                }
+            };
         }
     };
+    const collapsed = [];
     let changed = false;
     for (const node of renamed) {
         const { key, namespace, refForm } = node;
@@ -765,6 +775,10 @@ function nameReferences(engine, tree, diagnostics, options) {
         }
         // Something else is at fault.
         Object.assign(node, { key, namespace, refForm });
+    }
+    if (collapsed.length > 0) {
+        const resolves = resolving();
+        for (const [node, old] of collapsed) if (resolves(node) && !flatten(node, old)) Object.assign(node, old);
     }
     return changed;
 }
