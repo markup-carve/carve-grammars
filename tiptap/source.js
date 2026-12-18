@@ -738,7 +738,8 @@ function nameReferences(engine, tree, diagnostics, options) {
                 const targets = [
                     ...nodesOf('heading', shown).map(({ type, level, attrs, children }) => ({ type, level, ...(attrs ? { attrs } : {}), children })),
                     ...nodesOf('include', shown).map(({ caption, ...include }) => include),
-                    ...shown.filter(({ type }) => SCOPED_DEFINITIONS.has(type) || type === 'footnote'),
+                    // Every note, as an included file can refer to one: a note that cannot be written leaves the text unlinked.
+                    ...(tree.children ?? []).filter(({ type }) => SCOPED_DEFINITIONS.has(type) || type === 'footnote'),
                 ];
                 try {
                     const read = engine.parse(engine.write({ ...tree, children: [{ type: 'paragraph', children: [node] }, ...targets] }, options), engine.parseSettings);
@@ -779,10 +780,10 @@ function nameReferences(engine, tree, diagnostics, options) {
     // A flattened name in a heading can give another name a target, so it is checked again until none changes.
     for (let pending = collapsed; pending.length > 0;) {
         const resolves = resolving();
-        const found = pending.filter(([node]) => resolves(node));
-        if (found.length === 0) break;
-        for (const [node, old] of found) if (!flatten(node, old)) Object.assign(node, old);
-        pending = pending.filter((entry) => !found.includes(entry));
+        const entry = pending.find(([node]) => resolves(node));
+        if (!entry) break;
+        if (!flatten(...entry)) Object.assign(...entry);
+        pending = pending.filter((other) => other !== entry);
     }
     return changed;
 }

@@ -311,7 +311,9 @@ for (const [source, files, edits, expected, kept] of [
     ['x [foo [b]][] y\n\n{{ i }}\n\n[^m]: # bar [b]\n', 'Hi [^m]\n', [['foo [b]', 'bar [b]']], 'x \\[bar \\[b]]\\[] y', null],
     ['x [foo [b]][] y\n\n{{ c.js @code:js }}\n^ cap [baz [b]][] z\n', 'let a\n', [['foo [b]', 'bar [b]'], ['baz [b]', 'qux [b]']], 'x [bar [b]][] y', '^ cap [qux [b]][] z'],
     ['# Up [foo [b]][]\n\n# bar [b]\n\nx [baz [b]][] y\n', '', [['foo [b]', 'bar [b]'], ['baz [b]', 'Up [bar [b]][]']], null, null],
-    ['x [foo [b]][] y\n\n# Head\n\n[^m]: [Head][]\n', '', [['foo [b]', 'bar [b]'], ['Head', 'Other']], 'x [bar [b]][] y', null],
+    ['x [foo [b]][] y\n\n# Head\n\n[^m]: [Head][]\n', '', [['foo [b]', 'bar [b]'], ['Head', 'Other']], null, null],
+    ['x [foo [b]][] y\n\n{{ i }}\n\n[^m]: # bar [b]\n\n# Head\n\n[Head][]\n', 'Hi [^m]\n', [['foo [b]', 'bar [b]'], ['Head', 'Other']], null, null],
+    ['# Up [foo [b]][]\n\n# bar [b]\n\nx [baz [b]][] y\n\n# Head\n\n[Head][]\n', '', [['foo [b]', 'bar [b]'], ['baz [b]', 'Up bar [b]'], ['Head', 'Other']], 'x [Up bar [b]][] y', null],
 ]) {
     const parse = { includes: (target) => ({ id: target.path ?? String(target), text: files }) }
     let json = JSON.stringify(carveToProseMirror(source, { engine, parse }))
