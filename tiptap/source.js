@@ -714,9 +714,10 @@ function nameReferences(engine, tree, diagnostics, options) {
         const at = parent.indexOf(node);
         // Attributes behind a reference to nothing show as text too.
         let attributes = '';
-        if (node.attrs !== undefined) {
+        if (node.attrs !== undefined || node.lang !== undefined) {
+            const { attrs, lang } = node;
             try {
-                const written = engine.write({ ...tree, children: [{ type: 'paragraph', children: [{ type: 'link', href: 'u', attrs: node.attrs, children: [{ type: 'text', value: 'x' }] }] }] }, options);
+                const written = engine.write({ ...tree, children: [{ type: 'paragraph', children: [{ type: 'link', href: 'u', ...(attrs ? { attrs } : {}), ...(lang ? { lang } : {}), children: [{ type: 'text', value: 'x' }] }] }] }, options);
                 attributes = /^\[x\]\(u\)(\{[^]*\})\n?$/.exec(written)?.[1];
             } catch {
                 attributes = undefined;
