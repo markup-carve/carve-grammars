@@ -11,6 +11,10 @@ import { resolve } from 'node:path';
 import Prism from 'prismjs';
 import hljs from 'highlight.js';
 import carve from '../highlightjs/carve.mjs';
+import { readFileSync } from 'node:fs';
+import { createHighlighterCore } from 'shiki/core';
+import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
+import githubLight from '@shikijs/themes/github-light';
 import { textmateLineTokenizer } from './lib/textmate-lines.js';
 
 globalThis.Prism = Prism;
@@ -135,5 +139,31 @@ check([
     ['%%% {.x}\nbody\n%%%\n', 'attr', ''],
     ['::: {_x}\nbody\n:::\n', 'attr', ''],
 ]);
+
+// Review findings on #1176: each row fails on the first version of this change.
+check([
+    ['```js "A" "B" {.x}\nx\n```\n', 'attr', ''],
+    ['```js "A" "B" {.x}\nx\n```\n', 'title', '"A"', ['textmate']],
+    ['::: [l] {.x}\nbody\n:::\n', 'attr', '{.x}'],
+    ['```js {.-foo}\nx\n```\n', 'attr', '{.-foo}'],
+    ['```js {.x}{.-foo}\nx\n```\n', 'attr', '{.x}{.-foo}'],
+    ['::: note {#-test}\nbody\n:::\n', 'attr', '{#-test}'],
+    ['```js {title="a`b"}\n*prose*\n', 'strong', '*prose*'],
+    ['```js {.x}\n*b*\n', 'attr', '{.x}'],
+    ['```js {.x}\n*b*\n', 'strong', ''],
+    ['```js "a\\"b" {.x}\nx\n```\n', 'attr', '{.x}'],
+    ['::: note "a\\"b" {.x}\nbody\n:::\n', 'attr', '{.x}'],
+    ['```js! {.x}\nx\n```\n', 'attr', ''],
+    ['::: note\nexample ::: note {.x}\n:::\n', 'attr', '', ['prism', 'hljs']],
+]);
+
+// Shiki's JavaScript regex engine compiles both grammars, so they hold no Oniguruma-only syntax such as conditionals.
+for (const path of ['textmate/carve.tmLanguage.json', 'textmate/carve.compact.tmLanguage.json']) {
+    const grammar = { ...JSON.parse(readFileSync(resolve(path), 'utf8')), name: 'carve' };
+    const shiki = await createHighlighterCore({ themes: [githubLight], langs: [grammar], engine: createJavaScriptRegexEngine() });
+    const lines = shiki.codeToTokensBase('hello\n```js {.x}\nx\n```\n```=rtf {.x}\nx\n```\n::: note {.x}\nb\n:::\n::: > {.x}\nb\n:::\n', { lang: 'carve', theme: 'github-light' });
+    assert.equal(lines.length, 14, path);
+    count++;
+}
 
 console.log(`Fence opener attributes: ${count} assertions passed`);

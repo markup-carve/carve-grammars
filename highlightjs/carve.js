@@ -3247,12 +3247,14 @@ function isolateResumeMatchers(mode) {
     // ACROSS the newline: on ```` ```\nfoo ```` the opener matched `` ```\nfoo ``
     // and scoped the first line of the payload as a delimiter.
     const FENCE_LANGUAGE = '[A-Za-z0-9_+#./-]+';
-    const FENCE_TITLE = '"[^"\\n]*"';
+    const FENCE_TITLE = '"(?:\\\\.|[^"\\\\\\n])*"';
     const FENCE_LABEL = '\\[[^\\]\\n]*\\]';
+    // No backtick in a backtick fence's info string (C2-B-118), attribute values included.
+    const CODE_ATTR_RUN = '(?![^\\r\\n]*`)' + OPENER_ATTR_RUN;
     const CODE_FENCE_INFO =
         '(?:(?:' + FENCE_LANGUAGE + '(?: +' + FENCE_TITLE + ')?(?: +' + FENCE_LABEL + ')?'
         + '|' + FENCE_TITLE + '(?: +' + FENCE_LABEL + ')?'
-        + '|' + FENCE_LABEL + ')(?: *' + OPENER_ATTR_RUN + ')?|' + OPENER_ATTR_RUN + ')';
+        + '|' + FENCE_LABEL + ')(?: *' + CODE_ATTR_RUN + ')?|' + CODE_ATTR_RUN + ')';
     // A raw block is a code fence whose info string is `=` immediately followed
     // by a format name (grammar.ebnf `raw_block`): ```=html, and ``` =html with
     // the one permitted space, but never ```= html. It takes no title and no
@@ -3569,7 +3571,7 @@ function isolateResumeMatchers(mode) {
         beginScope: 'keyword',
         begin: new RegExp(
             '^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?(`{3,}|~{3,})'
-            + '(?: ?(?:' + CODE_FENCE_INFO + '|' + RAW_FENCE_INFO + '))?[ \\t]*$(?![^\\r\\n])',
+            + '(?=(?: ?(?:' + CODE_FENCE_INFO + '|' + RAW_FENCE_INFO + '))?[ \\t]*$(?![^\\r\\n]))',
         ),
         'on:begin': (m) => {
             Object.assign(codeFence(m), { indent: '', run: m[1] });
@@ -3585,7 +3587,8 @@ function isolateResumeMatchers(mode) {
             endScope: 'keyword',
             end: /[ \t]*(?:`{3,}|~{3,})[ \t]*$(?![^\r\n])/,
         },
-        contains: [],
+        // The info line takes the closed fence's scopes; the body stays inert.
+        contains: [...FENCE_INFO, { begin: /(?=\n)/, endsWithParent: true, contains: [] }],
         relevance: 0,
     };
 
@@ -3792,7 +3795,8 @@ function isolateResumeMatchers(mode) {
     // The attribute blocks ending a div or figure group opener, which the opener left to the body.
     const DIV_OPENER_ATTRIBUTES = {
         className: 'attr',
-        begin: RegExp('(?=\\{)(?<=:{3,}(?: +figure|' + DIV_ATTR_PARTS + ')? *)' + OPENER_ATTR_RUN + '(?=[ \\t]*$(?![^\\r\\n]))'),
+        begin: RegExp('(?=\\{)(?<=^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?(?:[ \\t]*|' + LIST_MARKER_BEFORE_BLOCK.replace('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?', '')
+            + '):{3,}(?: +figure|' + DIV_ATTR_PARTS + ')? *)' + OPENER_ATTR_RUN + '(?=[ \\t]*$(?![^\\r\\n]))'),
     };
     const [DIV_ON_MARKER_LINE, DIV_MARKER_LINE_CLOSER] = markerLineContainer('keyword', DIV_ON_MARKER_LINE_OPENER);
     // Inside a group, like DIV_BLOCK_IN_GROUP: its body must not offer a group.

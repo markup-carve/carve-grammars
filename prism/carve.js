@@ -215,11 +215,15 @@
     // The glued attribute blocks that may end a code or div opener (C2-B-254).
     var openerAttrRun = '(?:\\{[ \\t]*' + strictAttrItem + '(?:[ \\t]+' + strictAttrItem + ')*[ \\t]*\\})+';
     // A fence's info string (grammar.ebnf `code_fence_info`), or a raw format, which takes no attributes (C2-B-105).
-    var codeFenceInfo = '(?:[A-Za-z0-9_+#./-]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?|"[^"\\r\\n]*"(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?|' + openerAttrRun + '|=[A-Za-z_][\\w-]*';
+    // A quoted title, escape-aware like the engine's (C2-B-117).
+    var fenceTitle = '"(?:\\\\.|[^"\\\\\\r\\n])*"';
+    // No backtick in a backtick fence's info string (C2-B-118), attribute values included.
+    var codeAttrRun = '(?![^\\r\\n]*`)' + openerAttrRun;
+    var codeFenceInfo = '(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\])(?: *' + codeAttrRun + ')?|' + codeAttrRun + '|=[A-Za-z_][\\w-]*';
     // The attribute blocks ending a code fence opener whose fence follows `lead`; a raw fence takes none.
     var fenceAttributes = (lead) => ({
-        pattern: RegExp('(^' + lead + '(?:`{3,}|~{3,})(?: ?(?:(?:(?!=)[^\\s`~{"\\[]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?|"[^"\\r\\n]*"(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]) *)?)?)'
-            + openerAttrRun + '(?=[ \\t]*(?:\\r\\n?|\\n|$(?![\\s\\S])))'),
+        pattern: RegExp('(^' + lead + '(?:`{3,}|~{3,})(?: ?(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]) *)?)?)'
+            + codeAttrRun + '(?=[ \\t]*(?:\\r\\n?|\\n|$(?![\\s\\S])))'),
         lookbehind: true,
         alias: 'attr-value',
         inside: null,
@@ -2329,7 +2333,7 @@
                     inside: tsvBody,
                 },
                 'attributes': codeOpenerAttributes,
-                'string': { pattern: /(^[^\r\n]*?)"[^"\r\n]*"/, lookbehind: true },
+                'string': { pattern: /(^[^\r\n]*?)"(?:\\.|[^"\\\r\n])*"/, lookbehind: true },
                 'symbol': { pattern: /(^[^\r\n]*?)\[(?:[^\]\r\n`]|`[^`\r\n]*`)*\]/, lookbehind: true },
                 // BEFORE `punctuation`, which consumes the opening fence this
                 // rule's lookbehind needs. Listed after it the language word
@@ -2551,7 +2555,7 @@
                 // line closes that gap.
                 'div-delimiter': [
                     {
-                        pattern: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*:{3,}(?: +(?:\\||\\\\|>)[^\\r\\n]*|(?:(?: *[-0-9A-Za-z_]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?| +"(?:\\\\.|[^"\\\\\\r\\n])*"(?: +\\[[^\\]\\r\\n]*\\])?| +\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?| +' + openerAttrRun + '))?[ \\t]*$(?![^\\r\\n])', 'm'),
+                        pattern: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*:{3,}(?: +(?:\\||\\\\|>)[^\\r\\n]*|(?:(?: *[-0-9A-Za-z_]+(?: +"(?:\\\\.|[^"\\\\\\r\\n])*")?(?: +\\[[^\\]\\r\\n]*\\])?| +"(?:\\\\.|[^"\\\\\\r\\n])*"(?: +\\[[^\\]\\r\\n]*\\])?| +\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?| +' + openerAttrRun + '))?[ \\t]*$(?![^\\r\\n])', 'm'),
                         inside: {
                             // Not on a sigil div, which takes no attributes (C2-B-254).
                             'attributes': { pattern: RegExp('(?=\\{)(?<!^\\uFEFF?[ \\t]*:{3,} +[|\\\\>][^\\r\\n]*)' + openerAttrRun + '(?=[ \\t]*$)'), alias: 'attr-value', inside: null },
@@ -2597,6 +2601,8 @@
             greedy: true,
             alias: 'code-block',
             inside: {
+                'attributes': codeOpenerAttributes,
+                'string': { pattern: /(^[^\r\n]*?)"(?:\\.|[^"\\\r\n])*"/, lookbehind: true },
                 'language': { pattern: /^(\uFEFF?(?:`{3,}|~{3,}) ?)[A-Za-z0-9_+#.\/=-]+/, lookbehind: true, alias: 'class-name' },
                 'punctuation': /^\uFEFF?(?:`{3,}|~{3,})/,
             },
@@ -3976,7 +3982,7 @@
                 inside: Prism.languages.carve.table.inside,
             },
         }, own);
-        const fenceLine = '(?: +(?:\\||\\\\|>)[^\\r\\n]*|(?: *[-0-9A-Za-z_]+(?: +"[^"\\r\\n]*")?(?: +\\[[^\\]\\r\\n]*\\])?| +"(?:\\\\.|[^"\\\\\\r\\n])*"(?: +\\[[^\\]\\r\\n]*\\])?| +\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?| +' + openerAttrRun + ')?[ \\t]*';
+        const fenceLine = '(?: +(?:\\||\\\\|>)[^\\r\\n]*|(?: *[-0-9A-Za-z_]+(?: +"(?:\\\\.|[^"\\\\\\r\\n])*")?(?: +\\[[^\\]\\r\\n]*\\])?| +"(?:\\\\.|[^"\\\\\\r\\n])*"(?: +\\[[^\\]\\r\\n]*\\])?| +\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?| +' + openerAttrRun + ')?[ \\t]*';
         // Further words after a name or a title (C2-B-122), as the top-level div reads them.
         const fenceWords = [' *[-0-9A-Za-z_]+[^\\r\\n]*', ' +"(?:\\\\.|[^"\\\\\\r\\n])*"[^\\r\\n]*', ' +\\S[^\\r\\n]*'];
         const fenceOpener = '(?:' + fenceLine + '|' + fenceWords.join('|') + ')';
