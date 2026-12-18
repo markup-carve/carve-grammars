@@ -726,9 +726,12 @@ function nameReferences(engine, tree, diagnostics, options) {
     // Whether the name finds a target in the document: its headings and definitions, so that another block still to repair
     // cannot fail the probe.
     const resolves = (node) => {
+        // Only notes something refers to, and includes as directives, which the host reads anew.
+        const shown = withoutUnusedNotes(tree.children ?? []);
         const targets = [
-            ...nodesOf('heading', tree.children ?? [], [], true).map(({ type, level, attrs, children }) => ({ type, level, ...(attrs ? { attrs } : {}), children })),
-            ...(tree.children ?? []).filter(({ type }) => SCOPED_DEFINITIONS.has(type) || type === 'footnote'),
+            ...nodesOf('heading', shown).map(({ type, level, attrs, children }) => ({ type, level, ...(attrs ? { attrs } : {}), children })),
+            ...nodesOf('include', shown),
+            ...shown.filter(({ type }) => SCOPED_DEFINITIONS.has(type) || type === 'footnote'),
         ];
         try {
             const read = engine.parse(engine.write({ ...tree, children: [{ type: 'paragraph', children: [node] }, ...targets] }, options), engine.parseSettings);

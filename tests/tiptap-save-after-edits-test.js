@@ -291,6 +291,20 @@ for (const [source, edits, parse, line] of [
         assert.ok(!JSON.stringify(paragraph).includes('"href"'), saved)
     }
 }
+// A heading in an unused note finds nothing, and an included file is read as it is when saving.
+{
+    const source = 'x [foo [^n]][] y\n\n[^n]: Hey\n\n[^m]: # edited\n'
+    const json = JSON.parse(JSON.stringify(carveToProseMirror(source, { engine })).replace('"text":"foo "', '"text":"edited"'))
+    assert.ok(serializeToCarve(json, { engine }).startsWith('x [edited[^n]][] y\n'))
+}
+{
+    let text = '= none\n'
+    const parse = { includes: () => ({ id: 'i', text }) }
+    const json = JSON.parse(JSON.stringify(carveToProseMirror('x [foo [b]][] y\n\n{{ i }}\n', { engine, parse })).replace('"text":"foo [b]"', '"text":"bar [b]"'))
+    text = '= bar [b]\n'
+    const saved = serializeToCarve(json, { engine, parse })
+    assert.ok(!JSON.stringify(engine.parse(saved, parse).children[0]).includes('"href"'), saved)
+}
 // A no-break space is no space to a name.
 {
     const json = carveToProseMirror('x ![a b][] y\n\n[a b]: /u\n', { engine })
