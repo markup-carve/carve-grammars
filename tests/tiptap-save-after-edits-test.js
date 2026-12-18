@@ -305,17 +305,22 @@ for (const [source, edits, parse, line] of [
     const saved = serializeToCarve(json, { engine, parse })
     assert.ok(!JSON.stringify(engine.parse(saved, parse).children[0]).includes('"href"'), saved)
 }
-// The whole saved document decides, with a note that an included file refers to and a caption still to repair.
-for (const [source, files, edits, link] of [
-    ['x [foo [b]][] y\n\n{{ i }}\n\n[^m]: # bar [b]\n', 'Hi [^m]\n', [['foo [b]', 'bar [b]']], false],
-    ['x [foo [b]][] y\n\n```{{ c.js }}\n^ cap [baz [b]][] z\n', 'let a\n', [['foo [b]', 'bar [b]'], ['baz [b]', 'qux [b]']], false],
+// The whole saved document decides: a note that an included file refers to, a caption still to repair, a heading
+// that a flattened name changes, and an unused note that cannot be written.
+for (const [source, files, edits, expected, kept] of [
+    ['x [foo [b]][] y\n\n{{ i }}\n\n[^m]: # bar [b]\n', 'Hi [^m]\n', [['foo [b]', 'bar [b]']], 'x \\[bar \\[b]]\\[] y', null],
+    ['x [foo [b]][] y\n\n{{ c.js @code:js }}\n^ cap [baz [b]][] z\n', 'let a\n', [['foo [b]', 'bar [b]'], ['baz [b]', 'qux [b]']], 'x [bar [b]][] y', '^ cap [qux [b]][] z'],
+    ['# Up [foo [b]][]\n\n# bar [b]\n\nx [baz [b]][] y\n', '', [['foo [b]', 'bar [b]'], ['baz [b]', 'Up [bar [b]][]']], null, null],
+    ['x [foo [b]][] y\n\n# Head\n\n[^m]: [Head][]\n', '', [['foo [b]', 'bar [b]'], ['Head', 'Other']], 'x [bar [b]][] y', null],
 ]) {
-    const parse = { includes: (target) => ({ id: target, text: files }) }
+    const parse = { includes: (target) => ({ id: target.path ?? String(target), text: files }) }
     let json = JSON.stringify(carveToProseMirror(source, { engine, parse }))
     for (const [from, to] of edits) json = json.replace(`"text":${JSON.stringify(from)}`, `"text":${JSON.stringify(to)}`)
     const saved = serializeToCarve(JSON.parse(json), { engine, parse })
-    const paragraph = engine.parse(saved, parse).children.find((block) => JSON.stringify(block).includes('"x '))
-    assert.strictEqual(JSON.stringify(paragraph).includes('"href"'), link, saved)
+    const paragraph = engine.parse(saved, parse).children.find((block) => block.type === 'paragraph' && JSON.stringify(block).includes('"x '))
+    assert.ok(!JSON.stringify(paragraph).includes('"href"'), saved)
+    if (expected !== null) assert.ok(saved.split('\n').includes(expected), saved)
+    if (kept !== null) assert.ok(saved.split('\n').includes(kept), saved)
 }
 // A no-break space is no space to a name.
 {

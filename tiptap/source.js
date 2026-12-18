@@ -738,7 +738,7 @@ function nameReferences(engine, tree, diagnostics, options) {
                 const targets = [
                     ...nodesOf('heading', shown).map(({ type, level, attrs, children }) => ({ type, level, ...(attrs ? { attrs } : {}), children })),
                     ...nodesOf('include', shown).map(({ caption, ...include }) => include),
-                    ...(tree.children ?? []).filter(({ type }) => SCOPED_DEFINITIONS.has(type) || type === 'footnote'),
+                    ...shown.filter(({ type }) => SCOPED_DEFINITIONS.has(type) || type === 'footnote'),
                 ];
                 try {
                     const read = engine.parse(engine.write({ ...tree, children: [{ type: 'paragraph', children: [node] }, ...targets] }, options), engine.parseSettings);
@@ -776,9 +776,13 @@ function nameReferences(engine, tree, diagnostics, options) {
         // Something else is at fault.
         Object.assign(node, { key, namespace, refForm });
     }
-    if (collapsed.length > 0) {
+    // A flattened name in a heading can give another name a target, so it is checked again until none changes.
+    for (let pending = collapsed; pending.length > 0;) {
         const resolves = resolving();
-        for (const [node, old] of collapsed) if (resolves(node) && !flatten(node, old)) Object.assign(node, old);
+        const found = pending.filter(([node]) => resolves(node));
+        if (found.length === 0) break;
+        for (const [node, old] of found) if (!flatten(node, old)) Object.assign(node, old);
+        pending = pending.filter((entry) => !found.includes(entry));
     }
     return changed;
 }
