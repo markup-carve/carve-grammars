@@ -204,6 +204,7 @@ const longRuns = [
     ['40,000 trailing spaces', '```js' + ' '.repeat(40000) + '\nx\n```\n'],
     ['a closed 80,000-backtick fence', '`'.repeat(80000) + 'js\nx\n' + '`'.repeat(80000) + '\n'],
     ['an unclosed 80,000-backtick fence', '`'.repeat(80000) + 'js\nx\n'],
+    ['32,000 fence runs split by lone carriage returns', '```!\r'.repeat(32000) + '\n'],
 ];
 for (const [name, run] of [['prism', (s) => Prism.tokenize(s, Prism.languages.carve)], ['hljs', (s) => hljs.highlight(s, { language: 'carve' })]]) {
     for (const [label, source] of longRuns) {
