@@ -1081,6 +1081,18 @@ check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
     const [html] = copy();
     if (runs !== 1 || />secret</.test(html)) throw Error(`${runs} ${html}`);
 });
+// A host that fills an empty block after the kit hid it keeps the hidden value.
+check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
+    const found = view.someProp('clipboardSerializer');
+    editor.registerPlugin(new Plugin({ props: { clipboardSerializer: { serializeFragment(...args) {
+        const dom = found.serializeFragment(...args);
+        for (const pre of dom.querySelectorAll('pre')) if (!pre.textContent) pre.appendChild(document.createElement('br'));
+        return found.serializeFragment(...args) && dom;
+    } } } }));
+    commands.selectAll();
+    const [html] = copy();
+    if (!html.includes('data-carve-value="secret"')) throw Error(html);
+});
 // The host's serializer can write with the one it found.
 check('%% secret\n\nText\n', ({ editor, view, commands, copy }) => {
     const found = view.someProp('clipboardSerializer');

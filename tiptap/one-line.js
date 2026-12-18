@@ -354,7 +354,7 @@ export function copySerializer(editor) {
             for (const block of dom.querySelectorAll(HIDDEN)) {
                 if (earlier.has(block)) continue;
                 // One that is hidden already keeps its value.
-                if (!block.hasAttribute('data-carve-value') || htmlText(block)) block.setAttribute('data-carve-value', htmlText(block));
+                if (!block.hasAttribute('data-carve-value')) block.setAttribute('data-carve-value', htmlText(block));
                 block.textContent = '';
                 block.style.display = 'none';
             }
