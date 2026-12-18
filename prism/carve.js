@@ -1710,6 +1710,29 @@
         };
         return matcher;
     }
+    /**
+     * `rule` with a cheap necessary check before each native search, so text
+     * that cannot match costs one scan instead of a scan per start position.
+     * The source and flags stay the rule's, for the code that copies them.
+     *
+     * @param {RegExp} rule - the full rule.
+     * @param {function(string, number): number} firstStart - the earliest index a match can start at from `from`, or -1 for none.
+     * @returns {RegExp} the matcher, global for a greedy rule.
+     */
+    function prefiltered(rule, firstStart) {
+        var matcher = RegExp(rule.source, rule.flags.replace('g', '') + 'g');
+        var native = RegExp.prototype.exec;
+        matcher.exec = function (text) {
+            var start = firstStart(text, this.lastIndex);
+            if (start < 0) {
+                this.lastIndex = 0;
+                return null;
+            }
+            this.lastIndex = start;
+            return native.call(this, text);
+        };
+        return matcher;
+    }
     // The entry definitionListLineMatcher returned last, which Prism tokenizes
     // right away: its markers, with the entry's offset in the whole text.
     var lastEntry = null;
@@ -3115,7 +3138,11 @@
 
         // Raw inline passthrough: `code`{=format}
         'raw-inline': {
-            pattern: /(`{1,16})(?:[^`]|[^`][\s\S]{0,4096}?[^`])\1\{=[A-Za-z_][\w-]*\}/,
+            // A match ends in `` `{= `` at most 4,130 characters after its start (carve-grammars#1179).
+            pattern: prefiltered(/(`{1,16})(?:[^`]|[^`][\s\S]{0,4096}?[^`])\1\{=[A-Za-z_][\w-]*\}/, function (text, from) {
+                var end = text.indexOf('`{=', from);
+                return end < 0 ? -1 : Math.max(from, end - 4130);
+            }),
             greedy: true,
             alias: 'string',
         },
@@ -4319,6 +4346,42 @@ if (Prism?.languages.carve) {
         }
     }
     visit(grammar);
+    // A closed code fence: the native search scans to the end of the text for
+    // a closer at every opener it tries, so an opener with no closer line of
+    // its character after it is skipped (carve-grammars#1179).
+    function closedFenceMatcher(rule) {
+        var opener = /^(?<![^\r\n])(?:(?<![\s\S])﻿)?[ \t]*(`|~)\1{2,}[^\r\n]*/gm;
+        var closer = /^(?<![^\r\n])[ \t]*(`|~)\1{2,}[ \t]*$(?![^\r\n])/gm;
+        var lastText = null;
+        var lastCloser = null;
+        var sticky = RegExp(rule.source, rule.flags.replace('g', '') + 'y');
+        var matcher = RegExp(rule.source, rule.flags.replace('g', '') + 'g');
+        matcher.exec = function (text) {
+            if (text !== lastText) {
+                lastText = text;
+                lastCloser = {};
+                closer.lastIndex = 0;
+                for (var c; (c = closer.exec(text));) lastCloser[c[1]] = c.index;
+            }
+            opener.lastIndex = this.lastIndex;
+            for (var m; (m = opener.exec(text));) {
+                if (lastCloser[m[1]] > m.index + m[0].length) {
+                    sticky.lastIndex = m.index;
+                    var found = sticky.exec(text);
+                    if (found) {
+                        this.lastIndex = sticky.lastIndex;
+                        return found;
+                    }
+                }
+                opener.lastIndex = m.index + 1;
+            }
+            this.lastIndex = 0;
+            return null;
+        };
+        return matcher;
+    }
+    // After the rewrite above, which builds new RegExps without the matcher's `exec`.
+    grammar['code-block'].pattern = closedFenceMatcher(grammar['code-block'].pattern);
     function withoutTildeFence(pattern) {
         // Prism's clone keeps RegExp instances shared with the 0.1 grammar.
         const independent = new RegExp(pattern.source, pattern.flags);
