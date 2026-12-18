@@ -217,13 +217,12 @@
     // A fence's info string (grammar.ebnf `code_fence_info`), or a raw format, which takes no attributes (C2-B-105).
     // A quoted title, escape-aware like the engine's (C2-B-117).
     var fenceTitle = '"(?:\\\\.|[^"\\\\\\r\\n])*"';
-    // No backtick in a backtick fence's info string (C2-B-118), attribute values included.
-    var codeAttrRun = '(?![^\\r\\n]*`)' + openerAttrRun;
-    var codeFenceInfo = '(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\])(?: *' + codeAttrRun + ')?|' + codeAttrRun + '|=[A-Za-z_][\\w-]*';
+    // No backtick anywhere in the info string (C2-B-118); checked once up front, a per-run check rescans the line.
+    var codeFenceInfo = '(?![^\\r\\n]*`)(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\])(?: *' + openerAttrRun + ')?|' + openerAttrRun + ')|=[A-Za-z_][\\w-]*';
     // The attribute blocks ending a code fence opener whose fence follows `lead`; a raw fence takes none.
     var fenceAttributes = (lead) => ({
-        pattern: RegExp('(^' + lead + '(?:`{3,}|~{3,})(?: ?(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]) *)?)?)'
-            + codeAttrRun + '(?=[ \\t]*(?:\\r\\n?|\\n|$(?![\\s\\S])))'),
+        pattern: RegExp('(^' + lead + '(?:`{3,}|~{3,})(?![^\\r\\n]*`)(?: ?(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]) *)?)?)'
+            + openerAttrRun + '(?=[ \\t]*(?:\\r\\n?|\\n|$(?![\\s\\S])))'),
         lookbehind: true,
         alias: 'attr-value',
         inside: null,
@@ -2333,7 +2332,8 @@
                     inside: tsvBody,
                 },
                 'attributes': codeOpenerAttributes,
-                'string': { pattern: /(^[^\r\n]*?)"(?:\\.|[^"\\\r\n])*"/, lookbehind: true },
+                // The title only right after the fence or language, so a quote inside a label is no title.
+                'string': { pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]*(?:[^\s"\[`~]+ +)?)"(?:\\.|[^"\\\r\n])*"/, lookbehind: true },
                 'symbol': { pattern: /(^[^\r\n]*?)\[(?:[^\]\r\n`]|`[^`\r\n]*`)*\]/, lookbehind: true },
                 // BEFORE `punctuation`, which consumes the opening fence this
                 // rule's lookbehind needs. Listed after it the language word
@@ -2602,7 +2602,9 @@
             alias: 'code-block',
             inside: {
                 'attributes': codeOpenerAttributes,
-                'string': { pattern: /(^[^\r\n]*?)"(?:\\.|[^"\\\r\n])*"/, lookbehind: true },
+                // Title and label only at their own positions, so a quote inside a label is no title.
+                'symbol': { pattern: /(^\uFEFF?(?:`{3,}|~{3,}) ?(?:[A-Za-z0-9_+#.\/-]+ +)?(?:"(?:\\.|[^"\\\r\n])*" +)?)\[[^\]\r\n]*\]/, lookbehind: true },
+                'string': { pattern: /(^\uFEFF?(?:`{3,}|~{3,}) ?(?:[A-Za-z0-9_+#.\/-]+ +)?)"(?:\\.|[^"\\\r\n])*"/, lookbehind: true },
                 'language': { pattern: /^(\uFEFF?(?:`{3,}|~{3,}) ?)[A-Za-z0-9_+#.\/=-]+/, lookbehind: true, alias: 'class-name' },
                 'punctuation': /^\uFEFF?(?:`{3,}|~{3,})/,
             },

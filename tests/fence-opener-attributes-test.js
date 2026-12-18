@@ -157,6 +157,30 @@ check([
     ['::: note\nexample ::: note {.x}\n:::\n', 'attr', '', ['prism', 'hljs']],
 ]);
 
+// Second review round on #1176: each row fails on 705c05eb.
+check([
+    ['```js\n' + 'x'.repeat(33000) + '\n```\n*outside*\n', 'strong', '*outside*'],
+    ['```js "a\\"`b" {.x}\n*prose*\n', 'strong', '*prose*'],
+    ['```js [`] {.x}\n*prose*\n', 'strong', '*prose*'],
+    ['```js [a "b"] {.x}\n*x*\n', 'title', ''],
+    ['```js [a "b"] {.x}\n*x*\n', 'attr', '{.x}'],
+    ['```js [a "b"] {.x}\nx\n```\n', 'title', ''],
+    ['```js "t" [a "b"]\nx\n```\n', 'title', '"t"'],
+]);
+
+// The backtick check runs once per info string: trailing spaces on an opener cost linear time.
+for (const [name, run] of [['prism', (s) => Prism.tokenize(s, Prism.languages.carve)], ['hljs', (s) => hljs.highlight(s, { language: 'carve' })]]) {
+    const source = '```js' + ' '.repeat(40000) + '\nx\n```\n';
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) {
+        const start = performance.now();
+        run(source);
+        best = Math.min(best, performance.now() - start);
+    }
+    assert.ok(best < 500, `${name}: 40,000 trailing spaces took ${best.toFixed(0)} ms`);
+    count++;
+}
+
 // Shiki's JavaScript regex engine compiles both grammars, so they hold no Oniguruma-only syntax such as conditionals.
 for (const path of ['textmate/carve.tmLanguage.json', 'textmate/carve.compact.tmLanguage.json']) {
     const grammar = { ...JSON.parse(readFileSync(resolve(path), 'utf8')), name: 'carve' };

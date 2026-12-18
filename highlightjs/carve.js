@@ -3249,12 +3249,11 @@ function isolateResumeMatchers(mode) {
     const FENCE_LANGUAGE = '[A-Za-z0-9_+#./-]+';
     const FENCE_TITLE = '"(?:\\\\.|[^"\\\\\\n])*"';
     const FENCE_LABEL = '\\[[^\\]\\n]*\\]';
-    // No backtick in a backtick fence's info string (C2-B-118), attribute values included.
-    const CODE_ATTR_RUN = '(?![^\\r\\n]*`)' + OPENER_ATTR_RUN;
+    // No backtick anywhere in the info string (C2-B-118); checked once up front, a per-run check rescans the line.
     const CODE_FENCE_INFO =
-        '(?:(?:' + FENCE_LANGUAGE + '(?: +' + FENCE_TITLE + ')?(?: +' + FENCE_LABEL + ')?'
+        '(?![^\\r\\n]*`)(?:(?:' + FENCE_LANGUAGE + '(?: +' + FENCE_TITLE + ')?(?: +' + FENCE_LABEL + ')?'
         + '|' + FENCE_TITLE + '(?: +' + FENCE_LABEL + ')?'
-        + '|' + FENCE_LABEL + ')(?: *' + CODE_ATTR_RUN + ')?|' + CODE_ATTR_RUN + ')';
+        + '|' + FENCE_LABEL + ')(?: *' + OPENER_ATTR_RUN + ')?|' + OPENER_ATTR_RUN + ')';
     // A raw block is a code fence whose info string is `=` immediately followed
     // by a format name (grammar.ebnf `raw_block`): ```=html, and ``` =html with
     // the one permitted space, but never ```= html. It takes no title and no
@@ -3587,8 +3586,8 @@ function isolateResumeMatchers(mode) {
             endScope: 'keyword',
             end: /[ \t]*(?:`{3,}|~{3,})[ \t]*$(?![^\r\n])/,
         },
-        // The info line takes the closed fence's scopes; the body stays inert.
-        contains: [...FENCE_INFO, { begin: /(?=\n)/, endsWithParent: true, contains: [] }],
+        // The info line takes the closed fence's scopes; the body stays inert and leaves the closer to `starts`.
+        contains: [...FENCE_INFO, { begin: /(?=\n)/, endsWithParent: true, returnEnd: true, contains: [] }],
         relevance: 0,
     };
 
