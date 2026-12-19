@@ -17,6 +17,7 @@ for (const file of [
     'tests/textmate-oniguruma-compile-test.js',
     'tests/textmate-phiki-attributes-test.js',
     'tests/prism-hljs-text-runs-test.js',
+    'tests/dash-run-between-operators-test.js',
     'tests/prism-hljs-differential-test.js',
     'tests/prism-quoted-comment-test.js',
     'tests/prism-hljs-long-line-time-test.js',
