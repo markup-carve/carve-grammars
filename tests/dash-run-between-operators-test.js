@@ -73,9 +73,13 @@ function cpuMs(run, source) {
     return (elapsed.user + elapsed.system) / 1000;
 }
 for (const [name, run] of Object.entries(highlighters)) {
-    for (const [head, unit, tail] of [['', '<----', '!-- b'], ['', '>--<', ' b'], ['', '=!', '!-- b'], ['>--!', '-', '> b'], ['>--', '<', ' b']]) {
-        const short = `a ${head}${unit.repeat(4000)}${tail}`;
-        const long = `a ${head}${unit.repeat(16000)}${tail}`;
+    const shapes = [['a ', '<----', '!-- b', 4000], ['a ', '>--<', ' b', 4000], ['a ', '=!', '!-- b', 4000],
+        ['a >--!', '-', '> b', 4000], ['a >--', '<', ' b', 4000]];
+    // Inside braced spans, below their 4,096-character recognition limit.
+    for (const mark of ['-', '=', '*']) for (const unit of ['<', '=']) shapes.push([`{${mark}a >--`, unit, ` b${mark}}`, 1000]);
+    for (const [head, unit, tail, count] of shapes) {
+        const short = `${head}${unit.repeat(count / 4)}${tail}`;
+        const long = `${head}${unit.repeat(count)}${tail}`;
         run(short);
         run(long);
         let ratio = Infinity;
