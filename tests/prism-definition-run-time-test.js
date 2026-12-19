@@ -1,12 +1,21 @@
 /**
  * Consecutive definitions share their paragraph verdict. Matching another
  * definition on the next line should not reenter the context validator.
+ *
+ * Measures growth, not absolute time: the median of paired long/short ratios
+ * cancels machine speed and load. 8x more input costs about 9x when linear and
+ * over 20x without the shared verdict, so 14x separates them with margin.
  */
 import assert from 'node:assert/strict';
 import Prism from 'prismjs';
 
 globalThis.Prism = Prism;
 await import('../prism/carve.js');
+
+const SHORT = 16384;
+const LONG = 131072;
+const SAMPLES = 9;
+const MAX_GROWTH = 14;
 
 function cpuMs(source) {
     const start = process.cpuUsage();
@@ -15,17 +24,23 @@ function cpuMs(source) {
     return (elapsed.user + elapsed.system) / 1000;
 }
 
-function best(source) {
-    for (let i = 0; i < 3; i++) cpuMs(source);
-    return Math.min(...[0, 1, 2].map(() => cpuMs(source)));
+function median(values) {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[sorted.length >> 1];
 }
 
 for (const unit of ['[a]: /u\n', '*[A]: x\n']) {
     const input = (size) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
-    const short = best(input(32768));
-    const long = best(input(131072));
-    const growth = long / short;
-    assert.ok(growth < 5.8, `${JSON.stringify(unit)}: 4x more input cost ${growth.toFixed(2)}x`);
+    const short = input(SHORT);
+    const long = input(LONG);
+    for (let i = 0; i < 3; i++) {
+        cpuMs(short);
+        cpuMs(long);
+    }
+    const ratios = [];
+    for (let i = 0; i < SAMPLES; i++) ratios.push(cpuMs(long) / cpuMs(short));
+    const growth = median(ratios);
+    assert.ok(growth < MAX_GROWTH, `${JSON.stringify(unit)}: 8x more input cost ${growth.toFixed(2)}x`);
 }
 
 console.log('Prism definition runs: near-linear growth');
