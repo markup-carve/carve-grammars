@@ -196,7 +196,8 @@ function splice(tree, origins, original, openers, source, engine, writeOptions) 
         }
         joined += part.text;
     }
-    return `${joined}\n`;
+    // A kept block that ends the source in a lone CR keeps it as content (C2-B-010): a line feed would make it a line ending.
+    return joined.endsWith('\r') ? joined : `${joined}\n`;
 }
 
 // The lookbehind keeps a long run of spaces without a line feed linear.
