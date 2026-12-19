@@ -53,8 +53,8 @@ for (const [source, expected] of cases) {
     assert.equal(covered(compact, source, 'constant.other.smart_typography.carve'), expected, `compact TextMate ${source}`);
     checks += 5;
 }
-// A refused shaft stays text when a dash follows it; the dash itself is #1182.
-for (const source of ['a <------=-- b']) {
+// A refused shaft stays text beside a dash, and so does what it owns; the dash itself is #1182.
+for (const source of ['a <------=-- b', 'a >--!---->= b']) {
     assert.equal(prism(source), '', `Prism ${source}`);
     assert.equal(highlight(source), '', `highlight.js ${source}`);
     assert.equal(covered(textmate, source, 'constant.other.smart_typography.carve'), '', `TextMate ${source}`);
@@ -73,9 +73,9 @@ function cpuMs(run, source) {
     return (elapsed.user + elapsed.system) / 1000;
 }
 for (const [name, run] of Object.entries(highlighters)) {
-    for (const unit of ['<----', '>--<', '=!']) {
-        const short = `a ${unit.repeat(1000)}!-- b`;
-        const long = `a ${unit.repeat(4000)}!-- b`;
+    for (const [head, unit, tail] of [['', '<----', '!-- b'], ['', '>--<', ' b'], ['', '=!', '!-- b'], ['>--!', '-', '> b'], ['>--', '<', ' b']]) {
+        const short = `a ${head}${unit.repeat(4000)}${tail}`;
+        const long = `a ${head}${unit.repeat(16000)}${tail}`;
         run(short);
         run(long);
         let ratio = Infinity;
