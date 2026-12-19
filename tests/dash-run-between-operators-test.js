@@ -53,4 +53,41 @@ for (const [source, expected] of cases) {
     assert.equal(covered(compact, source, 'constant.other.smart_typography.carve'), expected, `compact TextMate ${source}`);
     checks += 5;
 }
+// A refused shaft stays text when a dash follows it; the dash itself is #1182.
+for (const source of ['a <------=-- b']) {
+    assert.equal(prism(source), '', `Prism ${source}`);
+    assert.equal(highlight(source), '', `highlight.js ${source}`);
+    assert.equal(covered(textmate, source, 'constant.other.smart_typography.carve'), '', `TextMate ${source}`);
+    checks += 3;
+}
+// The rule looks only at the run's leading operator characters, so long mixed runs stay linear.
+const highlighters = {
+    Prism: (source) => Prism.tokenize(source, Prism.languages.carve),
+    'highlight.js': (source) => hljs.highlight(source, { language: 'carve' }),
+    TextMate: (source) => textmate(source),
+};
+function cpuMs(run, source) {
+    const start = process.cpuUsage();
+    run(source);
+    const elapsed = process.cpuUsage(start);
+    return (elapsed.user + elapsed.system) / 1000;
+}
+for (const [name, run] of Object.entries(highlighters)) {
+    for (const unit of ['<----', '>--<', '=!']) {
+        const short = `a ${unit.repeat(1000)}!-- b`;
+        const long = `a ${unit.repeat(4000)}!-- b`;
+        run(short);
+        run(long);
+        let ratio = Infinity;
+        for (let retry = 0; retry < 3 && ratio >= 3; retry++) {
+            const samples = { short: [], long: [] };
+            for (let round = 0; round < 2; round++) {
+                const order = round % 2 ? [['long', long], ['short', short]] : [['short', short], ['long', long]];
+                for (const [size, source] of order) samples[size].push(cpuMs(run, source));
+            }
+            ratio = Math.min(...samples.long) / (4 * Math.min(...samples.short));
+        }
+        assert.ok(ratio < 3, `${name} on ${JSON.stringify(unit)} took ${ratio.toFixed(2)} times a linear baseline`);
+    }
+}
 console.log(`Dash runs between operator characters: ${checks} checks passed`);
