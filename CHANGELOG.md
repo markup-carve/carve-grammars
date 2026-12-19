@@ -15,6 +15,7 @@ Comments, raw blocks and figure media get their own nodes in the Tiptap kit, man
 
 ### Fixes
 
+- Highlighting keeps smart punctuation apart from operators and span delimiters: an arrow or sign next to `{=`, `{_` or a comparison no longer swallows the delimiter, in TextMate, Prism and highlight.js. (#1185)
 - A link or image whose address holds a space, a tab or a line feed saves from the Tiptap kit. The whitespace is removed at the edges and percent-encoded elsewhere, as the HTML import does. It used to throw. (#1160)
 - Text with Windows line endings (CRLF) saves from the Tiptap kit like text with line feeds. It used to throw, or to leave a carriage return in code and table cells. (#1164)
 - A paragraph with a reference link to a heading saves after an edit when `serializeToCarve` gets the loaded `source`. It used to throw. (#1161)
