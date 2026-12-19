@@ -4,10 +4,14 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-19
+
+Comments, raw blocks and figure media get their own nodes in the Tiptap kit, many more edited links and images save, and the grammars color fence and div attribute blocks.
+
 ### Breaking
 
-- Comments, raw blocks and frontmatter are atoms in the Tiptap kit, with their text in the `value` attribute and a text field in the editor. Their text used to be node content. The kit converts stored editor JSON on load; `migrateProseMirrorJson` does it for JSON used elsewhere. Carve source does not change. (#1143)
-- The image or display formula of a figure stands in a `carveMedia` node instead of a `paragraph`. Host code that looks for that paragraph needs the new name. (#1143)
+- Comments, raw blocks and frontmatter are atoms in the Tiptap kit, with their text in the `value` attribute and a text field in the editor. Their text used to be node content. The kit converts stored editor JSON on load; `migrateProseMirrorJson` does it for JSON used elsewhere. Carve source does not change. A host that reads the editor JSON with carve-php or carve-rs needs 0.2.3 of that engine. (#1143, #1155)
+- The image or display formula of a figure stands in a `carveMedia` node instead of a `paragraph`. Host code that looks for that paragraph needs the new name. (#1143, #1155)
 
 ### Fixes
 
@@ -16,8 +20,8 @@ All notable changes to `carve-grammars` are documented here.
 - A paragraph with a reference link to a heading saves after an edit when `serializeToCarve` gets the loaded `source`. It used to throw. (#1161)
 - A document saves after the heading of a reference link was renamed or deleted. The link keeps the address it had: `[Head][]` is written as `[Head](#Head)`. (#1161, #1165, markup-carve/carve#8296)
 - A link written as `[name][]` or `[name]` saves after its text was changed, as `[new text][name]`. It used to throw. (#1172)
-- A reference link whose name holds a footnote, edited after its heading changed, points at the heading the document shows, also one from an included file. It could point at a heading of an unused footnote or at a new heading of the same name. (#1173)
-- A reference link to nothing whose name holds a footnote, such as `[foo [^n]][]`, saves after its text was changed, as `[new text[^n]][]`. It still shows as text. It used to throw. (#1173)
+- A reference link whose name holds a footnote, edited after its heading changed, points at the heading the document shows, also one from an included file. It could point at a heading of an unused footnote or at a new heading of the same name. (#1173, #1174)
+- A reference link to nothing whose name holds a footnote, such as `[foo [^n]][]`, saves after its text was changed, as `[new text[^n]][]`. It still shows as text. It used to throw. (#1173, #1175, #1177)
 - An image written as `![name][]` or `![name]` saves after its alt text was changed, as `![new text][name]`. It used to throw. (#1170)
 - An address that a host sets on a reference link with `updateAttributes` is saved as an inline link. (#1161)
 - An image saves when its alt text got line feeds, as from a host's dialog. They stay, without the spaces around them, and become spaces above a caption and in a table cell or block title. It used to throw for an image on a line of its own, in a figure or in a cell. (#1166, #1167, #1169, #1171, markup-carve/carve#8301)
@@ -25,17 +29,20 @@ All notable changes to `carve-grammars` are documented here.
 - An address pasted over selected plain, bold or italic text in a table cell, a caption or a block title links that text. Since 0.2.6 it replaced it. (#1162)
 - `alignColumn` keeps a CSV or TSV table in its format, with `aligns` on the table. The table used to be written with pipes, which dropped spaces and line feeds at the edges and inside of cells. (#1162)
 - `alignColumn` in a table without a header also counts for the cells a short row lacks, once they get text. (#1162)
-- A block inserted with the caret in a figure's image line or caption goes beside the figure. Since 0.2.6 nothing was inserted. (#1143)
-- Fence and div opener attributes: Prism and highlight.js stay fast on very long fence runs. TextMate and Shiki take only ASCII names in an opener's attribute block. Prism keeps a div label with a quote in it as a label and colors a class or id with a leading hyphen. highlight.js reads an info string past a lone carriage return. (markup-carve/carve#7275)
-- Prism stays fast on many backtick fence openers that no closer follows, such as lines split by lone carriage returns, which took quadratic time, and skips the raw inline `{=format}` search where no `` `{= `` follows. (#1179)
+- A block inserted with the caret in a figure's image line or caption goes beside the figure. Since 0.2.6 nothing was inserted. (#1143, #1155)
+- Fence and div opener attributes: Prism and highlight.js stay fast on very long fence runs. TextMate and Shiki take only ASCII names in an opener's attribute block. Prism keeps a div label with a quote in it as a label and colors a class or id with a leading hyphen. highlight.js reads an info string past a lone carriage return. (#1178, markup-carve/carve#7275)
+- Prism, highlight.js, TextMate and Shiki color the dashes of a hyphen run between operator characters, as in `<!--` or `a >--< b`. Releases after 0.2.0 left them as plain text. (#1183)
+- Prism stays fast on many backtick fence openers that no closer follows, such as lines split by lone carriage returns, which took quadratic time, and skips the raw inline `{=format}` search where no `` `{= `` follows. (#1179, #1180)
 
 ### Improvements
 
 - Text copied from the Tiptap editor no longer shows comments, raw blocks and frontmatter in another program, such as a mail. They come back when pasted into the editor. Copied on their own, they are still shown. (#1163)
-- A comment line of a figure can be deleted, and the figure keeps its caption. (#1143)
-- Backspace or Delete beside a comment, raw block or frontmatter selects it first. A second press deletes it. (#1143)
-- What you type, paste or insert while a comment, raw block or frontmatter is selected goes behind it. It used to replace the block. (#1143)
-- Prism, highlight.js, TextMate and Shiki color the attribute blocks that end a code fence or div opener (```` ```python {.numberLines} ````, `::: note {.x}`) as attributes, and keep the language, name and title colors before them. (markup-carve/carve#7275)
+- A comment line of a figure can be deleted, and the figure keeps its caption. (#1143, #1155)
+- Backspace or Delete beside a comment, raw block or frontmatter selects it first. A second press deletes it. (#1143, #1155)
+- What you type, paste or insert while a comment, raw block or frontmatter is selected goes behind it. It used to replace the block. (#1143, #1155)
+- Prism, highlight.js, TextMate and Shiki color the attribute blocks that end a code fence or div opener (```` ```python {.numberLines} ````, `::: note {.x}`) as attributes, and keep the language, name and title colors before them. (#1176, markup-carve/carve#7275)
+
+**Full Changelog**: https://github.com/markup-carve/carve-grammars/compare/v0.2.8...v0.2.9
 
 ## [0.2.8] - 2026-12-17
 
