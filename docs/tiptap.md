@@ -155,6 +155,8 @@ Use `carveFrontmatter.fields` for field labels and placeholders.
 
 Editor JSON changed in two places. The text of comments, raw blocks and frontmatter was their content and is now their `value`, and the image or display formula of a figure stood in a `paragraph` and now stands in a `carveMedia`. Carve source and the document tree are the same as before.
 
+carve-php and carve-rs read the new JSON from 0.2.3 on. A host that turns editor JSON into Carve on the server needs that version.
+
 The kit converts old JSON given as an editor's `content` or to `setContent`, `setCarveContent` and `insertContent`, and `proseMirrorToTree` and `serializeToCarve` read both shapes. Call `migrateProseMirrorJson` for JSON that goes elsewhere, such as a collaborative document:
 
 ```js
