@@ -41,6 +41,19 @@ function assertRoundTrip(source, label = JSON.stringify(source)) {
             && error.diagnostics.every((entry) => entry.code === 'field-unspellable' && entry.path.endsWith('/key'))
         const layoutBreak = error.diagnostics.length > 0
             && error.diagnostics.every((entry) => entry.code === 'structure-unspellable' && entry.message.includes('hard_break'))
+        // A lone CR that ends the input is content with no canonical spelling (C2-W-016), so the
+        // engine refuses it for every caller: the kit surfaces that refusal and keeps the loaded source.
+        const finalCarriageReturn = source.endsWith('\r') && error.diagnostics.length > 0
+            && error.diagnostics.every((entry) => entry.code.endsWith('-unspellable'))
+        if (finalCarriageReturn) {
+            assert.throws(() => carve.write(tree), carve.CarveWriteError, `${label}: the engine refuses the parsed tree too`)
+            assert.throws(() => serializeToCarve(json, { engine }), carve.CarveWriteError, `${label}: the kit reports the loss`)
+            assert.strictEqual(serializeToCarve(json, { engine, source }), source, `${label}: unedited source is kept byte for byte`)
+            const edited = structuredClone(json)
+            edited.content.unshift({ type: 'paragraph', content: [{ type: 'text', text: 'Added.' }] })
+            assert.strictEqual(serializeToCarve(edited, { engine, source }), `Added.\n\n${source}`, `${label}: an edit above keeps the final CR`)
+            return json
+        }
         if (!collapsedKey && !layoutBreak) throw error
         const { tree: layoutTree, layout } = carve.parseWithLayout(source)
         written = carve.write(collapsedKey ? layoutTree : back, { layout })
@@ -119,6 +132,38 @@ const corpus = [
         'a preceding geometry edit removes its now stale mark in the following row')
 }
 for (const [id, source] of corpus) assertRoundTrip(source, id)
+
+// An edit above a block that ends the source in a lone CR keeps that block's source and its CR.
+for (const source of ['a\r', '> q\r', 'Intro.\n\na\r', '- ![]()![]()\r']) {
+    assertRoundTrip(source)
+    const json = carveToProseMirror(source, { engine })
+    json.content.splice(0, json.content.length - 1, { type: 'paragraph', content: [{ type: 'text', text: 'Changed.' }] })
+    const out = serializeToCarve(json, { engine, source })
+    assert.ok(out.endsWith('\r') && carve.treesEqual(carve.parse(out), proseMirrorToTree(json)), JSON.stringify(source))
+}
+// A renamed reference still finds its heading's new address when the kept source ends in a lone CR.
+for (const last of ['- a\r', ':::\r', '```\r', '> a\r']) {
+    const source = `{#a}\n= rt [b]\n\nx [rt [b]][] y\n\n${last}`
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].attrs.carve.attrs.id = 'b'
+    json.content[1].content[1].text = 'edited'
+    assert.strictEqual(serializeToCarve(json, { engine, source }), `{#b}\n= rt [b]\n\nx [edited](#b) y\n\n${last}`, JSON.stringify(last))
+}
+// Like any block only its source can spell, a final-CR block keeps a reference as written when its heading is renamed.
+{
+    const source = '{#a}\n= Head\n\nSee [Head][]\r'
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].content[0].text = 'New'
+    assert.strictEqual(serializeToCarve(json, { engine, source }), '{#a}\n= New\n\nSee [Head][]\r')
+}
+// An unclosed block at the end would take the probes in, so the writer's refusal stands rather than a stale address.
+for (const last of ['::: note\nx\r', '%%%\r']) {
+    const source = `{#a}\n= rt [b]\n\nx [rt [b]][] y\n\n${last}`
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].attrs.carve.attrs.id = 'b'
+    json.content[1].content[1].text = 'edited'
+    assert.throws(() => serializeToCarve(json, { engine, source }), carve.CarveWriteError, JSON.stringify(last))
+}
 console.log(`tiptap kit: ${corpus.length} corpus inputs round-trip through the editor`)
 
 // Unchanged depth-cap paragraphs survive an edit elsewhere in the document.
