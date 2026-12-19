@@ -3573,7 +3573,7 @@
         // Consume an invalid operator as one plain-text atom before any dash.
         // Stop at an independent sign after a single hyphen. Searching ahead
         // for that sign from every refused shaft would rescan the same suffix.
-        'operator-text': { pattern: /(?:(?<![-<>=!{])|(?=<-{4,}))(?!!(?=[-<>=])(?!-{4,}>))(?![=-]{4,}>[-<>=!]*-{2,})(?!<={4,}-{2,})(?=[-<>=!]*[<>=!])(?![-<>=!]*?(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?!(?<==)=)))(?![<>=!]{0,3}(?<!<)-{2,}(?![->])[<>=!]{0,3}(?![-<>=!]))(?!-{2,}=)(?!-{2,}=\})(?![>=!]-{2,}(?![-<>=!]))(?!(?![-<>=!]*?-{4,}>)(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?!(?<=-)-)(?!(?<==)=)(?!=[}]))(?!-{2,}(?!-)(?!>))[-<>=!]{2,}?(?:(?![-<>=!])|(?<=[^-]-)(?=(?:!=|<=|>=)(?![<>=!])))/ },
+        'operator-text': { pattern: /(?:(?<![-<>=!{])|(?=<-{4,}))(?:(?:<?-{4,}>)+-(?=(?:!=|<=|>=)(?![<>=!}]))|(?!!(?=[-<>=])(?!-{4,}>))(?![=-]{4,}>[-<>=!]*-{2,})(?!<={4,}-{2,})(?=[-<>=!]*[<>=!])(?![-<>=!]*?(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?!(?<==)=)))(?![<>=!]{0,3}(?<!<)-{2,}(?![->])[<>=!]{0,3}(?![-<>=!]))(?!-{2,}=)(?!-{2,}=\})(?![>=!]-{2,}(?![-<>=!]))(?!(?![-<>=!]*?-{4,}>)(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?!(?<=-)-)(?!(?<==)=)(?!=[}]))(?!-{2,}(?!-)(?!>))[-<>=!]{2,})/ },
         'typography': {
             pattern: /(?:(?:(?:(?<!-)|(?<=\{-))(?:--->|-->)(?!(?<=-)-(?!\}))|(?:(?<!=)|(?<=\{=))(?:===>|==>)(?!(?<==)=)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?!=[}])|(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])|(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)|\{--\}|\.\.\.|(?:(?<![+-])|(?<=\{\+))\+-(?:(?![+-])|(?=\+\}))|\(tm\))/,
             alias: 'constant',
@@ -3644,7 +3644,8 @@
         if (pair[0] === 'deleted') {
             // A refused < shaft reaches the deletion closer as one text run.
             // Consume it before the closer's dash rule can scope its tail.
-            content['refused-shaft-text'] = { pattern: /<-{4,}(?=[!<>=]*-\})(?:>[!<>=]*)?/ };
+            content['refused-shaft-text'] = { pattern: /<-{4,}(?=[!<>=]*-\})/ };
+            content['edge-comparison'] = { pattern: /(?:(?<=\\-)(?:!=|<=|>=)|(?<=<-{4,})(?:!=|<=))(?=-\})/, inside: { typography: { pattern: /(?:!=|<=|>=)/, alias: 'constant' } } };
             // Scope an exact arrow and partition its following dash run before
             // the deletion closer can absorb either token.
             content['escaped-arrow-comparison'] = {
@@ -3678,7 +3679,7 @@
                 pattern: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?=-\})|(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>|<===|<==))(?=--\})/,
                 alias: 'constant',
             };
-            // Match comparisons in the same pass as arrows and dashes. Taking
+            // Match comparisons after arrows and dashes. Taking
             // the sign first would cut off the lookahead to the deletion closer.
             // A > after two or more hyphens belongs to the shaft, even if refused.
             var afterArrowComparison = '(?<=(?:(?<![-<])|(?<=\\\\<))' + notEscaped + '(?:--->|-->)|(?:(?<![=<])|(?<=\\\\[=<]))' + notEscaped
@@ -3687,12 +3688,11 @@
             content.typography.pattern = new RegExp(content.typography.pattern.source
                 + '|(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==))(?!(?<==)=)(?!(?<=-)-)(?=-?[<>!=]{1,2}-\\})'
                 + '|(?:(?<![-<])(?:--->|-->)|(?:<--->|<-->))(?=---\\})'
-                + '|(?<![<>=!])(?:!=|<=|(?<!--)>=)(?=-\\})'
                 + '|(?<!\\{)(?<!<)(?<!<-)(?<!<--)(?<!<---)(?!-{2,}>)-{2,}(?!-{0,3}>)(?=[-<>=!]*-\\})');
-            // Only the follow-up comparison searches across an already
-            // tokenized arrow. The other matches must retain escape boundaries.
+            // Check neighbors in the original span, even after an escape,
+            // dash or refused shaft has split the token stream.
             content.typography = [content.typography, {
-                pattern: new RegExp(afterArrowComparison), greedy: true, alias: 'constant',
+                pattern: new RegExp(afterArrowComparison + '|(?<![<>=!])(?:!=|<=|(?<!--)>=)(?=-\\})'), greedy: true, alias: 'constant',
             }];
         } else if (pair[0] !== 'highlight') {
             content.typography = { ...content.typography,
@@ -3707,7 +3707,7 @@
             delete content['arrow-dash-run'];
             const escapedComparison = content['escaped-arrow-comparison'];
             delete content['escaped-arrow-comparison'];
-            content = { 'arrow-dash-run': arrowDash, 'escaped-arrow-comparison': escapedComparison, ...content };
+            content = { 'arrow-dash-run': arrowDash, 'escaped-arrow-comparison': escapedComparison, 'edge-comparison': content['edge-comparison'], ...content };
         }
         (inline[pair[0]] || Prism.languages.carve[pair[0]]).inside = content;
     });
@@ -4341,9 +4341,7 @@ if (Prism?.languages.carve) {
                 if (source !== old.source) node[key] = new RegExp(source, old.flags);
             }
             else if (key === 'highlight' && node[key]?.pattern) {
-                // The innermost unescaped opener owns the next closer. Its
-                // equals sign cannot also start an arrow in the outer text.
-                node[key].pattern = /(?<!\\)\{=(?!=\})(?:(?!(?<!\\)\{=(?!=\}))[^\r\n]|\r?\n(?![ \t\r]*\r?\n)){1,4096}?=\}/;
+                node[key].pattern = /(?<!\\)\{=(?!=\})(?:[^\r\n]|\r?\n(?![ \t\r]*\r?\n)){1,4096}?=\}/;
                 if (node[key].inside) delete node[key].inside.highlight;
                 visit(node[key]);
             }
@@ -4833,13 +4831,15 @@ if (Prism?.languages.carve) {
         const smart = content.typography;
         content.typography = { ...smart, pattern: new RegExp(smart.pattern.source
             .replace('(?<!-)', '(?<!^\\{)(?<!-)')
-            .replace('(?<!=)', '(?<!^\\{)(?<!=)')
+            // An inner opener also owns its equals sign. Leave code and
+            // comments to the opaque rules that precede typography.
+            .replace('(?<!=)', '(?<!\\{)(?<!=)')
             .replace('(?!(?<==)=))(?!=[}])', '(?:(?!(?<==)=)|(?==\\})))(?!=[}])')
             .replace('(?!=[}])', '(?:(?!=[}])|(?==\\}))(?!(?<==)\\})')
             .replace('(?![<>=!])', '(?:(?![<>=!])|(?==\\}))')
             .replace('(?:!=|<=|>=)(?:(?![<>=!])|(?==\\}))', '(?:!=|<=|>=)(?:(?![<>=!])|(?==\\}))(?!\\})')) };
         grammar.highlight.inside = {
-            'long-operator-text': { pattern: /(?<!-)-{4,}>(?=={1,2}\})/ },
+            'long-operator-text': { pattern: /(?<![\\-])-{4,}>(?=={1,2}\})/ },
             // Choose the partition from the entire run. An even run that
             // starts as pairs keeps pairs through a six-hyphen remainder.
             'closer-dash-run': [

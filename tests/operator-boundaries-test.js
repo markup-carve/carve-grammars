@@ -80,6 +80,15 @@ for (const arrow of ['-->', '--->', '<-->', '<--->', '==>', '===>', '<==>', '<==
 for (const prefix of ['> ', '- ', '> - ', '> line\n', '- line\n', '::: box\n']) {
     check(`${prefix}{=a ->==}${prefix.startsWith(':::') ? '\n:::' : ''}`);
 }
+for (const source of ['{=a ==>-<==}', '{=a <=-<==}', '{-a <---->==>-}', '{=a ---->->=} tail',
+    String.raw`{=a \---->==}`, String.raw`{-a \!!=-}`, '{=a !=!=--=}', '{=a --!!=-=}', '{=a {---->==}']) {
+    check(source);
+}
+for (const source of ['{=foo `{=bar` baz=}', '{=a {# {= #} x=}']) {
+    assert.equal(Prism.tokenize(source, Prism.languages.carve)[0].type, 'highlight', source);
+}
+
 // The text rule must consume the prefix once, even with many refused shafts.
 check(`a ${'<---->'.repeat(256)}-<= b`, ['<=']);
+check(`a ${'<---->-!=-'.repeat(256)} b`);
 console.log('Operator boundaries in prose and braced spans passed');
