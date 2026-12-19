@@ -522,16 +522,20 @@ function readdress(engine, source, { renamed, parse, loaded }, original) {
     const saved = () => new Map([...headingPlaces(engine.parse(source, parse).children ?? [])].map(([address, place]) => [place, address]));
     const addresses = new Map();
     let shown = null;
+    let blockCount;
     for (const group of groups.filter(({ length }) => length > 0)) {
         let blocks;
         try {
             if (group[0].includes('[^')) shown ??= saved();
-            // A source that ends in a lone CR (see `splice`) needs its line ended before the probes.
-            const ended = source.endsWith('\n') ? source : `${source}\n`;
+            // A source that ends in a lone CR (see `splice`) gets a CRLF line end, which keeps that CR content.
+            const ended = source.endsWith('\n') ? source : `${source}\r\n`;
             blocks = engine.parse(ended + group.map((key) => `\n[${key}][]\n`).join(''), parse).children ?? [];
         } catch {
             return false;
         }
+        // A kept block left open at the end, such as an unclosed div, takes the probes in: no address can be read.
+        blockCount ??= (engine.parse(source, parse).children ?? []).length;
+        if (blocks.length !== blockCount + group.length) throw new Error('reference probes joined the last block');
         const probes = blocks.slice(-group.length);
         if (probes.some(({ type }) => type !== 'paragraph')) return false;
         // A probe can give a heading another address: the one found takes the address it has in the saved document.

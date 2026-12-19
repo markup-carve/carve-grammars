@@ -142,12 +142,20 @@ for (const source of ['a\r', '> q\r', 'Intro.\n\na\r', '- ![]()![]()\r']) {
     assert.ok(out.endsWith('\r') && carve.treesEqual(carve.parse(out), proseMirrorToTree(json)), JSON.stringify(source))
 }
 // A renamed reference still finds its heading's new address when the kept source ends in a lone CR.
-{
-    const source = '{#a}\n= rt [b]\n\nx [rt [b]][] y\n\n- a\r'
+for (const last of ['- a\r', ':::\r', '```\r', '> a\r']) {
+    const source = `{#a}\n= rt [b]\n\nx [rt [b]][] y\n\n${last}`
     const json = carveToProseMirror(source, { engine })
     json.content[0].attrs.carve.attrs.id = 'b'
     json.content[1].content[1].text = 'edited'
-    assert.strictEqual(serializeToCarve(json, { engine, source }), '{#b}\n= rt [b]\n\nx [edited](#b) y\n\n- a\r')
+    assert.strictEqual(serializeToCarve(json, { engine, source }), `{#b}\n= rt [b]\n\nx [edited](#b) y\n\n${last}`, JSON.stringify(last))
+}
+// An unclosed block at the end would take the probes in, so the writer's refusal stands rather than a stale address.
+for (const last of ['::: note\nx\r', '%%%\r']) {
+    const source = `{#a}\n= rt [b]\n\nx [rt [b]][] y\n\n${last}`
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].attrs.carve.attrs.id = 'b'
+    json.content[1].content[1].text = 'edited'
+    assert.throws(() => serializeToCarve(json, { engine, source }), carve.CarveWriteError, JSON.stringify(last))
 }
 console.log(`tiptap kit: ${corpus.length} corpus inputs round-trip through the editor`)
 
