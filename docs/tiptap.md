@@ -188,6 +188,8 @@ The loader and the serializer round-trip every 0.2 conformance example and claus
 
 A Carve destination holds no whitespace. A save removes spaces, tabs and line feeds at the edges of a link's `href` and an image's `src` and percent-encodes them elsewhere, so `setLink({ href: 'my page.html' })` saves as `[text](my%20page.html)`.
 
+An image's alt text keeps its line feeds, without the spaces around them. Above a caption, in a table cell and in a block title they save as spaces. A line of the alt text that would start another block, such as `| q |`, is escaped by carve-js 0.2.3 and later (`![a\n\| q |\nb](x)`); with earlier versions the whole alt text saves on one line (`![a | q | b](x)`).
+
 A save reads a CRLF in text as a line feed. A carriage return without a line feed behind it is text; at the end of a line it has no Carve spelling, so the save throws there.
 
 ## Application nodes and marks

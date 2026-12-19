@@ -285,14 +285,14 @@ for (const [source, saved] of [
 // Only the image changes, also when the writer refuses the whole document for it.
 for (const [source, alt, saved] of [
     ['{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![a](a.png)\n', 'one\n\ntwo', '{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![one\ntwo](a.png)\n'],
-    ['![a](a.png)\n', 'a\n| q |\nb', '![a | q | b](a.png)\n'],
+    ['![a](a.png)\n', 'a\n| q |\nb', '![a\n\\| q |\nb](a.png)\n'],
     ['::: note "![a](a.png)"\nBody.\n:::\n', 'a\nb', '::: note "![a b](a.png)"\nBody.\n:::\n'],
     ['::: |\nx ![a](a.png) y\n:::\n', 'a\nb', '::: |\nx ![a b](a.png) y\n:::\n'],
-    ['| b |\n^ ![a](a.png)\n', 'a\n| q |\nb', '| b |\n^ ![a | q | b](a.png)\n'],
+    ['| b |\n^ ![a](a.png)\n', 'a\n| q |\nb', '| b |\n^ ![a\n  \\| q |\n  b](a.png)\n'],
     ['x ![a](a.png) y\n', 'one\n  two\n\nthree', 'x ![one\ntwo\nthree](a.png) y\n'],
     // A line that would start a table, also only with the text behind the image.
     ['x ![a](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| b', 'x ![a | b](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
-    ['x ![a](a.png) y\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| q |\nb', 'x ![a | q | b](a.png) y\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
+    ['x ![a](a.png) y\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| q |\nb', 'x ![a\n\\| q |\nb](a.png) y\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
 ]) {
     const editor = open(source)
     editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') editor.commands.setNodeSelection(pos) })
@@ -302,7 +302,7 @@ for (const [source, alt, saved] of [
 }
 
 // Several images at once, which the writer names together.
-for (const [alt, saved] of [['a\n\nb', 'a\nb'], ['a\n| q |\nb', 'a | q | b']]) {
+for (const [alt, saved] of [['a\n\nb', 'a\nb'], ['a\n| q |\nb', 'a\n\\| q |\nb']]) {
     const json = carveToProseMirror('x ![a](a.png) y\n![b](b.png)\n', { engine })
     for (const node of json.content[0].content) if (node.type === 'image') node.attrs.alt = alt
     assert.strictEqual(serializeToCarve(json, { engine }), `x ![${saved}](a.png) y\n![${saved}](b.png)\n`)
@@ -310,11 +310,11 @@ for (const [alt, saved] of [['a\n\nb', 'a\nb'], ['a\n| q |\nb', 'a | q | b']]) {
 
 // One that is only named beside another image, or while a third one is repaired, stays as it is.
 for (const [source, edit, saved] of [
-    ['x ![a](a.png) y ![c\nd](b.png) z\n', ([first]) => { first.attrs.alt = 'a\n| q |\nb' }, 'x ![a | q | b](a.png) y ![c\nd](b.png) z\n'],
+    ['x ![a](a.png) y ![c\nd](b.png) z\n', ([first]) => { first.attrs.alt = 'a\n| q |\nb' }, 'x ![a\n\\| q |\nb](a.png) y ![c\nd](b.png) z\n'],
     ['x ![a](a.png) |\n![c\nd](b.png) y\n', ([first]) => { first.attrs.alt = 'a\n| b' }, 'x ![a | b](a.png) |\n![c\nd](b.png) y\n'],
     ['`a` x\n\nx ![e](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', ([first], code) => { first.attrs.alt = 'e\n| f'; code.text = 'a\n\nb' }, '`a\nb` x\n\nx ![e | f](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
     ['x ![e](c) |\n![a\n| b](a) ![c\nd](b) |\n', ([first]) => { first.attrs.alt = 'e\n| f' }, 'x ![e | f](c) |\n![a\n| b](a) ![c\nd](b) |\n'],
-    ['![a](x)\n\nx ![a](x) |\n', ([first, second]) => { first.attrs.alt = 'a\n| q |\nb'; second.attrs.alt = 'a\n| b' }, '![a | q | b](x)\n\nx ![a | b](x) |\n'],
+    ['![a](x)\n\nx ![a](x) |\n', ([first, second]) => { first.attrs.alt = 'a\n| q |\nb'; second.attrs.alt = 'a\n| b' }, '![a\n\\| q |\nb](x)\n\nx ![a | b](x) |\n'],
     ['[a][] ![a](x) |\n\n[a]: https://x\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '[a][] ![a | b](x) |\n\n[a]: https://x\n'],
     ['![c\n| d](x) `x\ny` |\n\n| ![a](b) |\n', ([, second]) => { second.attrs.alt = 'a\nb' }, '![c\n| d](x) `x\ny` |\n\n| ![a b](b) |\n'],
     ['[![a](x)][] ![f](y)\n', ([, second]) => { second.attrs.alt = 'a\n\nb' }, '[![a](x)][] ![a\nb](y)\n'],
