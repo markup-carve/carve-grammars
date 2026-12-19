@@ -149,6 +149,13 @@ for (const last of ['- a\r', ':::\r', '```\r', '> a\r']) {
     json.content[1].content[1].text = 'edited'
     assert.strictEqual(serializeToCarve(json, { engine, source }), `{#b}\n= rt [b]\n\nx [edited](#b) y\n\n${last}`, JSON.stringify(last))
 }
+// Like any block only its source can spell, a final-CR block keeps a reference as written when its heading is renamed.
+{
+    const source = '{#a}\n= Head\n\nSee [Head][]\r'
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].content[0].text = 'New'
+    assert.strictEqual(serializeToCarve(json, { engine, source }), '{#a}\n= New\n\nSee [Head][]\r')
+}
 // An unclosed block at the end would take the probes in, so the writer's refusal stands rather than a stale address.
 for (const last of ['::: note\nx\r', '%%%\r']) {
     const source = `{#a}\n= rt [b]\n\nx [rt [b]][] y\n\n${last}`
