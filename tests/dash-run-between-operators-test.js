@@ -75,8 +75,8 @@ function cpuMs(run, source) {
 for (const [name, run] of Object.entries(highlighters)) {
     const shapes = [['a ', '<----', '!-- b', 4000], ['a ', '>--<', ' b', 4000], ['a ', '=!', '!-- b', 4000],
         ['a >--!', '-', '> b', 4000], ['a >--', '<', ' b', 4000]];
-    // Inside braced spans, below their 4,096-character recognition limit.
-    for (const mark of ['-', '=', '*']) for (const unit of ['<', '=']) shapes.push([`{${mark}a >--`, unit, ` b${mark}}`, 1000]);
+    // Inside braced spans; TextMate's cost steps up at a 1,000-character line on main too, so stay below it.
+    for (const mark of ['-', '=', '*']) for (const unit of ['<', '=']) shapes.push([`{${mark}a >--`, unit, ` b${mark}}`, 800]);
     for (const [head, unit, tail, count] of shapes) {
         const short = `${head}${unit.repeat(count / 4)}${tail}`;
         const long = `${head}${unit.repeat(count)}${tail}`;
