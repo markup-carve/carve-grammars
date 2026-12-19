@@ -2141,7 +2141,9 @@ function isolateResumeMatchers(mode) {
 
     // C2-I-115 and C2-I-117: exact arrow and comparison runs only. The
     // boundary guards keep longer operators as text, including their equals.
-    const OPERATOR_TEXT = { begin: /(?:(?<![-<>=!{])|(?=<-{4,}))(?!!(?=[-<>=])(?!-{4,}>))(?!(?<=\\)<-{2,})(?!<={4,}-{2,})(?=[-<>=!]*[<>=!])(?![-<>=!]*?(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?!(?<==)=)))(?![<>=!]{0,3}(?<!<)-{2,}(?![->])[<>=!]{0,3}(?![-<>=!]))(?!-{2,}=)(?!-{2,}=\})(?![>=!]-{2,}(?![-<>=!]))(?!(?![-<>=!]*?-{4,}>)(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?!(?<=-)-)(?!(?<==)=)(?!=\}))(?!-{2,}(?!-)(?!>))[-<>=!]{2,}/, relevance: 0 };
+    // Stop at an independent sign after a single hyphen. Searching ahead
+    // for that sign from every refused shaft would rescan the same suffix.
+    const OPERATOR_TEXT = { begin: /(?:(?<![-<>=!{])|(?=<-{4,}))(?!!(?=[-<>=])(?!-{4,}>))(?!(?<=\\)<-{2,})(?!<={4,}-{2,})(?=[-<>=!]*[<>=!])(?![-<>=!]*?(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?!(?<==)=)))(?![<>=!]{0,3}(?<!<)-{2,}(?![->])[<>=!]{0,3}(?![-<>=!]))(?!-{2,}=)(?!-{2,}=\})(?![>=!]-{2,}(?![-<>=!]))(?!(?![-<>=!]*?-{4,}>)(?:[-<>=!]*?(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?![<>=!])))(?!(?:<--->|<-->|<---|<--|--->|-->|<===>|<==>|<===|<==|===>|==>)(?!(?<=-)-)(?!(?<==)=)(?!=\}))(?!-{2,}(?!-)(?!>))[-<>=!]{2,}?(?:(?![-<>=!])|(?<=[^-]-)(?=(?:!=|<=|>=)(?![<>=!])))/, relevance: 0 };
     const OPERATOR_TEXT_STRONG = { ...OPERATOR_TEXT, begin: new RegExp('(?!(?:-{4,}|={4,})>-{2,}(?=\\}))' + OPERATOR_TEXT.begin.source) };
     const DELETE_ARROW_EDGE = '(?:(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>))(?=(?:[<>!=]{0,2}|-)-\\})|(?:<---|<--)(?=[<>!=]{0,2}-\\})|(?:<===|<==)(?!(?<==)=)(?=(?:[<>!=]{0,2}|-)-\\}))';
     const DELETE_OPERATOR_PREFIX = { begin: new RegExp('(?<![-<>=!])(?!<--->|<-->|<---|<--|<===>|<==>|<===|<==|--->|-->|===>|==>)[<>=!]{1,2}?(?=' + DELETE_ARROW_EDGE + ')'), relevance: 0 };
@@ -4591,7 +4593,7 @@ function isolateResumeMatchers(mode) {
                 DELETE_OPERATOR_PREFIX,
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-(?!\}))(?!(?<==)=))(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<===>|<==>|<===|<==))(?=--\})/, relevance: 0 },
-                { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==))(?!(?<==)=)(?=[<>!=]{1,2}-\})/, relevance: 0 },
+                { className: 'literal', begin: /(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==))(?!(?<==)=)(?!(?<=-)-)(?=-?[<>!=]{1,2}-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?:(?<!-)(?:--->|-->))(?=---\})/, relevance: 0 },
                 { className: 'literal', begin: /(?<![<>=!])(?:!=|<=|>=)(?=-\})/, relevance: 0 },
                 { className: 'literal', begin: /(?:(?<!-)|(?<=\\-))-{2,}(?=[<!=]*-\})/, relevance: 0 },
@@ -4628,10 +4630,15 @@ function isolateResumeMatchers(mode) {
         className: 'literal', begin: /(?:<===|<==)(?==\})/, relevance: 0,
     };
     const operatorTextAtHighlightCloser = { ...OPERATOR_TEXT, begin: new RegExp(OPERATOR_TEXT.begin.source
-        .replace('(?=[-<>=!]*[<>=!])', '(?![-<>=!]*?(?:<===|<==)(?==\\}))(?=[-<>=!]*[<>=!])')) };
+        .replace('(?=[-<>=!]*[<>=!])', '(?![-<>=!]*?(?<![<>=!])(?:!=|<=|>=)(?==\\}))(?![-<>=!]*?(?:<===|<==)(?==\\}))(?=[-<>=!]*[<>=!])')) };
+    // Reuse the escape and shaft guards with the active closer as the right boundary.
+    const signAfterHighlightArrow = {
+        ...comparisonAfterArrow,
+        begin: new RegExp(comparisonAfterArrow.begin.source.replaceAll('(?![<>=!])', '(?==\\})')),
+    };
     const signAtHighlightCloser = {
         className: 'literal',
-        begin: /(?<!-)(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|>=)(?==\})/,
+        begin: /(?:(?<![<>=!])|(?<=\{=))(?:!=|<=|(?<!--)>=)(?==\})/,
         relevance: 0,
     };
     const dashRunAtHighlightCloser = [
@@ -4645,12 +4652,13 @@ function isolateResumeMatchers(mode) {
     const dashAtHighlightCloser = { className: 'literal', begin: /-{2,}(?==\}|[<!=]=?=\}|<={4,}\})/, relevance: 0 };
     const longArrowTextAtHighlightCloser = { begin: /(?<![-<>=!])-{4,}>(?==\})/, relevance: 0 };
     const invalidAtHighlightCloser = {
-        begin: /(?<![-<>=!])(?![<>=!]{0,3}(?<!<)-{2,}(?==\}))(?![-<>=!]*?(?:<===|<==)(?==\}))(?![-<>=!]*?(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?!(?<==)=)(?!(?<==)\})))(?!(?:[-<>=!]*?(?:!=|<=|>=)(?!=\})(?![<>!]|=(?!\}))[-<>=!]*=\}))[-<>=!]+(?==\})/,
+        begin: /(?<![-<>=!])(?![<>=!]{0,3}(?<!<)-{2,}(?==\}))(?![-<>=!]*?(?:<===|<==)(?==\}))(?![-<>=!]*?(?:(?<!-)(?:--->|-->)|(?<!=)(?:===>|==>)|(?:<--->|<-->|<---|<--|<===>|<==>|<===|<==)(?!(?<=-)-)(?!(?<==)=)(?!(?<==)\})))(?!(?:[-<>=!]*?(?<![<>=!])(?:!=|<=|>=)(?![<>!]|=(?!\}))[-<>=!]*=\}))[-<>=!]+(?==\})/,
         relevance: 0,
     };
     const terminalOperatorText = { begin: /[<>!](?==\})/, relevance: 0 };
     FORCED_HIGHLIGHT.contains.splice(FORCED_HIGHLIGHT.contains.indexOf(OPERATOR_TEXT), 1,
-        arrowAtHighlightCloser, leftEqualArrowAtHighlightCloser, signAtHighlightCloser,
+        { begin: /<-{4,}(?=(?:!=|<=)=\})/, relevance: 0 },
+        arrowAtHighlightCloser, signAfterHighlightArrow, signAtHighlightCloser, leftEqualArrowAtHighlightCloser,
         ...dashRunAtHighlightCloser, dashAtHighlightCloser,
         longArrowTextAtHighlightCloser, invalidAtHighlightCloser, terminalOperatorText, operatorTextAtHighlightCloser);
 
