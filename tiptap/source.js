@@ -526,7 +526,9 @@ function readdress(engine, source, { renamed, parse, loaded }, original) {
         let blocks;
         try {
             if (group[0].includes('[^')) shown ??= saved();
-            blocks = engine.parse(source + group.map((key) => `\n[${key}][]\n`).join(''), parse).children ?? [];
+            // A source that ends in a lone CR (see `splice`) needs its line ended before the probes.
+            const ended = source.endsWith('\n') ? source : `${source}\n`;
+            blocks = engine.parse(ended + group.map((key) => `\n[${key}][]\n`).join(''), parse).children ?? [];
         } catch {
             return false;
         }

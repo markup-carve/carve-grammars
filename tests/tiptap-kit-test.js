@@ -141,6 +141,14 @@ for (const source of ['a\r', '> q\r', 'Intro.\n\na\r', '- ![]()![]()\r']) {
     const out = serializeToCarve(json, { engine, source })
     assert.ok(out.endsWith('\r') && carve.treesEqual(carve.parse(out), proseMirrorToTree(json)), JSON.stringify(source))
 }
+// A renamed reference still finds its heading's new address when the kept source ends in a lone CR.
+{
+    const source = '{#a}\n= rt [b]\n\nx [rt [b]][] y\n\n- a\r'
+    const json = carveToProseMirror(source, { engine })
+    json.content[0].attrs.carve.attrs.id = 'b'
+    json.content[1].content[1].text = 'edited'
+    assert.strictEqual(serializeToCarve(json, { engine, source }), '{#b}\n= rt [b]\n\nx [edited](#b) y\n\n- a\r')
+}
 console.log(`tiptap kit: ${corpus.length} corpus inputs round-trip through the editor`)
 
 // Unchanged depth-cap paragraphs survive an edit elsewhere in the document.
