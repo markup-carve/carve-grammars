@@ -1,4 +1,5 @@
-// An edit keeps an ordered marker behind another marker (carve-wysiwyg#117), over generated variants.
+// An edit keeps an ordered marker behind another marker (carve-wysiwyg#117), and typing at the edge of an
+// inline extension never changes its content (carve-wysiwyg#118). Each case runs over generated variants.
 import assert from 'node:assert/strict'
 import { Window } from 'happy-dom'
 import * as engine from '@markup-carve/carve'
@@ -31,6 +32,7 @@ const atEnd = ({ node, pos }) => pos + node.nodeSize
 
 // The reproductions.
 assert.equal(typed('- 1. Body\n', (texts) => atEnd(texts[0]), '!'), '- 1. Body!\n')
+assert.equal(typed(':cite[a]\n', (texts) => texts[0].pos, 'x'), ':cite[a]\n')
 
 // Ordered markers behind other markers, at three edit points: the source with the typed character, nothing else changed.
 {
@@ -73,6 +75,56 @@ assert.equal(typed('- 1. Body\n', (texts) => atEnd(texts[0]), '!'), '- 1. Body!\
     }
     assert.deepEqual(failures, [])
     assert.ok(cases >= 1000, `${cases} marker cases`)
+}
+
+// Typing at the edges of a bracket construct, in several containers and after several neighbors. An inline extension
+// keeps its content: a word character glued before it is refused, since no source spells it (C2-I-090); anything
+// else goes outside the brackets. Inside the brackets the text is the extension's own.
+{
+    const CONSTRUCTS = [':cite[a]', ':cite[key]', ':kbd[Ctrl]', ':abbr[HTML]{title="x"}', ':x[a *b*]', ':cite[a]:cite[b]']
+    const CONTAINERS = [['', ''], ['- ', ''], ['1. ', ''], ['> ', ''], ['# ', ''], ['| ', ' | c |'], [':: term\n: ', '']]
+    const BEFORE = ['', 'y ', '(', '*y* ']
+    const TYPED = ['x', '1', ' ', '-', 'é']
+    let cases = 0
+    const failures = []
+    for (const construct of CONSTRUCTS) {
+        for (const [open, close] of CONTAINERS) {
+            for (const before of BEFORE) {
+                const source = `${open}${before}${construct} z${close}\n`
+                const contents = (tree) => {
+                    const found = []
+                    const walk = (node) => {
+                        if (node.type === 'inline_extension') found.push(JSON.stringify(node.children))
+                        for (const child of node.children ?? []) walk(child)
+                    }
+                    walk(tree)
+                    return found
+                }
+                const strip = (node) => JSON.parse(JSON.stringify(node, (key, value) => (key === 'pos' ? undefined : value)))
+                const loaded = contents(strip(engine.parse(source)))
+                for (const text of TYPED) {
+                    for (const edge of ['start', 'end']) {
+                        cases++
+                        const pick = (nodes) => {
+                            const inside = nodes.filter(({ node }) => node.marks.some((mark) => mark.type.name === 'carveInlineExtension'))
+                            return edge === 'start' ? inside[0].pos : atEnd(inside.at(-1))
+                        }
+                        let saved
+                        try {
+                            saved = typed(source, pick, text)
+                        } catch (error) {
+                            failures.push({ source, text, edge, error: error.message })
+                            continue
+                        }
+                        const after = contents(strip(engine.parse(saved)))
+                        if (JSON.stringify(after) !== JSON.stringify(loaded)) failures.push({ source, text, edge, saved })
+                    }
+                }
+            }
+        }
+    }
+    assert.deepEqual(failures, [])
+    assert.ok(cases >= 1000, `${cases} edge cases`)
 }
 
 editor.destroy()

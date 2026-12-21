@@ -189,6 +189,30 @@ function applySpan(state, range, span, closer, schema) {
 }
 
 /** Input and paste rules that type and paste marks the way Carve 0.2 spells them. */
+/**
+ * Whether `tr` leaves a letter or digit right before the start of an inline extension. A sigil starts a form only
+ * behind a character outside that class, and a braced comment does not part them (C2-I-090, C2-I-026), so no
+ * source spells that text: typing a word at the edge of `:cite[a]` is refused rather than saved as a lost key.
+ */
+export function gluesToExtension(tr) {
+    const type = tr.doc.type.schema.marks.carveInlineExtension;
+    if (type === undefined) return false;
+    const points = [];
+    tr.steps.forEach((step, index) => {
+        const rest = tr.mapping.slice(index + 1);
+        step.getMap().forEach((_oldStart, _oldEnd, start, end) => points.push(rest.map(start, -1), rest.map(end, 1)));
+        if (Number.isInteger(step.from)) points.push(rest.map(step.from, -1), rest.map(step.to, 1));
+    });
+    return points.some((pos) => {
+        const $pos = tr.doc.resolve(Math.min(pos, tr.doc.content.size));
+        const { nodeBefore: before, nodeAfter: after } = $pos;
+        if (!before?.isText || !after?.isText || !isWord(Array.from(before.text).at(-1))) return false;
+        // A mark that ends here writes its closer between the two.
+        if (before.marks.some((mark) => !mark.isInSet(after.marks))) return false;
+        return after.marks.some((mark) => mark.type === type && !mark.isInSet(before.marks));
+    });
+}
+
 export const CarveMarkRules = Extension.create({
     name: 'carveMarkRules',
     // Before the stock Code rule, so a delimiter inside a pasted code span is read as code.
