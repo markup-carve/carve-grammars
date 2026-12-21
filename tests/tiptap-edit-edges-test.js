@@ -81,7 +81,7 @@ assert.equal(typed(':cite[a]\n', (texts) => texts[0].pos, 'x'), ':cite[a]\n')
 // keeps its content: a word character glued before it is refused, since no source spells it (C2-I-090); anything
 // else goes outside the brackets. Inside the brackets the text is the extension's own.
 {
-    const CONSTRUCTS = [':cite[a]', ':cite[key]', ':kbd[Ctrl]', ':abbr[HTML]{title="x"}', ':x[a *b*]', ':cite[a]:cite[b]']
+    const CONSTRUCTS = [':cite[a]', ':cite[key]', ':kbd[Ctrl]', ':abbr[HTML]{title="x"}', ':x[a *b*]', ':x[*a* b]', ':cite[a]:cite[b]', ':cite[a]{% c %}:cite[b]', ':cite[a]:cite[]']
     const CONTAINERS = [['', ''], ['- ', ''], ['1. ', ''], ['> ', ''], ['# ', ''], ['| ', ' | c |'], [':: term\n: ', '']]
     const BEFORE = ['', 'y ', '(', '*y* ']
     const TYPED = ['x', '1', ' ', '-', 'é']
@@ -151,6 +151,26 @@ for (const [source, saved] of [['3. a\n4. b\n', '3. a\n4. b\n5. c\n'], ['- 3. a\
 assert.equal(typed('w :cite[![img](test.png)]\n', () => 3, 'y'), 'w :cite[![img](test.png)]\n')
 assert.equal(typed('x{*:cite[a]*}\n', (texts) => atEnd(texts[0]), 'y'), 'xy{*:cite[a]*}\n')
 assert.equal(typed('x[:cite[a]](u)\n', (texts) => atEnd(texts[0]), 'y'), 'xy[:cite[a]](u)\n')
+
+// Text that replaces a selection inside the content stays in it; formatting inside the extension does not leak to
+// text typed at its edge; a transparent comment or an empty extension still guards the sigil.
+{
+    const replaced = (source, from, to, text) => {
+        editor.commands.setContent(carveToProseMirror(source, { engine }))
+        editor.commands.setTextSelection({ from, to })
+        editor.view.dispatch(editor.state.tr.insertText(text))
+        return serializeToCarve(editor.getJSON(), { engine, source })
+    }
+    assert.equal(replaced(':cite[abc]\n', 3, 4, 'x'), ':cite[abx]\n')
+    assert.equal(replaced(':cite[abc]\n', 1, 4, 'x'), ':cite[x]\n')
+    assert.equal(replaced(':x[*a* b]\n', 1, 1, '-'), '-:x[*a* b]\n')
+    assert.equal(replaced(':cite[a]{% c %}:cite[b]\n', 2, 2, 'y'), ':cite[a]{% c %}:cite[b]\n')
+    assert.equal(replaced(':cite[a]:cite[]\n', 2, 2, 'y'), ':cite[a]:cite[]\n')
+}
+
+// The marker repair leaves numbered text that is no list item alone, also in a quoted code block.
+assert.equal(typed('# Header\n\ntext\n1. more\n', (texts) => texts.find(({ node }) => node.text.startsWith('1. more')).pos, '2'), '# Header\n\ntext\n21. more\n')
+assert.equal(typed('> ```\n> 1. code\n> ```\n>\n> - 01. x\n', (texts) => atEnd(texts.at(-1)), '!'), '> ```\n> 1. code\n> ```\n>\n> - 01. x!\n')
 
 editor.destroy()
 console.log('tiptap-edit-edges: ok')

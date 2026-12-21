@@ -2,27 +2,55 @@
 // decimal markers the writer spells its own way.
 
 /**
- * The source layout of the old blocks `from` to `from + count - 1`, addressed as the blocks of a run, or null.
- * With it the writer keeps the spelling the edit left alone inside an edited block: a marker such as the
- * `1.` of `- 1. Body`, which stands behind another marker where no line-based repair sees it.
+ * The source layout of old blocks, addressed as the blocks of a run: `(from, count)` gives it for the old blocks
+ * `from` to `from + count - 1`, or null. With it the writer keeps the spelling the edit left alone inside an edited
+ * block: a marker such as the `1.` of `- 1. Body`, which stands behind another marker where no line-based repair
+ * sees it. The layout is indexed by block once, so each run costs only its own entries.
  */
-export function runLayout(layout, from, count) {
-    if (!Array.isArray(layout?.nodes) || typeof layout.source !== 'string') return null;
-    const entries = [];
-    for (const entry of layout.nodes) {
-        const match = /^\/children\/(\d+)(\/.*)?$/.exec(entry.path ?? '');
-        const at = match === null ? -1 : Number(match[1]) - from;
-        // The formats come from the edited tree (`keepingFormats`), not from where a block stood before.
-        const { sourceFormat: _format, fenced: _fenced, ...kept } = entry;
-        if (at >= 0 && at < count) entries.push({ ...kept, path: `/children/${at}${match[2] ?? ''}` });
-    }
+export function markerLayouts(layout, offsets) {
+    if (!Array.isArray(layout?.nodes) || typeof layout.source !== 'string') return () => null;
     // Only the markers and the blocks that hold them: the other facts name a place and not a node, so an edit that moved blocks would carry them to another one.
     const holders = new Set();
-    for (const { path, markerRaw } of entries) {
-        if (markerRaw === undefined) continue;
+    for (const { path, markerRaw } of layout.nodes) {
+        if (markerRaw === undefined || typeof path !== 'string') continue;
         for (let end = path.length; end > 0 && !holders.has(path.slice(0, end)); end = path.lastIndexOf('/', end - 1)) holders.add(path.slice(0, end));
     }
-    return holders.size === 0 ? null : { ...layout, nodes: entries.filter((entry) => holders.has(entry.path)) };
+    const byBlock = new Map();
+    for (const entry of layout.nodes) {
+        const match = holders.has(entry.path) ? /^\/children\/(\d+)(\/.*)?$/.exec(entry.path) : null;
+        if (match === null) continue;
+        // The formats come from the edited tree (`keepingFormats`), not from where a block stood before.
+        const { sourceFormat: _format, fenced: _fenced, ...kept } = entry;
+        const at = Number(match[1]);
+        if (!byBlock.has(at)) byBlock.set(at, []);
+        byBlock.get(at).push({ kept, rest: match[2] ?? '' });
+    }
+    return (from, count) => {
+        const nodes = [];
+        for (let at = 0; at < count; at++) for (const { kept, rest } of byBlock.get(from + at) ?? []) nodes.push({ ...kept, path: `/children/${at}${rest}` });
+        return nodes.length === 0 ? null : sliced({ ...layout, nodes }, offsets);
+    };
+}
+
+/**
+ * `layout` with only the source its entries span, so the writer reads the run and not the whole document for each
+ * edited block. Ranges are UTF-8 bytes of the input (C2-L-012); `offsets` maps them to string indexes.
+ */
+function sliced(layout, offsets) {
+    if (layout.encoding !== 'utf-8' || layout.bom) return layout;
+    const base = Math.min(...layout.nodes.map(({ startOffset }) => startOffset));
+    const end = Math.max(...layout.nodes.map(({ endOffset }) => endOffset));
+    const from = offsets.get(base);
+    const to = offsets.get(end);
+    if (from === undefined || to === undefined) return layout;
+    const nodes = layout.nodes.map((entry) => ({ ...entry, startOffset: entry.startOffset - base, endOffset: entry.endOffset - base }));
+    return { ...layout, source: layout.source.slice(from, to), nodes };
+}
+
+/** Whether `node` is or holds a list, whose markers `numberedMarkers` repairs. */
+export function holdsList(node) {
+    if (node === null || typeof node !== 'object') return false;
+    return node.type === 'list' || (node.children ?? []).some(holdsList);
 }
 
 /**
@@ -125,13 +153,14 @@ function fencedLines(lines) {
     const inside = [];
     let fence = null;
     for (const line of lines) {
-        const opener = /^ *(`{3,}|~{3,})/.exec(line);
+        // Behind quote marks too, so a numbered line of quoted code is no marker either.
+        const opener = /^(?: *>)* *(`{3,}|~{3,})/.exec(line);
         if (fence === null) {
             inside.push(false);
             if (opener !== null) fence = opener[1];
             continue;
         }
-        const closes = opener !== null && opener[1][0] === fence[0] && opener[1].length >= fence.length && line.trim() === opener[1];
+        const closes = opener !== null && opener[1][0] === fence[0] && opener[1].length >= fence.length && line.slice(opener[0].length).trim() === '';
         inside.push(!closes);
         if (closes) fence = null;
     }

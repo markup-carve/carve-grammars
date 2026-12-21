@@ -1,6 +1,5 @@
 import { Extension, InputRule, PasteRule, getMarksBetween } from '@tiptap/core';
 import { Mark } from '@tiptap/pm/model';
-import { proseMirrorToTree } from './tree.js';
 
 /** The marks typed and pasted with Carve 0.2 spellings (C2-I-043, C2-I-046), by delimiter character. */
 const BARE = new Map([['*', 'bold'], ['/', 'italic']]);
@@ -190,49 +189,6 @@ function applySpan(state, range, span, closer, schema) {
 }
 
 /** Input and paste rules that type and paste marks the way Carve 0.2 spells them. */
-/**
- * Whether `tr` leaves a letter or digit right before the start of an inline extension. A sigil starts a form only
- * behind a character outside that class, and a braced comment does not part them (C2-I-090, C2-I-026), so no
- * source spells that text: typing a word at the edge of `:cite[a]` is refused rather than saved as a lost key.
- */
-export function gluesToExtension(tr) {
-    const type = tr.doc.type.schema.marks.carveInlineExtension;
-    if (type === undefined) return false;
-    const points = [];
-    tr.steps.forEach((step, index) => {
-        const rest = tr.mapping.slice(index + 1);
-        step.getMap().forEach((_oldStart, _oldEnd, start, end) => points.push(rest.map(start, -1), rest.map(end, 1)));
-        if (Number.isInteger(step.from)) points.push(rest.map(step.from, -1), rest.map(step.to, 1));
-    });
-    return points.some((pos) => {
-        const $pos = tr.doc.resolve(Math.min(pos, tr.doc.content.size));
-        const { nodeBefore: before, nodeAfter: after } = $pos;
-        if (!before?.isText || !after?.isInline || !isWord(Array.from(before.text).at(-1))) return false;
-        // A mark that ends here writes its closer between the two.
-        if (before.marks.some((mark) => !mark.isInSet(after.marks))) return false;
-        const opening = after.marks.filter((mark) => !mark.isInSet(before.marks));
-        if (!opening.some((mark) => mark.type === type)) return false;
-        // Another mark opening here may stand outside the extension and part them with its opener: the tree tells.
-        return opening.length === 1 || gluedInTree($pos.parent);
-    });
-}
-
-/** Whether an inline extension in the tree of `block` follows text that ends in a letter or digit. */
-function gluedInTree(block) {
-    let tree;
-    try {
-        tree = proseMirrorToTree({ type: 'doc', content: [block.toJSON()] });
-    } catch {
-        return true;
-    }
-    const glued = (children) => (children ?? []).some((node, at) => {
-        const previous = children[at - 1];
-        if (node.type === 'inline_extension' && previous?.type === 'text' && isWord(Array.from(previous.value).at(-1))) return true;
-        return glued(node.children);
-    });
-    return glued(tree.children);
-}
-
 export const CarveMarkRules = Extension.create({
     name: 'carveMarkRules',
     // Before the stock Code rule, so a delimiter inside a pasted code span is read as code.

@@ -9,7 +9,7 @@ import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineCommen
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
-import { gluesToExtension } from './mark-rules.js';
+import { gluesToExtension, repairExtensionEdges } from './extension-edges.js';
 import { insertionPoint, pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
@@ -286,6 +286,7 @@ export const CarveEditRepairs = Extension.create({
     addProseMirrorPlugins: () => [
         new Plugin({ appendTransaction: repairFigures }),
         new Plugin({ appendTransaction: repairNumbers }),
+        new Plugin({ appendTransaction: repairExtensionEdges }),
         anchorPlugin(),
     ],
 });

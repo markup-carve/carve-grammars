@@ -1,6 +1,6 @@
 import { restoreHeaders } from './table-headers.js';
 import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror, withRole } from './tree.js';
-import { numberedMarkers, runLayout } from './edited-markers.js';
+import { holdsList, markerLayouts, numberedMarkers } from './edited-markers.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -149,6 +149,7 @@ function splice(tree, origins, original, openers, source, engine, writeOptions, 
     const after = tree.children ?? [];
     if (before.length === 0 || before.some((node) => node.pos?.startOffset === undefined)) return null;
     const offsets = stringOffsets(source);
+    const layouts = markerLayouts(layout, offsets);
     // A block keeps its source when it is the loaded block it came from, unchanged and in order.
     const matches = [];
     let cursor = 0;
@@ -178,7 +179,7 @@ function splice(tree, origins, original, openers, source, engine, writeOptions, 
         const document = { ...tree, children: run };
         // A run that replaces its old blocks one for one, each keeping its type, stands where they stood.
         const aligned = olds.length === run.length && olds.length > 0 && olds.every((node, at) => node.type === run[at].type);
-        let out = writeRun(engine, tree, document, writeOptions, aligned ? runLayout(layout, from, run.length) : null).replace(/\n+$/, '');
+        let out = writeRun(engine, tree, document, writeOptions, aligned ? layouts(from, run.length) : null).replace(/\n+$/, '');
         // The writer spells every heading `=`; a single edited heading keeps the `#` its source used.
         if (run.length === 1 && olds.length === 1 && run[0].type === 'heading' && olds[0].type === 'heading') {
             const start = offsets.get(olds[0].pos?.startOffset);
@@ -187,7 +188,7 @@ function splice(tree, origins, original, openers, source, engine, writeOptions, 
                 out = `${'#'.repeat(level)}${out.slice(level)}`;
             }
         }
-        if (run.length === 1 && olds.length === 1 && run[0].type === olds[0].type) {
+        if (run.length === 1 && olds.length === 1 && run[0].type === olds[0].type && holdsList(run[0])) {
             const start = offsets.get(olds[0].pos?.startOffset);
             const end = offsets.get(olds[0].pos?.endOffset);
             if (start !== undefined && end !== undefined) out = numberedMarkers(out, source.slice(start, end));
