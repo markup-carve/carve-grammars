@@ -1,5 +1,6 @@
 import { Extension, InputRule, PasteRule, getMarksBetween } from '@tiptap/core';
 import { Mark } from '@tiptap/pm/model';
+import { proseMirrorToTree } from './tree.js';
 
 /** The marks typed and pasted with Carve 0.2 spellings (C2-I-043, C2-I-046), by delimiter character. */
 const BARE = new Map([['*', 'bold'], ['/', 'italic']]);
@@ -206,11 +207,30 @@ export function gluesToExtension(tr) {
     return points.some((pos) => {
         const $pos = tr.doc.resolve(Math.min(pos, tr.doc.content.size));
         const { nodeBefore: before, nodeAfter: after } = $pos;
-        if (!before?.isText || !after?.isText || !isWord(Array.from(before.text).at(-1))) return false;
+        if (!before?.isText || !after?.isInline || !isWord(Array.from(before.text).at(-1))) return false;
         // A mark that ends here writes its closer between the two.
         if (before.marks.some((mark) => !mark.isInSet(after.marks))) return false;
-        return after.marks.some((mark) => mark.type === type && !mark.isInSet(before.marks));
+        const opening = after.marks.filter((mark) => !mark.isInSet(before.marks));
+        if (!opening.some((mark) => mark.type === type)) return false;
+        // Another mark opening here may stand outside the extension and part them with its opener: the tree tells.
+        return opening.length === 1 || gluedInTree($pos.parent);
     });
+}
+
+/** Whether an inline extension in the tree of `block` follows text that ends in a letter or digit. */
+function gluedInTree(block) {
+    let tree;
+    try {
+        tree = proseMirrorToTree({ type: 'doc', content: [block.toJSON()] });
+    } catch {
+        return true;
+    }
+    const glued = (children) => (children ?? []).some((node, at) => {
+        const previous = children[at - 1];
+        if (node.type === 'inline_extension' && previous?.type === 'text' && isWord(Array.from(previous.value).at(-1))) return true;
+        return glued(node.children);
+    });
+    return glued(tree.children);
 }
 
 export const CarveMarkRules = Extension.create({

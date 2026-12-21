@@ -127,5 +127,30 @@ assert.equal(typed(':cite[a]\n', (texts) => texts[0].pos, 'x'), ':cite[a]\n')
     assert.ok(cases >= 1000, `${cases} edge cases`)
 }
 
+// A marker the writer spells wider or narrower than the source moves the item's later lines by the difference,
+// at the item's column behind its quote marks; an added item counts on from the list's own first number.
+assert.equal(typed('1. a\n. b\n  more\n', (texts) => atEnd(texts[0]), '!'), '1. a!\n. b\n  more\n')
+assert.equal(typed('> 01. Body\n>     - a\n> 02. Body\n', (texts) => atEnd(texts[0]), '!'), '> 01. Body!\n>     - a\n> 02. Body\n')
+for (const [source, saved] of [['3. a\n4. b\n', '3. a\n4. b\n5. c\n'], ['- 3. a\n  4. b\n', '- 3. a\n  4. b\n  5. c\n']]) {
+    editor.commands.setContent(carveToProseMirror(source, { engine }))
+    let at = null
+    editor.state.doc.descendants((node, pos) => {
+        if (node.isTextblock && node.content.size > 0) at = pos + 1 + node.content.size
+    })
+    editor.chain().setTextSelection(at).splitListItem('listItem').insertContent('c').run()
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), saved)
+}
+{
+    editor.commands.setContent(carveToProseMirror('1. a\n', { engine }))
+    const json = editor.getJSON()
+    json.content[0].content[0].content.push({ type: 'orderedList', attrs: { start: 3 }, content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] }] })
+    assert.equal(serializeToCarve(json, { engine, source: '1. a\n' }), '1. a\n\n   3. x\n')
+}
+
+// An extension that opens with an atom is guarded too; a mark opening outside the extension parts it from the word.
+assert.equal(typed('w :cite[![img](test.png)]\n', () => 3, 'y'), 'w :cite[![img](test.png)]\n')
+assert.equal(typed('x{*:cite[a]*}\n', (texts) => atEnd(texts[0]), 'y'), 'xy{*:cite[a]*}\n')
+assert.equal(typed('x[:cite[a]](u)\n', (texts) => atEnd(texts[0]), 'y'), 'xy[:cite[a]](u)\n')
+
 editor.destroy()
 console.log('tiptap-edit-edges: ok')

@@ -66,9 +66,17 @@ function markerChain(line) {
 
 const isDecimal = ({ raw }) => /^(?:\d+\.|\.)$/.test(raw);
 
-/** A line of fenced code, moved right with the markers of the items it stands in. */
+/** `raw` with each open item's change of marker width applied at that item's column, behind any quote marks. */
 function shifted(raw, open) {
-    return raw === '' ? raw : ' '.repeat(open.reduce((sum, [, extra]) => sum + extra, 0)) + raw;
+    let out = raw;
+    // Innermost first: its column lies right of the outer ones, which its change leaves in place.
+    for (const [column, extra] of [...open].reverse()) {
+        const head = out.slice(0, column);
+        // A lazy line, or one that ends before the column, is not indented to the item.
+        if (extra === 0 || head.length < column || !/^[ >]*$/.test(head) || out.length === column) continue;
+        out = extra > 0 ? head + ' '.repeat(extra) + out.slice(column) : head + out.slice(column).replace(new RegExp(`^ {0,${-extra}}`), '');
+    }
+    return out;
 }
 
 /** `raw` with the source's spelling of each decimal marker on it, or null for a `{start=N}` line that a number replaces. */
@@ -78,21 +86,24 @@ function respelled(raw, state) {
     const chain = markerChain(raw).filter(({ raw: marker }) => marker !== '>' && marker[0] !== ':');
     const indent = startLine?.[1].length ?? chain[0]?.column;
     // Text at or left of an item's marker is outside that item: it ends there, and so does its list.
-    const edge = indent ?? (raw.trim() === '' ? undefined : /^ */.exec(raw)[0].length);
+    const edge = indent ?? (/^[ >]*$/.test(raw) ? undefined : /^(?: *>)* */.exec(raw)[0].length);
     if (edge !== undefined) {
         while (open.length > 0 && open[open.length - 1][0] >= edge) open.pop();
         for (const deeper of [...next.keys()]) if (indent === undefined ? deeper >= edge : deeper > edge) next.delete(deeper);
     }
     const line = shifted(raw, open);
     if (startLine !== null) {
-        if (state.spelled === null) next.set(indent, Number(startLine[2]));
+        if (state.spelled === null) {
+            next.set(indent, Number(startLine[2]));
+            return null;
+        }
         // A start line stays only where the source's own marker does not carry the number.
         return state.spelled[state.at] === '.' ? line : null;
     }
     let out = line;
     let moved = line.length - raw.length;
     for (const { column, raw: marker } of chain) {
-        const spelling = isDecimal({ raw: marker }) ? spellingAt(state, column) : marker;
+        const spelling = isDecimal({ raw: marker }) ? spellingAt(state, column, marker) : marker;
         if (!isDecimal({ raw: marker })) next.delete(column);
         out = out.slice(0, column + moved) + spelling + out.slice(column + moved + marker.length);
         open.push([column, spelling.length - marker.length]);
@@ -101,10 +112,10 @@ function respelled(raw, state) {
     return out;
 }
 
-/** The marker of the next decimal item at `column`: the source's own, or the count of its list. */
-function spellingAt(state, column) {
+/** The marker of the next decimal item at `column`: the source's own, or the count of its list from the number the writer gave its first item. */
+function spellingAt(state, column, written) {
     if (state.spelled !== null) return state.spelled[state.at++];
-    const number = state.next.get(column) ?? 1;
+    const number = state.next.get(column) ?? (written === '.' ? 1 : Number.parseInt(written, 10));
     state.next.set(column, number + 1);
     return `${number}.`;
 }
