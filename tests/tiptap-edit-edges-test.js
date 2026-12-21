@@ -166,11 +166,28 @@ assert.equal(typed('x[:cite[a]](u)\n', (texts) => atEnd(texts[0]), 'y'), 'xy[:ci
     assert.equal(replaced(':x[*a* b]\n', 1, 1, '-'), '-:x[*a* b]\n')
     assert.equal(replaced(':cite[a]{% c %}:cite[b]\n', 2, 2, 'y'), ':cite[a]{% c %}:cite[b]\n')
     assert.equal(replaced(':cite[a]:cite[]\n', 2, 2, 'y'), ':cite[a]:cite[]\n')
+    assert.equal(replaced(':x[a *b*]\n', 1, 4, 'x'), ':x[x]\n')
+    assert.equal(replaced(':cite[a]:cite[b]\n', 1, 2, 'x'), ':cite[x]:cite[b]\n')
+    assert.equal(replaced('*:x[abc]*\n', 3, 4, 'x'), '*:x[abx]*\n')
+}
+
+// Undo gives back the text a replacement by an extension took, without the extension's mark.
+{
+    const source = 'before old after\n'
+    const history = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
+    history.commands.setTextSelection({ from: 8, to: 11 })
+    history.commands.insertContent(carveToProseMirror(':cite[ABC]\n', { engine }).content[0].content)
+    assert.equal(serializeToCarve(history.getJSON(), { engine, source }), 'before :cite[ABC] after\n')
+    history.commands.undo()
+    assert.equal(serializeToCarve(history.getJSON(), { engine, source }), source)
+    history.destroy()
 }
 
 // The marker repair leaves numbered text that is no list item alone, also in a quoted code block.
 assert.equal(typed('# Header\n\ntext\n1. more\n', (texts) => texts.find(({ node }) => node.text.startsWith('1. more')).pos, '2'), '# Header\n\ntext\n21. more\n')
 assert.equal(typed('> ```\n> 1. code\n> ```\n>\n> - 01. x\n', (texts) => atEnd(texts.at(-1)), '!'), '> ```\n> 1. code\n> ```\n>\n> - 01. x!\n')
+assert.equal(typed('1. a\n   > 3. more\n2. b\n', (texts) => texts.find(({ node }) => node.text.startsWith('> 3.')).pos + 2, '3'), '1. a\n   > 33. more\n2. b\n')
+assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (texts) => atEnd(texts[0]), '!'), '1. a!\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n')
 
 editor.destroy()
 console.log('tiptap-edit-edges: ok')

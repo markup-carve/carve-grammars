@@ -1,6 +1,6 @@
 import { restoreHeaders } from './table-headers.js';
 import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror, withRole } from './tree.js';
-import { holdsList, markerLayouts, numberedMarkers } from './edited-markers.js';
+import { holdsList, itemStarts, markerLayouts, numberedMarkers } from './edited-markers.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -191,7 +191,10 @@ function splice(tree, origins, original, openers, source, engine, writeOptions, 
         if (run.length === 1 && olds.length === 1 && run[0].type === olds[0].type && holdsList(run[0])) {
             const start = offsets.get(olds[0].pos?.startOffset);
             const end = offsets.get(olds[0].pos?.endOffset);
-            if (start !== undefined && end !== undefined) out = numberedMarkers(out, source.slice(start, end));
+            if (start !== undefined && end !== undefined) {
+                const was = Array.isArray(layout?.nodes) ? itemStarts(layout.nodes, offsets, olds[0].pos.startOffset, olds[0].pos.endOffset, start) : null;
+                out = numberedMarkers(out, source.slice(start, end), { was, now: writtenItems(engine, out) });
+            }
         }
         out = fenceLengths(out, run, run.map((node, at) => (before[origins[index + at]]?.type === node.type ? openers.get(origins[index + at]) : undefined)), engine);
         parts.push({ text: out, first: aligned ? from : -1, last: aligned ? from + olds.length - 1 : -1 });
@@ -272,6 +275,16 @@ function fenceLength(block, fence) {
     const open = now[0].length - now[1].length;
     if (close < open) return block;
     return `${block.slice(0, open)}${fence}${block.slice(now[0].length, close + 1)}${fence}${block.slice(close + 1 + now[1].length)}`;
+}
+
+/** The string offsets of the list items in `text` as the engine reads them, or null for an engine without a layout. */
+function writtenItems(engine, text) {
+    if (typeof engine.parseWithLayout !== 'function') return null;
+    try {
+        return itemStarts(engine.parseWithLayout(text).layout?.nodes, stringOffsets(text), 0, Infinity, 0);
+    } catch {
+        return null;
+    }
 }
 
 /** Writes a run with the layout of the blocks it replaces, or without one where the writer refuses that layout. */

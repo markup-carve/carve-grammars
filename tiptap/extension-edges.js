@@ -1,6 +1,10 @@
 // Edits at the edges of an inline extension (`:cite[a]`): its content is an argument, so text typed beside it
 // stays outside, and no edit may leave a letter or digit right before its sigil, which no source can spell.
+import * as History from '@tiptap/pm/history';
+import { Transform } from '@tiptap/pm/transform';
 import { proseMirrorToTree } from './tree.js';
+
+const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? ((tr) => Boolean(tr.getMeta('history$')));
 
 const WORD = /[\p{L}\p{N}]$/u;
 
@@ -39,11 +43,13 @@ function gluedInTree(block) {
 
 /** Whether `tr` glues a word to the sigil of an inline extension in a textblock it changed. */
 export function gluesToExtension(tr) {
-    const start = tr.before.content.findDiffStart(tr.doc.content);
+    // Judged on the marks the edge repair gives the edit, which keeps a replacement inside its extension.
+    const doc = isHistoryTransaction(tr) ? tr.doc : repairEdges([tr], new Transform(tr.doc)).doc;
+    const start = tr.before.content.findDiffStart(doc.content);
     if (start === null) return false;
-    const end = Math.max(start, tr.before.content.findDiffEnd(tr.doc.content)?.b ?? start);
+    const end = Math.max(start, tr.before.content.findDiffEnd(doc.content)?.b ?? start);
     let glued = false;
-    tr.doc.nodesBetween(Math.max(0, start - 1), Math.min(tr.doc.content.size, end + 1), (node) => {
+    doc.nodesBetween(Math.max(0, start - 1), Math.min(doc.content.size, end + 1), (node) => {
         if (glued || !node.isTextblock) return !glued;
         glued = holdsExtension(node) && gluedInTree(node);
         return false;
@@ -62,7 +68,8 @@ function repairedMarks(doc, from, to, before) {
     before?.nodesBetween(from.old, to.old, (node) => {
         if (node.isInline) replaced.push(extensionOf(node));
     });
-    const kept = replaced.length > 0 && replaced[0] !== undefined && replaced.every((mark) => mark === replaced[0]) ? replaced[0] : null;
+    // Equal marks, not one instance: formatting inside an extension splits its text into nodes with marks of their own.
+    const kept = replaced.length > 0 && replaced[0] !== undefined && replaced.every((mark) => mark?.eq(replaced[0])) ? replaced[0] : null;
     const $from = doc.resolve(from.now);
     const $to = doc.resolve(to.now);
     const outside = [$from.nodeBefore, $to.nodeAfter];
@@ -83,7 +90,13 @@ function touchesExtension(step, doc, before) {
 
 /** Repairs the marks of text that an edit inserted at the edge of, or into a selection inside, an inline extension. */
 export function repairExtensionEdges(transactions, _old, state) {
-    let tr = null;
+    // Undo and redo restore marks as they were.
+    const tr = repairEdges(transactions.filter((done) => !isHistoryTransaction(done)), state.tr);
+    return tr.docChanged ? tr : null;
+}
+
+/** `tr` with the repairs of `transactions`, which led to its document. */
+function repairEdges(transactions, tr) {
     transactions.forEach((done, at) => {
         done.steps.forEach((step, index) => {
             if (step.slice === undefined || step.slice.size === 0 || !Number.isInteger(step.from)) return;
@@ -91,16 +104,16 @@ export function repairExtensionEdges(transactions, _old, state) {
             const previous = done.docs[index];
             if (!step.slice.content.content.every((node) => node.isInline) || !previous.resolve(step.from).sameParent(previous.resolve(step.to))) return;
             const after = done.docs[index + 1] ?? done.doc;
-            if (!touchesExtension(step, after, done.docs[index])) return;
+            if (!touchesExtension(step, after, previous)) return;
             // Only a step beside an extension is mapped on to the final document.
             const later = done.mapping.slice(index + 1);
             for (const next of transactions.slice(at + 1)) later.appendMapping(next.mapping);
             const start = later.map(step.from, 1);
             const end = later.map(step.from + step.slice.size, -1);
-            if (end > start) tr = repairRange(tr ?? state.tr, { old: step.from, now: start }, { old: step.to, now: end }, done.docs[index]);
+            if (end > start) repairRange(tr, { old: step.from, now: start }, { old: step.to, now: end }, previous);
         });
     });
-    return tr?.docChanged ? tr : null;
+    return tr;
 }
 
 function repairRange(tr, from, to, before) {
@@ -109,8 +122,8 @@ function repairRange(tr, from, to, before) {
         if (!node.isText || extensionOf(node) !== undefined) return;
         const start = Math.max(pos, from.now);
         const end = Math.min(pos + node.nodeSize, to.now);
-        for (const mark of node.marks) if (nested(mark)) tr.removeMark(start, end, mark);
+        // Text that stays inside the extension keeps the formatting it took there.
         if (kept !== null) tr.addMark(start, end, kept);
+        else for (const mark of node.marks) if (nested(mark)) tr.removeMark(start, end, mark);
     });
-    return tr;
 }
