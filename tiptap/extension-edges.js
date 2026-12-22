@@ -38,15 +38,18 @@ function repairLineStarts(transactions, tr) {
     return tr;
 }
 
-/** The ProseMirror plugin hook: undo and redo restore marks as they were. */
+// Undo and redo restore marks as they were, and pasted or dropped content brings its own.
+const typed = (tr) => !isHistoryTransaction(tr) && !tr.getMeta('paste') && tr.getMeta('uiEvent') !== 'paste' && tr.getMeta('uiEvent') !== 'drop';
+
+/** The ProseMirror plugin hook. */
 export function repairExtensionStarts(transactions, _old, state) {
-    const tr = repairLineStarts(transactions.filter((done) => !isHistoryTransaction(done)), state.tr);
+    const tr = repairLineStarts(transactions.filter(typed), state.tr);
     return tr.docChanged ? tr : null;
 }
 
 /** Whether `tr`, with the line-start repair applied, glues a word to the sigil of an inline extension. */
 export function gluesToExtension(tr) {
-    const doc = isHistoryTransaction(tr) ? tr.doc : repairLineStarts([tr], new Transform(tr.doc)).doc;
+    const doc = typed(tr) ? repairLineStarts([tr], new Transform(tr.doc)).doc : tr.doc;
     const start = tr.before.content.findDiffStart(doc.content);
     if (start === null) return false;
     const end = Math.max(start, tr.before.content.findDiffEnd(doc.content)?.b ?? start);
@@ -94,19 +97,26 @@ function gluedInBlock(block, from, to) {
 }
 
 /**
- * Whether an extension opens behind word text at an edge between `from` and `to` of `block`. Without the tree it
- * cannot tell a mark around the extension from one inside it, so another mark opening there counts as glued.
+ * Whether an extension opens behind word text at an edge between `from` and `to` of `block`, a braced comment between
+ * them included. Without the tree, the nesting depth the kit keeps on each mark tells a mark around the extension,
+ * whose opener stands between them, from one inside it; a mark without that depth counts as glued.
  */
 function gluedAtEdges(block, from, to) {
     let previous = null;
+    let previousEnd = 0;
     let glued = false;
     block.forEach((node, offset) => {
-        if (glued || (node.type.name === 'carveInline' && isBracedComment(node.attrs.carve))) return;
+        if (glued) return;
+        if (node.type.name === 'carveInline' && isBracedComment(node.attrs.carve)) return;
         const extension = extensionOf(node);
         const opens = isExtensionAtom(node) || (extension !== undefined && !extension.isInSet(previous?.marks ?? []));
+        const depth = extension?.attrs.carve?.$depth;
+        const around = (mark) => mark !== extension && !mark.isInSet(previous?.marks ?? []) && Number.isInteger(mark.attrs.carve?.$depth) && Number.isInteger(depth) && mark.attrs.carve.$depth < depth;
         const closes = previous?.marks.some((mark) => !mark.isInSet(node.marks)) ?? true;
-        glued = offset >= from && offset <= to && opens && !closes && previous?.isText === true && WORD.test(previous.text);
+        const touched = from <= offset && to >= previousEnd;
+        glued = touched && opens && !closes && !node.marks.some(around) && previous?.isText === true && WORD.test(previous.text);
         previous = node;
+        previousEnd = offset + node.nodeSize;
     });
     return glued;
 }

@@ -80,22 +80,25 @@ export function numberedMarkers(text, old, starts = { was: null, now: null }) {
     return lines.map((raw, line) => respelled(raw, byLine.get(line) ?? [], state, code[line])).filter((line) => line !== null).join('\n');
 }
 
-/** The list items of `text` as `{ line, column, raw }`: those at `starts`, or without it the first marker of a line. */
+/** The list items of `text` as `{ line, column, raw }`: the markers at `starts`, or without it the first marker of a line outside code. */
 function itemsOf(text, starts) {
-    const items = [];
-    let offset = 0;
     const lines = text.split('\n');
-    const code = starts === null ? fencedLines(lines) : [];
-    for (const [line, raw] of lines.entries()) {
-        if (code[line]) {
-            offset += raw.length + 1;
-            continue;
-        }
-        const chain = markerChain(raw).filter(({ raw: marker }) => marker !== '>' && marker[0] !== ':');
-        for (const [at, { column, raw: marker }] of chain.entries()) {
-            if (starts === null ? at === 0 && column === /^ */.exec(raw)[0].length : starts.has(offset + column)) items.push({ line, column, raw: marker });
-        }
-        offset += raw.length + 1;
+    if (starts === null) {
+        const code = fencedLines(lines);
+        return lines.flatMap((raw, line) => {
+            const first = code[line] ? undefined : markerChain(raw).find(({ raw: marker }) => marker !== '>' && marker[0] !== ':');
+            return first !== undefined && first.column === /^ */.exec(raw)[0].length ? [{ line, ...first }] : [];
+        });
+    }
+    const MARKER = /(?:\d+[.)]|[a-zA-Z]+[.)]|[-*+]|\.)(?= |$)/y;
+    const items = [];
+    let line = 0;
+    let lineStart = 0;
+    for (const start of [...starts].sort((a, b) => a - b)) {
+        while (line < lines.length - 1 && start > lineStart + lines[line].length) lineStart += lines[line++].length + 1;
+        MARKER.lastIndex = start - lineStart;
+        const found = MARKER.exec(lines[line]);
+        if (found !== null) items.push({ line, column: start - lineStart, raw: found[0] });
     }
     return items;
 }

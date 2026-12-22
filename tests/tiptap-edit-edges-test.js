@@ -218,6 +218,9 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
     assert.equal(serializeToCarve(hosted.getJSON(), { engine, source, mapping }), source)
     for (const [mapped, at, text, saved] of [
         [':cite[@user] [red]{.text-style color=red}\n', 1, 'y', ':cite[@user] [red]{.text-style color=red}\n'],
+        ['w {% c %}:cite[a] [red]{.text-style color=red}\n', 3, 'y', 'w {% c %}:cite[a] [red]{.text-style color=red}\n'],
+        ['x[:cite[a]](u) [red]{.text-style color=red}\n', 2, 'y', 'xy[:cite[a]](u) [red]{.text-style color=red}\n'],
+        [':cite[*a*] [red]{.text-style color=red}\n', 1, 'x', ':cite[*a*] [red]{.text-style color=red}\n'],
         ['x[:cite[a]](u) [red]{.text-style color=red}\n', 'red', 'z', 'x[:cite[a]](u) [redz]{.text-style color=red}\n'],
     ]) {
         hosted.commands.setContent(carveToProseMirror(mapped, { engine, mapping }))
@@ -251,6 +254,22 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
     })
     editor.view.dispatch(editor.state.tr.insertText('2', code))
     assert.equal(serializeToCarve(editor.getJSON(), { engine: plainEngine, source: coded }), coded.replace('1. code', '21. code'))
+
+    // Markers behind a task box or a footnote label, and a list edited together with another block.
+    assert.equal(typed('- [ ] 01. Body\n  02. b\n', (texts) => atEnd(texts[0]), '!'), '- [ ] 01. Body!\n  02. b\n')
+    assert.equal(typed('[^note]: 01. Body\n\nx[^note]\n', (texts) => atEnd(texts[0]), '!'), '[^note]: 01. Body!\n\nx[^note]\n')
+    {
+        const source = '- 03. Body\n  07. X\n\nBody\n'
+        editor.commands.setContent(carveToProseMirror(source, { engine }))
+        const ends = []
+        editor.state.doc.descendants((node, pos) => {
+            if (node.isText && node.text === 'Body') ends.push(pos + node.nodeSize)
+        })
+        const tr = editor.state.tr
+        for (const end of ends.reverse()) tr.insertText('!', end)
+        editor.view.dispatch(tr)
+        assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), '- 03. Body!\n  07. X\n\nBody!\n')
+    }
 
     const fenced = '1. a\n\n   ```\n   {start=3}\n   ```\n2. b\n'
     assert.equal(typed(fenced, (texts) => atEnd(texts[0]), '!'), fenced.replace('1. a', '1. a!'))

@@ -189,11 +189,11 @@ function splice(tree, origins, original, openers, source, engine, writeOptions, 
                 out = `${'#'.repeat(level)}${out.slice(level)}`;
             }
         }
-        if (run.length === 1 && olds.length === 1 && run[0].type === olds[0].type && holdsList(run[0])) {
+        if (aligned && run.some(holdsList)) {
             const start = offsets.get(olds[0].pos?.startOffset);
-            const end = offsets.get(olds[0].pos?.endOffset);
+            const end = offsets.get(olds.at(-1).pos?.endOffset);
             if (start !== undefined && end !== undefined) {
-                const was = Array.isArray(layout?.nodes) ? (oldItems ??= itemStarts(layout.nodes, offsets))(olds[0].pos.startOffset, olds[0].pos.endOffset, start) : null;
+                const was = Array.isArray(layout?.nodes) ? (oldItems ??= itemStarts(layout.nodes, offsets))(olds[0].pos.startOffset, olds.at(-1).pos.endOffset, start) : null;
                 out = numberedMarkers(out, source.slice(start, end), { was, now: writtenItems(engine, out) });
             }
         }
