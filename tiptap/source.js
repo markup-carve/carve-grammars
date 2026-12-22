@@ -1,5 +1,6 @@
 import { restoreHeaders } from './table-headers.js';
 import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror, withRole } from './tree.js';
+import { RUN_LAYOUT, holdsList, itemStarts, listShapes, markerLayouts, numberedMarkers } from './edited-markers.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -105,9 +106,33 @@ function overriding(engine, methods) {
     return { ...own, ...methods };
 }
 
+/** Layout entries with one entry per path: the format fields of an `own` entry join the entry for its path. */
+function mergedEntries(nodes) {
+    const byPath = new Map();
+    for (const { own, ...entry } of nodes) {
+        const known = byPath.get(entry.path);
+        if (known === undefined) byPath.set(entry.path, entry);
+        else if (own) byPath.set(entry.path, { ...known, ...(entry.fenced ? { fenced: true } : { sourceFormat: entry.sourceFormat }) });
+    }
+    // C2-L-011: entries in document order, child indexes compared as numbers.
+    const order = (path) => path.split('/').map((part) => (/^\d+$/.test(part) ? Number(part) : part));
+    return [...byPath.values()].sort((a, b) => {
+        const [x, y] = [order(a.path), order(b.path)];
+        for (let at = 0; at < Math.min(x.length, y.length); at++) {
+            if (x[at] !== y[at]) return typeof x[at] === 'number' && typeof y[at] === 'number' ? x[at] - y[at] : String(x[at]).localeCompare(String(y[at]));
+        }
+        return x.length - y.length;
+    });
+}
+
 /** `engine` with a `write` that keeps the CSV or TSV tables and fenced quotes of `formats`, which the tree alone does not tell from others. */
 function keepingFormats(engine, formats) {
     return overriding(engine, { write(document, settings) {
+        if (settings?.layout?.[RUN_LAYOUT] === true) {
+            const own = formatLayout(formats, document.children, engine.LAYOUT_VERSION);
+            const nodes = own === null ? settings.layout.nodes : [...settings.layout.nodes, ...own.nodes.map((entry) => ({ ...entry, own: true }))];
+            return engine.write(document, { ...settings, layout: { ...settings.layout, nodes: mergedEntries(nodes) } });
+        }
         const layout = settings?.layout === undefined ? formatLayout(formats, document.children, engine.LAYOUT_VERSION) : null;
         const tables = layout?.nodes.filter((entry) => entry.fenced === undefined) ?? [];
         const layouts = layout === null ? [] : tables.length === 0 || tables.length === layout.nodes.length ? [layout] : [layout, { ...layout, nodes: tables }];
@@ -127,11 +152,13 @@ function keepingFormats(engine, formats) {
  * runs of unchanged blocks keep their source, the other runs are written by the engine. An edited
  * CSV or TSV table keeps its format.
  */
-function splice(tree, origins, original, openers, source, engine, writeOptions) {
+function splice(tree, origins, original, openers, source, engine, writeOptions, layout) {
     const before = original.children ?? [];
     const after = tree.children ?? [];
     if (before.length === 0 || before.some((node) => node.pos?.startOffset === undefined)) return null;
     const offsets = stringOffsets(source);
+    const layouts = markerLayouts(layout, offsets);
+    let oldItems;
     // A block keeps its source when it is the loaded block it came from, unchanged and in order.
     const matches = [];
     let cursor = 0;
@@ -159,7 +186,9 @@ function splice(tree, origins, original, openers, source, engine, writeOptions) 
         const from = index > 0 ? matches[index - 1] + 1 : 0;
         const olds = before.slice(from, last < after.length ? matches[last] : before.length);
         const document = { ...tree, children: run };
-        let out = writeInScope(engine, tree, document, writeOptions).replace(/\n+$/, '');
+        // A run that replaces its old blocks one for one, each keeping its type, stands where they stood.
+        const aligned = olds.length === run.length && olds.length > 0 && olds.every((node, at) => node.type === run[at].type);
+        let out = writeRun(engine, tree, document, writeOptions, aligned ? layouts(from, run.length) : null).replace(/\n+$/, '');
         // The writer spells every heading `=`; a single edited heading keeps the `#` its source used.
         if (run.length === 1 && olds.length === 1 && run[0].type === 'heading' && olds[0].type === 'heading') {
             const start = offsets.get(olds[0].pos?.startOffset);
@@ -168,14 +197,16 @@ function splice(tree, origins, original, openers, source, engine, writeOptions) 
                 out = `${'#'.repeat(level)}${out.slice(level)}`;
             }
         }
-        if (run.length === 1 && olds.length === 1 && run[0].type === 'list' && olds[0].type === 'list') {
+        if (aligned && run.some(holdsList)) {
             const start = offsets.get(olds[0].pos?.startOffset);
-            const end = offsets.get(olds[0].pos?.endOffset);
-            if (start !== undefined && end !== undefined) out = numberedMarkers(out, source.slice(start, end));
+            const end = offsets.get(olds.at(-1).pos?.endOffset);
+            if (start !== undefined && end !== undefined) {
+                const was = Array.isArray(layout?.nodes) ? (oldItems ??= itemStarts(layout.nodes, offsets))(olds[0].pos.startOffset, olds.at(-1).pos.endOffset, start) : null;
+                const sameLists = listShapes(olds) === listShapes(run);
+                out = keepingStarts(engine, out, run, numberedMarkers(out, source.slice(start, end), { was: was?.size > 0 ? was : null, now: writtenItems(engine, out), sameLists }));
+            }
         }
         out = fenceLengths(out, run, run.map((node, at) => (before[origins[index + at]]?.type === node.type ? openers.get(origins[index + at]) : undefined)), engine);
-        // A run that replaces its old blocks one for one, each keeping its type, stands where they stood.
-        const aligned = olds.length === run.length && olds.length > 0 && olds.every((node, at) => node.type === run[at].type);
         parts.push({ text: out, first: aligned ? from : -1, last: aligned ? from + olds.length - 1 : -1 });
         index = last;
     }
@@ -231,79 +262,6 @@ function lineFedInLineBlock(tree, pointer, found) {
     }
 }
 
-/**
- * The writer spells a decimal list with bare `.` markers and a `{start=N}` line. The edited block takes
- * the markers its source spelled, in order (`3.`, `01.`, a bare `.`). With items added or removed that
- * order is lost: the numbers are counted per list then, and only when the source numbered every item
- * one after the other. The caller's reparse check rejects a result that reads differently.
- */
-function numberedMarkers(text, old) {
-    const ORDERED = /^( *)(\d+\.|\.) /;
-    const oldLines = old.split('\n');
-    const oldCode = fencedLines(oldLines);
-    const was = oldLines.map((line, at) => (oldCode[at] ? undefined : ORDERED.exec(line)?.[2])).filter((marker) => marker !== undefined);
-    const lines = text.split('\n');
-    const code = fencedLines(lines);
-    const written = lines.filter((line, at) => !code[at] && ORDERED.test(line)).length;
-    let spelled;
-    if (written === was.length) spelled = was;
-    else if (was.length > 0 && was.every((marker) => marker !== '.') && counted(old)) spelled = null;
-    else return text;
-    if (spelled !== null && spelled.every((marker) => marker === '.')) return text;
-    const next = new Map();
-    // Open items as [marker indent, extra width of the marker]: their later lines move right with it.
-    const open = [];
-    const out = [];
-    let at = 0;
-    for (const [index, raw] of lines.entries()) {
-        if (code[index]) {
-            const shift = raw === '' ? 0 : open.reduce((sum, [, extra]) => sum + extra, 0);
-            out.push(' '.repeat(shift) + raw);
-            continue;
-        }
-        const startLine = /^( *)\{start=(\d+)\}$/.exec(raw);
-        const marker = ORDERED.exec(raw);
-        const item = /^( *)(?:[-*]|\d+[.)]|[a-zA-Z]+[.)]|\.) /.exec(raw);
-        const indent = (startLine ?? item)?.[1].length;
-        if (indent !== undefined) {
-            while (open.length > 0 && open[open.length - 1][0] >= indent) open.pop();
-            for (const deeper of [...next.keys()]) if (deeper > indent) next.delete(deeper);
-        } else if (raw.trim() !== '') {
-            // Text at or left of an item's marker is outside that item: it ends there, and so does its list.
-            const text = /^ */.exec(raw)[0].length;
-            while (open.length > 0 && open[open.length - 1][0] >= text) open.pop();
-            for (const deeper of [...next.keys()]) if (deeper >= text) next.delete(deeper);
-        }
-        const shift = raw === '' ? 0 : open.reduce((sum, [, extra]) => sum + extra, 0);
-        if (startLine !== null) {
-            if (spelled === null) next.set(indent, Number(startLine[2]));
-            // A start line stays only where the source's own marker does not carry the number.
-            else if (spelled[at] === '.') out.push(' '.repeat(shift) + raw);
-            continue;
-        }
-        if (marker === null) {
-            if (item !== null) {
-                open.push([indent, 0]);
-                next.delete(indent);
-            }
-            out.push(raw === '' ? raw : ' '.repeat(shift) + raw);
-            continue;
-        }
-        let spelling;
-        if (spelled === null) {
-            const number = next.get(indent) ?? 1;
-            next.set(indent, number + 1);
-            spelling = `${number}.`;
-        } else {
-            spelling = spelled[at];
-        }
-        at++;
-        open.push([indent, spelling.length - 1]);
-        out.push(`${' '.repeat(shift)}${marker[1]}${spelling}${raw.slice(marker[1].length + 1)}`);
-    }
-    return out.join('\n');
-}
-
 /** `text`, the source of `run`, with a fence at least as long as the one in `fences` for each block. The writer makes them as short as it can. */
 function fenceLengths(text, run, fences, engine) {
     if (!fences.some((fence) => fence?.length > 3)) return text;
@@ -329,51 +287,37 @@ function fenceLength(block, fence) {
     return `${block.slice(0, open)}${fence}${block.slice(now[0].length, close + 1)}${fence}${block.slice(close + 1 + now[1].length)}`;
 }
 
-/** For each line, whether it is the content of a fenced block (`` ``` `` or `~~~`), whose lines are no markers. */
-function fencedLines(lines) {
-    const inside = [];
-    let fence = null;
-    for (const line of lines) {
-        const opener = /^ *(`{3,}|~{3,})/.exec(line);
-        if (fence === null) {
-            inside.push(false);
-            if (opener !== null) fence = opener[1];
-            continue;
-        }
-        const closes = opener !== null && opener[1][0] === fence[0] && opener[1].length >= fence.length && line.trim() === opener[1];
-        inside.push(!closes);
-        if (closes) fence = null;
+/** The string offsets of the list items in `text` as the engine reads them, or null for an engine without a layout. */
+function writtenItems(engine, text) {
+    if (typeof engine.parseWithLayout !== 'function') return null;
+    try {
+        const starts = itemStarts(engine.parseWithLayout(text).layout?.nodes, stringOffsets(text))(0, Infinity, 0);
+        return starts.size > 0 ? starts : null;
+    } catch {
+        return null;
     }
-    return inside;
 }
 
-/** Whether every list of `source` numbers its items one after the other. */
-function counted(source) {
-    const next = new Map();
-    const lines = source.split('\n');
-    const code = fencedLines(lines);
-    for (const [index, line] of lines.entries()) {
-        if (code[index]) continue;
-        const item = /^( *)(?:[-*]|(\d+)\.|[a-zA-Z]+[.)]|\d+\)) /.exec(line);
-        if (item === null) {
-            // Other text at or left of a list's indent ends that list: a later one counts from its own start.
-            const text = /^( *)\S/.exec(line);
-            if (text !== null) for (const indent of [...next.keys()]) if (indent >= text[1].length) next.delete(indent);
-            continue;
-        }
-        const indent = item[1].length;
-        for (const deeper of [...next.keys()]) if (deeper > indent) next.delete(deeper);
-        // Another kind of item at this indent is another list: the next numbered one counts from its own start.
-        if (item[2] === undefined) {
-            next.delete(indent);
-            continue;
-        }
-        const number = Number(item[2]);
-        if (item[2] !== String(number)) return false;
-        if (next.has(indent) && next.get(indent) !== number) return false;
-        next.set(indent, number + 1);
+/** `respelled` where its lists start where the written `run` says (a source marker can lean on a start the writer moved into it), else `out`. */
+function keepingStarts(engine, out, run, respelled) {
+    if (respelled === out) return out;
+    try {
+        return listShapes(engine.parse(respelled).children) === listShapes(run) ? respelled : out;
+    } catch {
+        return out;
     }
-    return true;
+}
+
+/** Writes a run with the layout of the blocks it replaces, or without one where the writer refuses that layout. */
+function writeRun(engine, tree, document, options, layout) {
+    if (layout !== null && options?.layout === undefined) {
+        try {
+            return writeInScope(engine, tree, document, { ...options, layout });
+        } catch {
+            // The edit left the tree in a shape the old layout cannot spell; the plain writer can.
+        }
+    }
+    return writeInScope(engine, tree, document, options);
 }
 
 /**
@@ -961,7 +905,7 @@ function serializeTree(tree, origins, engine, options) {
         .map(([swap, references]) => ({ swap, references, loaded: references() }));
     // A link that became inline lost its heading, so its block needs the repair.
     const swapUnedited = () => unedited.filter(({ references, loaded }) => references() === loaded).filter(({ swap }) => swap()).length > 0;
-    const spliced = () => splice(tree, origins, original, openers, options.source, host, options.write);
+    const spliced = () => splice(tree, origins, original, openers, options.source, host, options.write, withLayout?.layout);
     const unrepaired = () => {
         if (!swapUnedited()) return null;
         try {

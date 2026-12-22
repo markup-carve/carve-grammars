@@ -72,6 +72,7 @@ for (const file of [
     'tests/tiptap-split-soft-break-test.js',
     'tests/tiptap-edited-block-test.js',
     'tests/tiptap-numbered-list-test.js',
+    'tests/tiptap-edit-edges-test.js',
     'tests/tiptap-table-header-test.js',
     'tests/tiptap-labels-tables-links-test.js',
     'tests/tiptap-identity-test.js',

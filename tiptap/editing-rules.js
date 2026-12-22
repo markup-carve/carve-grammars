@@ -9,6 +9,7 @@ import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineCommen
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
+import { gluesToExtension, repairExtensionStarts } from './extension-edges.js';
 import { insertionPoint, pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
 
 // Tiptap 2 also supports prosemirror-history before the public predicate.
@@ -171,7 +172,7 @@ function allowed(tr, state) {
     // A document replacement (setContent) is independent of the old cursor.
     if (tr.getMeta('carveSetContent')) return true;
     if (tr.getMeta('preventUpdate') !== undefined && tr.steps[0]?.from === 0 && tr.steps[0].to === tr.before.content.size) return true;
-    if (onlyBreak(tr) || !staysInContext(tr, state)) return false;
+    if (onlyBreak(tr) || !staysInContext(tr, state) || gluesToExtension(tr)) return false;
     if (losesAtomsToCode(tr, state, start, end.b)) return false;
     const back = tr.mapping.invert();
     let valid = true;
@@ -285,6 +286,7 @@ export const CarveEditRepairs = Extension.create({
     addProseMirrorPlugins: () => [
         new Plugin({ appendTransaction: repairFigures }),
         new Plugin({ appendTransaction: repairNumbers }),
+        new Plugin({ appendTransaction: repairExtensionStarts }),
         anchorPlugin(),
     ],
 });
