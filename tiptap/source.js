@@ -1,6 +1,6 @@
 import { restoreHeaders } from './table-headers.js';
 import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror, withRole } from './tree.js';
-import { RUN_LAYOUT, holdsList, itemStarts, listStarts, markerLayouts, numberedMarkers } from './edited-markers.js';
+import { RUN_LAYOUT, holdsList, itemStarts, listShapes, markerLayouts, numberedMarkers } from './edited-markers.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -114,7 +114,15 @@ function mergedEntries(nodes) {
         if (known === undefined) byPath.set(entry.path, entry);
         else if (own) byPath.set(entry.path, { ...known, ...(entry.fenced ? { fenced: true } : { sourceFormat: entry.sourceFormat }) });
     }
-    return [...byPath.values()];
+    // C2-L-011: entries in document order, child indexes compared as numbers.
+    const order = (path) => path.split('/').map((part) => (/^\d+$/.test(part) ? Number(part) : part));
+    return [...byPath.values()].sort((a, b) => {
+        const [x, y] = [order(a.path), order(b.path)];
+        for (let at = 0; at < Math.min(x.length, y.length); at++) {
+            if (x[at] !== y[at]) return typeof x[at] === 'number' && typeof y[at] === 'number' ? x[at] - y[at] : String(x[at]).localeCompare(String(y[at]));
+        }
+        return x.length - y.length;
+    });
 }
 
 /** `engine` with a `write` that keeps the CSV or TSV tables and fenced quotes of `formats`, which the tree alone does not tell from others. */
@@ -194,7 +202,8 @@ function splice(tree, origins, original, openers, source, engine, writeOptions, 
             const end = offsets.get(olds.at(-1).pos?.endOffset);
             if (start !== undefined && end !== undefined) {
                 const was = Array.isArray(layout?.nodes) ? (oldItems ??= itemStarts(layout.nodes, offsets))(olds[0].pos.startOffset, olds.at(-1).pos.endOffset, start) : null;
-                out = keepingStarts(engine, out, run, numberedMarkers(out, source.slice(start, end), { was, now: writtenItems(engine, out) }));
+                const sameLists = listShapes(olds) === listShapes(run);
+                out = keepingStarts(engine, out, run, numberedMarkers(out, source.slice(start, end), { was: was?.size > 0 ? was : null, now: writtenItems(engine, out), sameLists }));
             }
         }
         out = fenceLengths(out, run, run.map((node, at) => (before[origins[index + at]]?.type === node.type ? openers.get(origins[index + at]) : undefined)), engine);
@@ -282,7 +291,8 @@ function fenceLength(block, fence) {
 function writtenItems(engine, text) {
     if (typeof engine.parseWithLayout !== 'function') return null;
     try {
-        return itemStarts(engine.parseWithLayout(text).layout?.nodes, stringOffsets(text))(0, Infinity, 0);
+        const starts = itemStarts(engine.parseWithLayout(text).layout?.nodes, stringOffsets(text))(0, Infinity, 0);
+        return starts.size > 0 ? starts : null;
     } catch {
         return null;
     }
@@ -292,7 +302,7 @@ function writtenItems(engine, text) {
 function keepingStarts(engine, out, run, respelled) {
     if (respelled === out) return out;
     try {
-        return listStarts(engine.parse(respelled).children).join() === listStarts(run).join() ? respelled : out;
+        return listShapes(engine.parse(respelled).children) === listShapes(run) ? respelled : out;
     } catch {
         return out;
     }

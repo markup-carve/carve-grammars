@@ -328,6 +328,38 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
     editor.view.dispatch(editor.state.tr.insertText('!', 7))
     assert.equal(serializeToCarve(editor.getJSON(), { engine, source: '{#items start=3}\n1. Body\n2. after\n' }), '{#items}\n3. Body!\n4. after\n')
 
+    // Items moved between lists take the writer's numbers; a fenced quote before a marker keeps both.
+    {
+        const source = '> 1. a\n>    1. b\n> 2. c\n'
+        editor.commands.setContent(carveToProseMirror(source, { engine }))
+        let b = null
+        editor.state.doc.descendants((node, pos) => {
+            if (node.isText && node.text === 'b') b = pos
+        })
+        editor.chain().setTextSelection(b).liftListItem('listItem').run()
+        assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), '> 1. a\n> 2. b\n> 3. c\n')
+    }
+    {
+        const source = '- ::: >\n  text\n  :::\n- 3. Body\n'
+        editor.commands.setContent(carveToProseMirror(source, { engine }))
+        let body = null
+        editor.state.doc.descendants((node, pos) => {
+            if (node.isText && node.text === 'Body') body = pos + 4
+        })
+        editor.view.dispatch(editor.state.tr.insertText('!', body))
+        assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), '- ::: >\n  text\n  :::\n- 3. Body!\n')
+    }
+    {
+        // An engine whose layout leaves out the optional marker facts (C2-L-014).
+        const bare = { ...engine, parseWithLayout: (text, options) => {
+            const parsed = engine.parseWithLayout(text, options)
+            return { ...parsed, layout: { ...parsed.layout, nodes: parsed.layout.nodes.map(({ markerRaw, ...entry }) => entry) } }
+        } }
+        editor.commands.setContent(carveToProseMirror('1. a\n2. b\n', { engine }))
+        editor.view.dispatch(editor.state.tr.insertText('!', 4))
+        assert.equal(serializeToCarve(editor.getJSON(), { engine: bare, source: '1. a\n2. b\n' }), '1. a!\n2. b\n')
+    }
+
     // A caller's own writer layout keeps its formats.
     {
         editor.commands.setContent(carveToProseMirror('{table}\n```csv\nA,B\n1,2\n```\n', { engine }))

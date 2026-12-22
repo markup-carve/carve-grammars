@@ -55,9 +55,13 @@ function sliced(layout, offsets) {
 }
 
 /** Whether `node` is or holds a list, whose markers `numberedMarkers` repairs. */
-/** The start of each ordered list in `nodes`, in document order. */
-export function listStarts(nodes) {
-    return nodes.flatMap((node) => [...(node.type === 'list' && node.marker?.kind === 'ordered' ? [node.marker.start ?? 1] : []), ...listStarts(node.children ?? [])]);
+/** The start and item count of each ordered list in `nodes`, in document order. */
+export function listShapes(nodes) {
+    return shapesOf(nodes).join();
+}
+
+function shapesOf(nodes) {
+    return nodes.flatMap((node) => [...(node.type === 'list' && node.marker?.kind === 'ordered' ? [`${node.marker.start ?? 1}:${node.children?.length ?? 0}`] : []), ...shapesOf(node.children ?? [])]);
 }
 
 export function holdsList(node) {
@@ -79,7 +83,8 @@ export function numberedMarkers(text, old, starts = { was: null, now: null }) {
     const items = itemsOf(text, starts.now);
     const written = items.filter(isDecimal).length;
     let spelled;
-    if (written === was.length) spelled = was;
+    // The source's markers in order only for the same lists: an edit that moved items between lists recounts.
+    if (written === was.length && starts.sameLists !== false) spelled = was;
     // A writer that numbered the list itself, from its layout, counted it already.
     else if (was.length > 0 && was.every((marker) => marker !== '.') && counted(old) && items.some((item) => item.raw === '.')) spelled = null;
     else return text;
