@@ -55,13 +55,13 @@ function sliced(layout, offsets) {
 }
 
 /** Whether `node` is or holds a list, whose markers `numberedMarkers` repairs. */
-/** The start and item count of each ordered list in `nodes`, in document order. */
+/** The start and item count of each decimal `.` list in `nodes`, in document order. */
 export function listShapes(nodes) {
     return shapesOf(nodes).join();
 }
 
 function shapesOf(nodes) {
-    return nodes.flatMap((node) => [...(node.type === 'list' && node.marker?.kind === 'ordered' ? [`${node.marker.start ?? 1}:${node.children?.length ?? 0}`] : []), ...shapesOf(node.children ?? [])]);
+    return nodes.flatMap((node) => [...(node.type === 'list' && node.marker?.kind === 'ordered' && node.marker.style === '1' && node.marker.delimiter === '.' ? [`${node.marker.start ?? 1}:${node.children?.length ?? 0}`] : []), ...shapesOf(node.children ?? [])]);
 }
 
 export function holdsList(node) {

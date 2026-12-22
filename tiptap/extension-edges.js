@@ -108,13 +108,21 @@ function gluedInBlock(block, from, to) {
 /**
  * Whether an extension opens behind word text at an edge between `from` and `to` of `block`, a braced comment between
  * them included. Without the tree, the nesting depth the kit keeps on each mark tells a mark around the extension,
- * whose opener stands between them, from one inside it; a mark without that depth counts as glued.
+ * whose opener stands between them, from one inside it, as does a mark that runs on past the extension.
  */
 function gluedAtEdges(block, from, to) {
     let previous = null;
     let previousEnd = 0;
     let glued = false;
-    block.forEach((node, offset) => {
+    const nodes = [];
+    block.forEach((node) => nodes.push(node));
+    // A mark that also covers the node after the extension's run opened before the extension: it stands around it.
+    const outlasts = (mark, extension, index) => {
+        let next = index + 1;
+        while (next < nodes.length && extension?.isInSet(nodes[next].marks)) next++;
+        return next < nodes.length && mark.isInSet(nodes[next].marks);
+    };
+    block.forEach((node, offset, index) => {
         if (glued) return;
         if (node.type.name === 'carveInline' && isBracedComment(node.attrs.carve)) return;
         const extension = extensionOf(node);
@@ -122,7 +130,7 @@ function gluedAtEdges(block, from, to) {
         const depth = extension?.attrs.carve?.$depth;
         // Every mark on an extension atom stands around it.
         const around = (mark) => mark !== extension && !mark.isInSet(previous?.marks ?? [])
-            && (isExtensionAtom(node) || (Number.isInteger(mark.attrs.carve?.$depth) && Number.isInteger(depth) && mark.attrs.carve.$depth < depth));
+            && (isExtensionAtom(node) || outlasts(mark, extension, index) || (Number.isInteger(mark.attrs.carve?.$depth) && Number.isInteger(depth) && mark.attrs.carve.$depth < depth));
         const closes = previous?.marks.some((mark) => !mark.isInSet(node.marks)) ?? true;
         const touched = from <= offset && to >= previousEnd;
         glued = touched && opens && !closes && !node.marks.some(around) && previous?.isText === true && WORD.test(previous.text);

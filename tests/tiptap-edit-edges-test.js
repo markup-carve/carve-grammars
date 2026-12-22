@@ -235,6 +235,18 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
         hosted.view.dispatch(hosted.state.tr.insertText(text))
         assert.equal(serializeToCarve(hosted.getJSON(), { engine, source: mapped, mapping }), saved)
     }
+    {
+        // Bold applied over the extension and the text after it stands around the extension.
+        const mapped = 'x :cite[a] tail [red]{.text-style color=red}\n'
+        hosted.commands.setContent(carveToProseMirror(mapped, { engine, mapping }))
+        let tail = null
+        hosted.state.doc.descendants((node, pos) => {
+            if (node.isText && node.text.startsWith(' tail')) tail = pos + 5
+        })
+        hosted.chain().setTextSelection({ from: 3, to: tail }).setBold().run()
+        hosted.view.dispatch(hosted.state.tr.delete(2, 3))
+        assert.equal(serializeToCarve(hosted.getJSON(), { engine, source: mapped, mapping }), 'x{*:cite[a] tail*} [red]{.text-style color=red}\n')
+    }
     hosted.destroy()
 
 
@@ -255,6 +267,18 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
     })
     editor.view.dispatch(editor.state.tr.insertText('2', code))
     assert.equal(serializeToCarve(editor.getJSON(), { engine: plainEngine, source: coded }), coded.replace('1. code', '21. code'))
+
+    // A changed nested list of another kind leaves the outer list's spelling.
+    {
+        const source = '01. a\n    a) b\n02. c\n'
+        editor.commands.setContent(carveToProseMirror(source, { engine }))
+        let b = null
+        editor.state.doc.descendants((node, pos) => {
+            if (node.isText && node.text === 'b') b = pos + 1
+        })
+        editor.chain().setTextSelection(b).splitListItem('listItem').insertContent('d').run()
+        assert.match(serializeToCarve(editor.getJSON(), { engine, source }), /^01\. a\n[\s\S]*\n02\. c\n$/)
+    }
 
     // Markers behind a task box or a footnote label, and a list edited together with another block.
     assert.equal(typed('- [ ] 01. Body\n  02. b\n', (texts) => atEnd(texts[0]), '!'), '- [ ] 01. Body!\n  02. b\n')
