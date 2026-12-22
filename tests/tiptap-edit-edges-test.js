@@ -205,12 +205,45 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
     hosted.commands.setTextSelection(1)
     hosted.view.dispatch(hosted.state.tr.insertText('x'))
     assert.equal(serializeToCarve(hosted.getJSON(), { engine, source, mapping }), source)
+    for (const [mapped, at, text, saved] of [
+        [':cite[@user] [red]{.text-style color=red}\n', 1, 'y', ':cite[@user] [red]{.text-style color=red}\n'],
+        ['x[:cite[a]](u) [red]{.text-style color=red}\n', 'red', 'z', 'x[:cite[a]](u) [redz]{.text-style color=red}\n'],
+    ]) {
+        hosted.commands.setContent(carveToProseMirror(mapped, { engine, mapping }))
+        let pos = at
+        if (typeof at === 'string') {
+            hosted.state.doc.descendants((node, place) => {
+                if (node.isText && node.text === at) pos = place + at.length
+            })
+        }
+        hosted.commands.setTextSelection(pos)
+        hosted.view.dispatch(hosted.state.tr.insertText(text))
+        assert.equal(serializeToCarve(hosted.getJSON(), { engine, source: mapped, mapping }), saved)
+    }
     hosted.destroy()
 
     editor.commands.setContent(carveToProseMirror(':cite[abc]\n', { engine }))
     editor.commands.setTextSelection({ from: 1, to: 4 })
     editor.commands.insertContent(carveToProseMirror('p ![img](foo) z\n', { engine }).content[0].content)
     assert.equal(serializeToCarve(editor.getJSON(), { engine, source: ':cite[abc]\n' }), ':cite[p ![img](foo) z]\n')
+
+    // A paste with an extension of its own keeps it; a mark around two extensions stays around text typed between them.
+    editor.commands.setContent(carveToProseMirror(':cite[a]\n', { engine }))
+    editor.commands.setTextSelection({ from: 1, to: 2 })
+    editor.commands.insertContent(carveToProseMirror(':kbd[b]\n', { engine }).content[0].content)
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source: ':cite[a]\n' }), ':kbd[b]\n')
+    assert.equal(typed('[:cite[a]:cite[b]]{#id}\n', () => 2, '-'), '[:cite[a]-:cite[b]]{#id}\n')
+
+    // An engine without layouts: a numbered line of fenced code is no item.
+    const plainEngine = { parse: engine.parse, write: engine.write, treesEqual: engine.treesEqual, AST_VERSION: engine.AST_VERSION }
+    const coded = '1. a\n\n   ```\n   1. code\n   ```\n2. b\n'
+    editor.commands.setContent(carveToProseMirror(coded, { engine: plainEngine }))
+    let code = null
+    editor.state.doc.descendants((node, pos) => {
+        if (code === null && node.isText && node.text.startsWith('1. code')) code = pos
+    })
+    editor.view.dispatch(editor.state.tr.insertText('2', code))
+    assert.equal(serializeToCarve(editor.getJSON(), { engine: plainEngine, source: coded }), coded.replace('1. code', '21. code'))
 
     const fenced = '1. a\n\n   ```\n   {start=3}\n   ```\n2. b\n'
     assert.equal(typed(fenced, (texts) => atEnd(texts[0]), '!'), fenced.replace('1. a', '1. a!'))

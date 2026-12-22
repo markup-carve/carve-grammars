@@ -51,8 +51,11 @@ function gluedInBlock(block) {
     block.forEach((node) => {
         if (glued || (node.type.name === 'carveInline' && isBracedComment(node.attrs.carve))) return;
         const extension = extensionOf(node);
-        const opens = node.type.name === 'carveInline' ? node.attrs.carve?.type === 'inline_extension' : extension !== undefined && !extension.isInSet(previous?.marks ?? []);
-        glued = opens && previous?.isText === true && WORD.test(previous.text) && previous.marks.every((mark) => mark.isInSet(node.marks));
+        const opens = (node.type.name === 'carveInline' && node.attrs.carve?.type === 'inline_extension') || (extension !== undefined && !extension.isInSet(previous?.marks ?? []));
+        // Any other mark that ends or opens here may write a delimiter between them; only a bare run is surely glued.
+        const bare = previous?.isText === true && previous.marks.length === node.marks.filter((mark) => mark !== extension).length
+            && previous.marks.every((mark) => mark.isInSet(node.marks));
+        glued = opens && bare && WORD.test(previous.text);
         previous = node;
     });
     return glued;
@@ -91,7 +94,10 @@ function repairedMarks(doc, from, to, before) {
     const $to = doc.resolve(to.now);
     const outside = [$from.nodeBefore, $to.nodeAfter];
     const inside = outside.filter((node) => extensionOf(node) !== undefined);
-    return { kept, nested: (mark) => inside.some((node) => mark.isInSet(node.marks)) && !outside.some((node) => node !== null && extensionOf(node) === undefined && mark.isInSet(node.marks)) };
+    // A mark on both sides encloses the edge, and one on the plain side is the text's own: neither is the extension's.
+    const shared = (mark) => outside.every((node) => node !== null && mark.isInSet(node.marks));
+    const plain = (mark) => outside.some((node) => node !== null && extensionOf(node) === undefined && mark.isInSet(node.marks));
+    return { kept, nested: (mark) => inside.some((node) => mark.isInSet(node.marks)) && !shared(mark) && !plain(mark) };
 }
 
 /** Whether the content `step` inserted into `doc`, the document after it, borders an inline extension or replaced part of one. */
@@ -141,6 +147,10 @@ function repairRange(tr, from, to, before) {
         const end = Math.min(pos + node.nodeSize, to.now);
         if (kept === null) for (const mark of node.marks) if (nested(mark)) tr.removeMark(start, end, mark);
     });
-    // Text and atoms that stay inside the extension keep the formatting they took there.
-    if (kept !== null) tr.addMark(from.now, to.now, kept);
+    // Text and atoms that stay inside the extension keep the formatting they took there; pasted content with an extension of its own keeps that.
+    if (kept !== null) {
+        tr.doc.nodesBetween(from.now, to.now, (node, pos) => {
+            if (node.isInline && extensionOf(node) === undefined) tr.addMark(Math.max(pos, from.now), Math.min(pos + node.nodeSize, to.now), kept);
+        });
+    }
 }

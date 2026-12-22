@@ -84,7 +84,13 @@ export function numberedMarkers(text, old, starts = { was: null, now: null }) {
 function itemsOf(text, starts) {
     const items = [];
     let offset = 0;
-    for (const [line, raw] of text.split('\n').entries()) {
+    const lines = text.split('\n');
+    const code = starts === null ? fencedLines(lines) : [];
+    for (const [line, raw] of lines.entries()) {
+        if (code[line]) {
+            offset += raw.length + 1;
+            continue;
+        }
         const chain = markerChain(raw).filter(({ raw: marker }) => marker !== '>' && marker[0] !== ':');
         for (const [at, { column, raw: marker }] of chain.entries()) {
             if (starts === null ? at === 0 && column === /^ */.exec(raw)[0].length : starts.has(offset + column)) items.push({ line, column, raw: marker });
