@@ -150,6 +150,7 @@ function splice(tree, origins, original, openers, source, engine, writeOptions, 
     if (before.length === 0 || before.some((node) => node.pos?.startOffset === undefined)) return null;
     const offsets = stringOffsets(source);
     const layouts = markerLayouts(layout, offsets);
+    let oldItems;
     // A block keeps its source when it is the loaded block it came from, unchanged and in order.
     const matches = [];
     let cursor = 0;
@@ -192,7 +193,7 @@ function splice(tree, origins, original, openers, source, engine, writeOptions, 
             const start = offsets.get(olds[0].pos?.startOffset);
             const end = offsets.get(olds[0].pos?.endOffset);
             if (start !== undefined && end !== undefined) {
-                const was = Array.isArray(layout?.nodes) ? itemStarts(layout.nodes, offsets, olds[0].pos.startOffset, olds[0].pos.endOffset, start) : null;
+                const was = Array.isArray(layout?.nodes) ? (oldItems ??= itemStarts(layout.nodes, offsets))(olds[0].pos.startOffset, olds[0].pos.endOffset, start) : null;
                 out = numberedMarkers(out, source.slice(start, end), { was, now: writtenItems(engine, out) });
             }
         }
@@ -281,7 +282,7 @@ function fenceLength(block, fence) {
 function writtenItems(engine, text) {
     if (typeof engine.parseWithLayout !== 'function') return null;
     try {
-        return itemStarts(engine.parseWithLayout(text).layout?.nodes, stringOffsets(text), 0, Infinity, 0);
+        return itemStarts(engine.parseWithLayout(text).layout?.nodes, stringOffsets(text))(0, Infinity, 0);
     } catch {
         return null;
     }

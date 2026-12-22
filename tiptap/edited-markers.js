@@ -74,7 +74,10 @@ export function numberedMarkers(text, old, starts = { was: null, now: null }) {
     const state = { spelled, at: 0, next: new Map(), open: [] };
     const byLine = new Map();
     for (const item of items) byLine.set(item.line, [...(byLine.get(item.line) ?? []), item]);
-    return text.split('\n').map((raw, line) => respelled(raw, byLine.get(line) ?? [], state)).filter((line) => line !== null).join('\n');
+    const lines = text.split('\n');
+    // A `{start=N}` line in code is code.
+    const code = fencedLines(lines);
+    return lines.map((raw, line) => respelled(raw, byLine.get(line) ?? [], state, code[line])).filter((line) => line !== null).join('\n');
 }
 
 /** The list items of `text` as `{ line, column, raw }`: those at `starts`, or without it the first marker of a line. */
@@ -123,9 +126,9 @@ function shifted(raw, open) {
 }
 
 /** `raw`, whose list items are `items`, with the source's spelling of each decimal marker, or null for a `{start=N}` line that a number replaces. */
-function respelled(raw, items, state) {
+function respelled(raw, items, state, code) {
     const { open, next } = state;
-    const startLine = /^( *)\{start=(\d+)\}$/.exec(raw);
+    const startLine = code ? null : /^( *)\{start=(\d+)\}$/.exec(raw);
     const indent = startLine?.[1].length ?? items[0]?.column;
     // Text at or left of an item's marker is outside that item: it ends there, and so does its list.
     const edge = indent ?? (/^[ >]*$/.test(raw) ? undefined : /^(?: *>)* */.exec(raw)[0].length);
@@ -211,13 +214,26 @@ function counted(source) {
 
 const ITEM_MARKER = /^(?:[-*+]|\d+[.)]|[a-zA-Z]+[.)]|\.)$/;
 
-/** The string offsets, from `base`, of the list item markers that `nodes` of a source layout place in `[from, to)` bytes. */
-export function itemStarts(nodes, offsets, from, to, base) {
-    const starts = new Set();
-    for (const { markerRaw, startOffset } of nodes ?? []) {
-        if (markerRaw === undefined || !ITEM_MARKER.test(markerRaw) || startOffset < from || startOffset >= to) continue;
-        const at = offsets.get(startOffset);
-        if (at !== undefined) starts.add(at - base);
-    }
-    return starts;
+/**
+ * The list item markers that `nodes` of a source layout place, sorted by byte offset: `(from, to, base)` gives the
+ * string offsets, from `base`, of those in `[from, to)` bytes. Built once, so each edited list reads only its own.
+ */
+export function itemStarts(nodes, offsets) {
+    const items = (nodes ?? []).filter(({ markerRaw }) => markerRaw !== undefined && ITEM_MARKER.test(markerRaw))
+        .map(({ startOffset }) => startOffset).sort((a, b) => a - b);
+    return (from, to, base) => {
+        let low = 0;
+        let high = items.length;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            if (items[middle] < from) low = middle + 1;
+            else high = middle;
+        }
+        const starts = new Set();
+        for (let at = low; at < items.length && items[at] < to; at++) {
+            const index = offsets.get(items[at]);
+            if (index !== undefined) starts.add(index - base);
+        }
+        return starts;
+    };
 }

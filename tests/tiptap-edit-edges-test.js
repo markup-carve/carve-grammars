@@ -10,7 +10,7 @@ for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'E
         Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name], configurable: true, writable: true })
     }
 }
-const { Editor } = await import('@tiptap/core')
+const { Editor, Mark } = await import('@tiptap/core')
 const { CarveKit, carveToProseMirror, serializeToCarve } = await import('@markup-carve/carve-grammars/tiptap')
 
 const editor = new Editor({ extensions: [CarveKit] })
@@ -188,6 +188,33 @@ assert.equal(typed('# Header\n\ntext\n1. more\n', (texts) => texts.find(({ node 
 assert.equal(typed('> ```\n> 1. code\n> ```\n>\n> - 01. x\n', (texts) => atEnd(texts.at(-1)), '!'), '> ```\n> 1. code\n> ```\n>\n> - 01. x!\n')
 assert.equal(typed('1. a\n   > 3. more\n2. b\n', (texts) => texts.find(({ node }) => node.text.startsWith('> 3.')).pos + 2, '3'), '1. a\n   > 33. more\n2. b\n')
 assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (texts) => atEnd(texts[0]), '!'), '1. a!\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n')
+
+// The guard holds beside a host mark the kit reads only through the host's mapping; a mixed replacement inside an
+// extension stays one extension; a `{start=N}` line in code is code.
+{
+    const TextStyle = Mark.create({
+        name: 'textStyle',
+        addAttributes: () => ({ color: { default: null } }),
+        parseHTML: () => [{ tag: 'span[data-text-style]' }],
+        renderHTML: ({ HTMLAttributes }) => ['span', { 'data-text-style': '', ...HTMLAttributes }, 0],
+    })
+    const mapping = { marks: { textStyle: { as: 'span', class: 'text-style', attributes: ['color'] } } }
+    const hosted = new Editor({ extensions: [CarveKit, TextStyle] })
+    const source = ':cite[a] [red]{.text-style color=red}\n'
+    hosted.commands.setContent(carveToProseMirror(source, { engine, mapping }))
+    hosted.commands.setTextSelection(1)
+    hosted.view.dispatch(hosted.state.tr.insertText('x'))
+    assert.equal(serializeToCarve(hosted.getJSON(), { engine, source, mapping }), source)
+    hosted.destroy()
+
+    editor.commands.setContent(carveToProseMirror(':cite[abc]\n', { engine }))
+    editor.commands.setTextSelection({ from: 1, to: 4 })
+    editor.commands.insertContent(carveToProseMirror('p ![img](foo) z\n', { engine }).content[0].content)
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source: ':cite[abc]\n' }), ':cite[p ![img](foo) z]\n')
+
+    const fenced = '1. a\n\n   ```\n   {start=3}\n   ```\n2. b\n'
+    assert.equal(typed(fenced, (texts) => atEnd(texts[0]), '!'), fenced.replace('1. a', '1. a!'))
+}
 
 editor.destroy()
 console.log('tiptap-edit-edges: ok')

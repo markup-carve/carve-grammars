@@ -27,18 +27,35 @@ function gluedInTree(block) {
     try {
         tree = proseMirrorToTree({ type: 'doc', content: [block.toJSON()] });
     } catch {
-        return false;
+        // A host mark the kit cannot read without the host's mapping: judged on the editor nodes.
+        return gluedInBlock(block);
     }
     const glued = (children) => {
         let previous;
         for (const node of children ?? []) {
             if (node.type === 'inline_extension' && previous?.type === 'text' && WORD.test(previous.value)) return true;
             if (glued(node.children)) return true;
-            if (!(node.type === 'comment' && node.form === 'braced')) previous = node;
+            if (!isBracedComment(node)) previous = node;
         }
         return false;
     };
     return glued(tree.children);
+}
+
+const isBracedComment = (node) => node?.type === 'comment' && node.form === 'braced';
+
+/** `gluedInTree` on the editor nodes of `block`: an extension that opens right behind word text that no mark closes after. */
+function gluedInBlock(block) {
+    let previous = null;
+    let glued = false;
+    block.forEach((node) => {
+        if (glued || (node.type.name === 'carveInline' && isBracedComment(node.attrs.carve))) return;
+        const extension = extensionOf(node);
+        const opens = node.type.name === 'carveInline' ? node.attrs.carve?.type === 'inline_extension' : extension !== undefined && !extension.isInSet(previous?.marks ?? []);
+        glued = opens && previous?.isText === true && WORD.test(previous.text) && previous.marks.every((mark) => mark.isInSet(node.marks));
+        previous = node;
+    });
+    return glued;
 }
 
 /** Whether `tr` glues a word to the sigil of an inline extension in a textblock it changed. */
@@ -122,8 +139,8 @@ function repairRange(tr, from, to, before) {
         if (!node.isText || extensionOf(node) !== undefined) return;
         const start = Math.max(pos, from.now);
         const end = Math.min(pos + node.nodeSize, to.now);
-        // Text that stays inside the extension keeps the formatting it took there.
-        if (kept !== null) tr.addMark(start, end, kept);
-        else for (const mark of node.marks) if (nested(mark)) tr.removeMark(start, end, mark);
+        if (kept === null) for (const mark of node.marks) if (nested(mark)) tr.removeMark(start, end, mark);
     });
+    // Text and atoms that stay inside the extension keep the formatting they took there.
+    if (kept !== null) tr.addMark(from.now, to.now, kept);
 }
