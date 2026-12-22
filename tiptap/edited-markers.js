@@ -180,12 +180,17 @@ function respelled(raw, items, state, noStartLine) {
 function spellingAt(state, column, written) {
     if (state.spelled !== null) {
         const old = state.spelled[state.at++];
-        // The source's spelling of the same number (`01.` for `1.`), or its numbers where the writer wrote bare dots; a number the edit changed stays.
-        return written === '.' || (old !== '.' && Number.parseInt(old, 10) === Number.parseInt(written, 10)) ? old : written;
+        // Per list (`next` ends lists here too): the source's own markers stay unless the edit changed the list's start.
+        if (!state.next.has(column)) state.next.set(column, written === '.' || valueOf(old) === valueOf(written));
+        return state.next.get(column) ? old : written;
     }
     const number = state.next.get(column) ?? (written === '.' ? 1 : Number.parseInt(written, 10));
     state.next.set(column, number + 1);
     return `${number}.`;
+}
+
+function valueOf(marker) {
+    return marker === '.' ? 1 : Number.parseInt(marker, 10);
 }
 
 /** For each line, whether it is the content of a fenced block (`` ``` `` or `~~~`), whose lines are no markers. */
