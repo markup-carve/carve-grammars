@@ -1,6 +1,9 @@
 // Marker spellings of an edited block: the source layout the writer takes for it, and the repair of the
 // decimal markers the writer spells its own way.
 
+/** Marks a layout made here for an edited run, which takes the formats of the edited tree; a caller's own layout keeps its choices. */
+export const RUN_LAYOUT = Symbol('carveRunLayout');
+
 /**
  * The source layout of old blocks, addressed as the blocks of a run: `(from, count)` gives it for the old blocks
  * `from` to `from + count - 1`, or null. With it the writer keeps the spelling the edit left alone inside an edited
@@ -28,7 +31,7 @@ export function markerLayouts(layout, offsets) {
     return (from, count) => {
         const nodes = [];
         for (let at = 0; at < count; at++) for (const { kept, rest } of byBlock.get(from + at) ?? []) nodes.push({ ...kept, path: `/children/${at}${rest}` });
-        return nodes.length === 0 ? null : sliced({ ...layout, nodes }, offsets);
+        return nodes.length === 0 ? null : { ...sliced({ ...layout, nodes }, offsets), [RUN_LAYOUT]: true };
     };
 }
 
@@ -68,7 +71,8 @@ export function numberedMarkers(text, old, starts = { was: null, now: null }) {
     const written = items.filter(isDecimal).length;
     let spelled;
     if (written === was.length) spelled = was;
-    else if (was.length > 0 && was.every((marker) => marker !== '.') && counted(old)) spelled = null;
+    // A writer that numbered the list itself, from its layout, counted it already.
+    else if (was.length > 0 && was.every((marker) => marker !== '.') && counted(old) && items.some((item) => item.raw === '.')) spelled = null;
     else return text;
     if (spelled !== null && spelled.every((marker) => marker === '.')) return text;
     const state = { spelled, at: 0, next: new Map(), open: [] };
@@ -77,7 +81,9 @@ export function numberedMarkers(text, old, starts = { was: null, now: null }) {
     const lines = text.split('\n');
     // A `{start=N}` line in code is code.
     const code = fencedLines(lines);
-    return lines.map((raw, line) => respelled(raw, byLine.get(line) ?? [], state, code[line])).filter((line) => line !== null).join('\n');
+    // Only a start line right above a decimal item at its column belongs to the list; another is a block's attribute.
+    const startsList = (line, column) => (byLine.get(line + 1) ?? []).some((item) => item.column === column && isDecimal(item));
+    return lines.map((raw, line) => respelled(raw, byLine.get(line) ?? [], state, code[line] || !startsList(line, /^ */.exec(raw)[0].length))).filter((line) => line !== null).join('\n');
 }
 
 /** The list items of `text` as `{ line, column, raw }`: the markers at `starts`, or without it the first marker of a line outside code. */
@@ -134,10 +140,10 @@ function shifted(raw, open) {
     return out;
 }
 
-/** `raw`, whose list items are `items`, with the source's spelling of each decimal marker, or null for a `{start=N}` line that a number replaces. */
-function respelled(raw, items, state, code) {
+/** `raw`, whose list items are `items`, with the source's spelling of each decimal marker, or null for a list's `{start=N}` line that a number replaces. */
+function respelled(raw, items, state, noStartLine) {
     const { open, next } = state;
-    const startLine = code ? null : /^( *)\{start=(\d+)\}$/.exec(raw);
+    const startLine = noStartLine ? null : /^( *)\{start=(\d+)\}$/.exec(raw);
     const indent = startLine?.[1].length ?? items[0]?.column;
     // Text at or left of an item's marker is outside that item: it ends there, and so does its list.
     const edge = indent ?? (/^[ >]*$/.test(raw) ? undefined : /^(?: *>)* */.exec(raw)[0].length);

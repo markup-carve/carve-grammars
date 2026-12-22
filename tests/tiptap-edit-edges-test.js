@@ -221,6 +221,7 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
         ['w {% c %}:cite[a] [red]{.text-style color=red}\n', 3, 'y', 'w {% c %}:cite[a] [red]{.text-style color=red}\n'],
         ['x[:cite[a]](u) [red]{.text-style color=red}\n', 2, 'y', 'xy[:cite[a]](u) [red]{.text-style color=red}\n'],
         [':cite[*a*] [red]{.text-style color=red}\n', 1, 'x', ':cite[*a*] [red]{.text-style color=red}\n'],
+        ['x[:cite[]](u) [red]{.text-style color=red}\n', 2, 'y', 'xy[:cite[]](u) [red]{.text-style color=red}\n'],
         ['x[:cite[a]](u) [red]{.text-style color=red}\n', 'red', 'z', 'x[:cite[a]](u) [redz]{.text-style color=red}\n'],
     ]) {
         hosted.commands.setContent(carveToProseMirror(mapped, { engine, mapping }))
@@ -269,6 +270,35 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
         for (const end of ends.reverse()) tr.insertText('!', end)
         editor.view.dispatch(tr)
         assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), '- 03. Body!\n  07. X\n\nBody!\n')
+    }
+
+    // An atom inserted before the extension stays where main put it; chained insertions stay outside together.
+    editor.commands.setContent(carveToProseMirror(':cite[a]\n', { engine }))
+    editor.commands.setTextSelection(1)
+    editor.view.dispatch(editor.state.tr.replaceSelectionWith(editor.schema.nodeFromJSON(carveToProseMirror('@user\n', { engine }).content[0].content[0])))
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source: ':cite[a]\n' }), ':cite[@user{%%}a]\n')
+    editor.commands.setContent(carveToProseMirror(':cite[a]\n', { engine }))
+    editor.chain().setTextSelection(1).insertContent('(').insertContent(')').run()
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source: ':cite[a]\n' }), '():cite[a]\n')
+
+    // Lists the writer numbered from the layout are not counted again; a block's own start attribute stays.
+    {
+        const source = '# Title\n\n:: A\n: 1. a\n: 1. b\n'
+        editor.commands.setContent(carveToProseMirror(source, { engine }))
+        let at = null
+        editor.state.doc.descendants((node, pos) => {
+            if (node.isText && node.text === 'b') at = pos + 1
+        })
+        editor.chain().setTextSelection(at).splitListItem('listItem').insertContent('c').run()
+        assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), '# Title\n\n:: A\n: 1. a\n: 1. b\n  2. c\n')
+    }
+    assert.equal(typed('# Title\n\n::: note\n1. a\n\n{start=3}\ntext\n:::\n', (texts) => atEnd(texts.find(({ node }) => node.text === 'a')), '!'), '# Title\n\n::: note\n1. a!\n\n{start=3}\ntext\n:::\n')
+
+    // A caller's own writer layout keeps its formats.
+    {
+        editor.commands.setContent(carveToProseMirror('{table}\n```csv\nA,B\n1,2\n```\n', { engine }))
+        const layout = engine.parseWithLayout('{table}\n```tsv\nA\tB\n1\t2\n```\n').layout
+        assert.equal(serializeToCarve(editor.getJSON(), { engine, write: { layout } }), '{table}\n```tsv\nA\tB\n1\t2\n```\n')
     }
 
     const fenced = '1. a\n\n   ```\n   {start=3}\n   ```\n2. b\n'

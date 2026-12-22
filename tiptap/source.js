@@ -1,6 +1,6 @@
 import { restoreHeaders } from './table-headers.js';
 import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror, withRole } from './tree.js';
-import { holdsList, itemStarts, markerLayouts, numberedMarkers } from './edited-markers.js';
+import { RUN_LAYOUT, holdsList, itemStarts, markerLayouts, numberedMarkers } from './edited-markers.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -120,7 +120,7 @@ function mergedEntries(nodes) {
 /** `engine` with a `write` that keeps the CSV or TSV tables and fenced quotes of `formats`, which the tree alone does not tell from others. */
 function keepingFormats(engine, formats) {
     return overriding(engine, { write(document, settings) {
-        if (settings?.layout != null) {
+        if (settings?.layout?.[RUN_LAYOUT] === true) {
             const own = formatLayout(formats, document.children, engine.LAYOUT_VERSION);
             const nodes = own === null ? settings.layout.nodes : [...settings.layout.nodes, ...own.nodes.map((entry) => ({ ...entry, own: true }))];
             return engine.write(document, { ...settings, layout: { ...settings.layout, nodes: mergedEntries(nodes) } });

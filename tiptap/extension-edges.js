@@ -18,12 +18,18 @@ const isBracedComment = (node) => node?.type === 'comment' && node.form === 'bra
  */
 function repairLineStarts(transactions, tr) {
     transactions.forEach((done, at) => {
+        // Where repaired text ends, in the coordinates of the step at hand: a chained insertion there joins it.
+        let edges = [];
         done.steps.forEach((step, index) => {
             const previous = done.docs[index];
-            if (step.slice === undefined || step.from !== step.to || step.slice.size === 0 || !step.slice.content.content.every((node) => node.isInline)) return;
-            const $at = previous.resolve(step.from);
-            const extension = extensionOf($at.nodeAfter);
-            if ($at.parentOffset !== 0 || !$at.parent.inlineContent || extension === undefined) return;
+            const map = step.getMap();
+            const typedText = step.slice !== undefined && step.from === step.to && step.slice.size > 0 && step.slice.content.content.every((node) => node.isText);
+            const $at = typedText ? previous.resolve(step.from) : null;
+            const extension = extensionOf($at?.nodeAfter);
+            if ($at === null || !$at.parent.inlineContent || extension === undefined || ($at.parentOffset !== 0 && !edges.includes(step.from))) {
+                edges = edges.map((edge) => map.map(edge, 1));
+                return;
+            }
             const later = done.mapping.slice(index + 1);
             for (const next of transactions.slice(at + 1)) later.appendMapping(next.mapping);
             const start = later.map(step.from, -1);
@@ -33,6 +39,7 @@ function repairLineStarts(transactions, tr) {
                 if (node.isInline) inherited &&= extension.isInSet(node.marks);
             });
             if (inherited) for (const mark of $at.nodeAfter.marks) tr.removeMark(start, end, mark);
+            edges = [...edges.map((edge) => map.map(edge, 1)), step.from + step.slice.size];
         });
     });
     return tr;
@@ -111,7 +118,9 @@ function gluedAtEdges(block, from, to) {
         const extension = extensionOf(node);
         const opens = isExtensionAtom(node) || (extension !== undefined && !extension.isInSet(previous?.marks ?? []));
         const depth = extension?.attrs.carve?.$depth;
-        const around = (mark) => mark !== extension && !mark.isInSet(previous?.marks ?? []) && Number.isInteger(mark.attrs.carve?.$depth) && Number.isInteger(depth) && mark.attrs.carve.$depth < depth;
+        // Every mark on an extension atom stands around it.
+        const around = (mark) => mark !== extension && !mark.isInSet(previous?.marks ?? [])
+            && (isExtensionAtom(node) || (Number.isInteger(mark.attrs.carve?.$depth) && Number.isInteger(depth) && mark.attrs.carve.$depth < depth));
         const closes = previous?.marks.some((mark) => !mark.isInSet(node.marks)) ?? true;
         const touched = from <= offset && to >= previousEnd;
         glued = touched && opens && !closes && !node.marks.some(around) && previous?.isText === true && WORD.test(previous.text);
