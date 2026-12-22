@@ -41,8 +41,12 @@ export function markerLayouts(layout, offsets) {
  */
 function sliced(layout, offsets) {
     if (layout.encoding !== 'utf-8' || layout.bom) return layout;
-    const base = Math.min(...layout.nodes.map(({ startOffset }) => startOffset));
-    const end = Math.max(...layout.nodes.map(({ endOffset }) => endOffset));
+    let base = Infinity;
+    let end = 0;
+    for (const { startOffset, endOffset } of layout.nodes) {
+        base = Math.min(base, startOffset);
+        end = Math.max(end, endOffset);
+    }
     const from = offsets.get(base);
     const to = offsets.get(end);
     if (from === undefined || to === undefined) return layout;
@@ -172,9 +176,13 @@ function respelled(raw, items, state, noStartLine) {
     return out;
 }
 
-/** The marker of the next decimal item at `column`: the source's own, or the count of its list from the number the writer gave its first item. */
+/** The marker of the next decimal item at `column`: the source's own where it says the same, or the count of its list from the number the writer gave its first item. */
 function spellingAt(state, column, written) {
-    if (state.spelled !== null) return state.spelled[state.at++];
+    if (state.spelled !== null) {
+        const old = state.spelled[state.at++];
+        // The source's spelling of the same number (`01.` for `1.`), or its numbers where the writer wrote bare dots; a number the edit changed stays.
+        return written === '.' || (old !== '.' && Number.parseInt(old, 10) === Number.parseInt(written, 10)) ? old : written;
+    }
     const number = state.next.get(column) ?? (written === '.' ? 1 : Number.parseInt(written, 10));
     state.next.set(column, number + 1);
     return `${number}.`;

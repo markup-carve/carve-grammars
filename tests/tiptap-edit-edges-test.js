@@ -294,6 +294,21 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
     }
     assert.equal(typed('# Title\n\n::: note\n1. a\n\n{start=3}\ntext\n:::\n', (texts) => atEnd(texts.find(({ node }) => node.text === 'a')), '!'), '# Title\n\n::: note\n1. a!\n\n{start=3}\ntext\n:::\n')
 
+    // A replacement made of a deletion and an insertion stays inside; a list start the edit changed is kept.
+    editor.commands.setContent(carveToProseMirror(':cite[abc]\n', { engine }))
+    editor.chain().setTextSelection({ from: 1, to: 2 }).deleteSelection().insertContent('X').run()
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source: ':cite[abc]\n' }), ':cite[Xbc]\n')
+    {
+        const source = '# Header\n\n> 1. Body\n'
+        editor.commands.setContent(carveToProseMirror(source, { engine }))
+        let list = null
+        editor.state.doc.descendants((node, pos) => {
+            if (node.type.name === 'orderedList') list = pos
+        })
+        editor.view.dispatch(editor.state.tr.setNodeAttribute(list, 'start', 4))
+        assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), '# Header\n\n> 4. Body\n')
+    }
+
     // A caller's own writer layout keeps its formats.
     {
         editor.commands.setContent(carveToProseMirror('{table}\n```csv\nA,B\n1,2\n```\n', { engine }))
