@@ -229,10 +229,9 @@ function holdsMedia(element) {
         && [...element.childNodes].every((child) => (child.nodeType === 3 ? !child.textContent.trim() : child.matches?.(`${MEDIA}, [data-carve-soft-break], [data-carve-type="inline"]`)));
 }
 
-function inlineMark(name, treeType, tag = 'span', spec = {}) {
+function inlineMark(name, treeType, tag = 'span') {
     return Mark.create({
         name,
-        ...spec,
         addAttributes: carveAttributes(),
         parseHTML: () => [{ tag: `${tag}[data-carve-type="${treeType}"]`, priority: OWN }],
         renderHTML: ({ HTMLAttributes }) => [tag, { ...HTMLAttributes, 'data-carve-type': treeType }, 0],
@@ -432,8 +431,7 @@ export const CarveDelete = inlineMark('carveDelete', 'delete', 'del');
 export const CarveSmallCaps = inlineMark('carveSmallCaps', 'small_caps');
 export const CarveSpan = inlineMark('carveSpan', 'span');
 export const CarveInlineFootnote = inlineMark('carveInlineFootnote', 'inline_footnote');
-// Its content is an argument such as a citation key, not prose: like a link, text typed at either edge, also at the start of a block, stays outside (`:cite[a]` never becomes `:cite[xa]`).
-export const CarveInlineExtension = inlineMark('carveInlineExtension', 'inline_extension', 'span', { inclusive: false });
+export const CarveInlineExtension = inlineMark('carveInlineExtension', 'inline_extension');
 
 /** Opaque fields of a text node, which ProseMirror text nodes cannot hold as attributes. */
 export const CarveTextData = Mark.create({
