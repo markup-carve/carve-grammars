@@ -221,6 +221,8 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
         ['w {% c %}:cite[a] [red]{.text-style color=red}\n', 3, 'y', 'w {% c %}:cite[a] [red]{.text-style color=red}\n'],
         ['x[:cite[a]](u) [red]{.text-style color=red}\n', 2, 'y', 'xy[:cite[a]](u) [red]{.text-style color=red}\n'],
         [':cite[*a*] [red]{.text-style color=red}\n', 1, 'x', ':cite[*a*] [red]{.text-style color=red}\n'],
+        [':cite[{% c %}] [red]{.text-style color=red}\n', 1, 'x', ':cite[{% c %}] [red]{.text-style color=red}\n'],
+        [':cite[[:foo[b]](u)] [red]{.text-style color=red}\n', 1, 'x', ':cite[[:foo[b]](u)] [red]{.text-style color=red}\n'],
         ['x[:cite[]](u) [red]{.text-style color=red}\n', 2, 'y', 'xy[:cite[]](u) [red]{.text-style color=red}\n'],
         ['x[:cite[a]](u) [red]{.text-style color=red}\n', 'red', 'z', 'x[:cite[a]](u) [redz]{.text-style color=red}\n'],
     ]) {

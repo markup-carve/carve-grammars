@@ -124,13 +124,15 @@ function gluedAtEdges(block, from, to) {
     };
     block.forEach((node, offset, index) => {
         if (glued) return;
-        if (node.type.name === 'carveInline' && isBracedComment(node.attrs.carve)) return;
+        // A comment counts as nothing (C2-I-026), unless it is where an extension opens.
+        if (node.type.name === 'carveInline' && isBracedComment(node.attrs.carve) && (extensionOf(node) === undefined || extensionOf(node).isInSet(previous?.marks ?? []))) return;
         const extension = extensionOf(node);
         const opens = isExtensionAtom(node) || (extension !== undefined && !extension.isInSet(previous?.marks ?? []));
         const depth = extension?.attrs.carve?.$depth;
-        // Every mark on an extension atom stands around it.
+        // Every mark on an extension atom stands around it, unless an extension mark opens there too: then the depth decides.
+        const atom = isExtensionAtom(node) && (extension === undefined || extension.isInSet(previous?.marks ?? []));
         const around = (mark) => mark !== extension && !mark.isInSet(previous?.marks ?? [])
-            && (isExtensionAtom(node) || outlasts(mark, extension, index) || (Number.isInteger(mark.attrs.carve?.$depth) && Number.isInteger(depth) && mark.attrs.carve.$depth < depth));
+            && (atom || outlasts(mark, extension, index) || (Number.isInteger(mark.attrs.carve?.$depth) && Number.isInteger(depth) && mark.attrs.carve.$depth < depth));
         const closes = previous?.marks.some((mark) => !mark.isInSet(node.marks)) ?? true;
         const touched = from <= offset && to >= previousEnd;
         glued = touched && opens && !closes && !node.marks.some(around) && previous?.isText === true && WORD.test(previous.text);
