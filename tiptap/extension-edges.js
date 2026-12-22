@@ -19,7 +19,7 @@ const isBracedComment = (node) => node?.type === 'comment' && node.form === 'bra
 function repairLineStarts(transactions, tr) {
     transactions.forEach((done, at) => {
         // Typing inserts; a transaction that also deletes replaces content, which stays where it was put.
-        if (done.steps.some((step) => step.from !== step.to)) return;
+        if (done.steps.some((step) => step.slice !== undefined && step.from !== step.to)) return;
         // Where repaired text ends, in the coordinates of the step at hand: a chained insertion there joins it.
         let edges = [];
         done.steps.forEach((step, index) => {

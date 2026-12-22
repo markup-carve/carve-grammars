@@ -1,6 +1,6 @@
 import { restoreHeaders } from './table-headers.js';
 import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror, withRole } from './tree.js';
-import { RUN_LAYOUT, holdsList, itemStarts, markerLayouts, numberedMarkers } from './edited-markers.js';
+import { RUN_LAYOUT, holdsList, itemStarts, listStarts, markerLayouts, numberedMarkers } from './edited-markers.js';
 
 function requireEngine(engine, names) {
     if (engine?.AST_VERSION !== undefined && !/^3\.\d+$/.test(engine.AST_VERSION)) {
@@ -194,7 +194,7 @@ function splice(tree, origins, original, openers, source, engine, writeOptions, 
             const end = offsets.get(olds.at(-1).pos?.endOffset);
             if (start !== undefined && end !== undefined) {
                 const was = Array.isArray(layout?.nodes) ? (oldItems ??= itemStarts(layout.nodes, offsets))(olds[0].pos.startOffset, olds.at(-1).pos.endOffset, start) : null;
-                out = numberedMarkers(out, source.slice(start, end), { was, now: writtenItems(engine, out) });
+                out = keepingStarts(engine, out, run, numberedMarkers(out, source.slice(start, end), { was, now: writtenItems(engine, out) }));
             }
         }
         out = fenceLengths(out, run, run.map((node, at) => (before[origins[index + at]]?.type === node.type ? openers.get(origins[index + at]) : undefined)), engine);
@@ -285,6 +285,16 @@ function writtenItems(engine, text) {
         return itemStarts(engine.parseWithLayout(text).layout?.nodes, stringOffsets(text))(0, Infinity, 0);
     } catch {
         return null;
+    }
+}
+
+/** `respelled` where its lists start where the written `run` says (a source marker can lean on a start the writer moved into it), else `out`. */
+function keepingStarts(engine, out, run, respelled) {
+    if (respelled === out) return out;
+    try {
+        return listStarts(engine.parse(respelled).children).join() === listStarts(run).join() ? respelled : out;
+    } catch {
+        return out;
     }
 }
 

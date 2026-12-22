@@ -309,6 +309,25 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
         assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), '# Header\n\n> 4. Body\n')
     }
 
+    // Formatting chained with typing does not let the typed text into the key; untouched numbering stays.
+    editor.commands.setContent(carveToProseMirror(':cite[abc] more\n', { engine }))
+    editor.chain().insertContentAt(1, 'x ').setTextSelection({ from: 7, to: 11 }).setBold().run()
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source: ':cite[abc] more\n' }), 'x :cite[abc] *more*\n')
+    for (const source of ['- [ ] 01. Body\n  07. X\n', '1. a\n3. b\n', '1. a\n. b\n  more\n']) {
+        editor.commands.setContent(carveToProseMirror(source, { engine }))
+        let body = null
+        editor.state.doc.descendants((node, pos) => {
+            if (body === null && node.isText) body = pos + node.text.length
+        })
+        editor.view.dispatch(editor.state.tr.insertText('!', body))
+        const at = source.search(/Body|a\n/) + (source.includes('Body') ? 4 : 1)
+        assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), `${source.slice(0, at)}!${source.slice(at)}`)
+    }
+    // The writer moves an attribute's start into the first marker; the source's `1.` would lose it.
+    editor.commands.setContent(carveToProseMirror('{#items start=3}\n1. Body\n2. after\n', { engine }))
+    editor.view.dispatch(editor.state.tr.insertText('!', 7))
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source: '{#items start=3}\n1. Body\n2. after\n' }), '{#items}\n3. Body!\n4. after\n')
+
     // A caller's own writer layout keeps its formats.
     {
         editor.commands.setContent(carveToProseMirror('{table}\n```csv\nA,B\n1,2\n```\n', { engine }))

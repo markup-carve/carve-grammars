@@ -55,6 +55,11 @@ function sliced(layout, offsets) {
 }
 
 /** Whether `node` is or holds a list, whose markers `numberedMarkers` repairs. */
+/** The start of each ordered list in `nodes`, in document order. */
+export function listStarts(nodes) {
+    return nodes.flatMap((node) => [...(node.type === 'list' && node.marker?.kind === 'ordered' ? [node.marker.start ?? 1] : []), ...listStarts(node.children ?? [])]);
+}
+
 export function holdsList(node) {
     if (node === null || typeof node !== 'object') return false;
     return node.type === 'list' || (node.children ?? []).some(holdsList);
@@ -180,17 +185,11 @@ function respelled(raw, items, state, noStartLine) {
 function spellingAt(state, column, written) {
     if (state.spelled !== null) {
         const old = state.spelled[state.at++];
-        // Per list (`next` ends lists here too): the source's own markers stay unless the edit changed the list's start.
-        if (!state.next.has(column)) state.next.set(column, written === '.' || valueOf(old) === valueOf(written));
-        return state.next.get(column) ? old : written;
+        return old;
     }
     const number = state.next.get(column) ?? (written === '.' ? 1 : Number.parseInt(written, 10));
     state.next.set(column, number + 1);
     return `${number}.`;
-}
-
-function valueOf(marker) {
-    return marker === '.' ? 1 : Number.parseInt(marker, 10);
 }
 
 /** For each line, whether it is the content of a fenced block (`` ``` `` or `~~~`), whose lines are no markers. */
