@@ -1,6 +1,6 @@
 import { createStyleTag } from '@tiptap/core';
 import { DOMSerializer } from '@tiptap/pm/model';
-import { Selection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 
 /*
  * The label bar on tab sets (`::: tabs`) and code groups (`::: code-group`): switch, rename, add, remove
@@ -126,6 +126,21 @@ export function panelKind(node) {
     return null;
 }
 
+/** The position of the first node in `node` at `pos` that passes `test` and that no panel bar in it hides, or null. */
+function findShown(view, node, pos, test) {
+    if (test(node)) return pos;
+    if (node.isTextblock || node.isAtom) return null;
+    const shown = node.type.name === 'carveDiv' && panelKind(node) !== null ? view.nodeDOM(pos)?.getAttribute?.('data-active-child') : null;
+    let at = pos + 1;
+    for (let index = 0; index < node.childCount; index++) {
+        const child = node.child(index);
+        const found = (shown ?? String(index)) === String(index) ? findShown(view, child, at, test) : null;
+        if (found !== null) return found;
+        at += child.nodeSize;
+    }
+    return null;
+}
+
 function defaultView(node) {
     return DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
 }
@@ -176,10 +191,11 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         for (let at = 0; at < index; at++) pos += current.child(at).nodeSize;
         return pos;
     };
+    // The set's own title stays visible, so a selection in it is not one the panels hold.
     const holdsSelection = () => {
         if (!editable()) return false;
         const { from, to } = editor.state.selection;
-        return from > getPos() && to < getPos() + current.nodeSize;
+        return from > getPos() && to > childPos(panelOffset(current)) && to < getPos() + current.nodeSize;
     };
     /**
      * Show panel `index`. A selection the set `held` moves there unless it is there already, so the next edit does
@@ -194,11 +210,13 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         const panel = current.maybeChild(activeIndex() + panelOffset(current));
         const end = at + (panel?.nodeSize ?? 0);
         if (panel === null || (from >= at && to <= end)) return;
-        const title = titleOf(panel) === null ? 0 : panel.firstChild.nodeSize;
-        const within = (selection) => selection !== null && selection.from > at && selection.to < end;
-        const body = Selection.findFrom(state.doc.resolve(at + 1 + title), 1);
-        const selection = within(body) ? body : Selection.findFrom(state.doc.resolve(end - 1), -1);
-        if (within(selection)) view.dispatch(state.tr.setSelection(selection));
+        const title = titleOf(panel) === null ? null : panel.firstChild;
+        const text = findShown(view, panel, at, (child) => child.isTextblock && child !== title) ?? (title === null ? null : at + 1);
+        const atom = text === null ? findShown(view, panel, at, (child) => child.isAtom && NodeSelection.isSelectable(child)) : null;
+        if (text === null && atom === null) return;
+        const selection = text === null ? NodeSelection.create(state.doc, atom) : TextSelection.create(state.doc, text + 1);
+        // Tiptap adds its trailing paragraph on any transaction; a switch leaves the document alone.
+        view.dispatch(state.tr.setSelection(selection).setMeta('skipTrailingNode', true));
     };
     // No `.focus()`: it would pull the caret out of the bar, and Tiptap schedules it through requestAnimationFrame.
     const run = (edit) => {

@@ -232,4 +232,40 @@ assert.notEqual(parentText(doc), 'Alpha')
 assert.notEqual(parentText(doc), 'Gamma')
 doc.destroy()
 
+// Inside the shown panel the cursor goes to text that a nested set shows, too.
+const NESTED = `::::: tabs\n:::: tab "One"\n${GROUP}::::\n\n:::: tab "Two"\nBeta\n::::\n:::::\n`
+doc = mount(NESTED)
+press(doc.all('.carve-codegroup-tab')[1])
+cursorIn(doc, 'b')
+press(doc.all('.carve-tabset-tab')[1])
+assert.equal(parentText(doc), 'Beta')
+press(doc.all('.carve-tabset-tab')[0])
+assert.equal(parentText(doc), 'b', 'the nested group shows its second block')
+doc.destroy()
+
+// A switch leaves the document alone, the trailing paragraph included.
+doc = mount(TABS)
+cursorIn(doc, 'Alpha')
+const loaded = doc.editor.state.doc
+let updates = 0
+doc.editor.on('update', () => { updates++ })
+press(doc.all('.carve-tabset-tab')[1])
+assert.equal(parentText(doc), 'Beta')
+assert.ok(doc.editor.state.doc.eq(loaded) && updates === 0, 'switching a tab changed the document')
+doc.destroy()
+
+// The set's own title stays visible, so a cursor in it stays.
+doc = mount(TABS.replace('::: tabs', '::: tabs "Set"'))
+kept = cursorIn(doc, 'Set')
+press(doc.all('.carve-tabset-tab')[1])
+assert.equal(doc.editor.state.selection.from, kept)
+doc.destroy()
+
+// Text comes before a block without text, which the next insertion would replace.
+doc = mount(TABS.replace('Beta', '***\n\nBeta'))
+cursorIn(doc, 'Alpha')
+press(doc.all('.carve-tabset-tab')[1])
+assert.equal(parentText(doc), 'Beta')
+doc.destroy()
+
 console.log('✓ Tab sets and code groups have an editing bar')
