@@ -126,15 +126,15 @@ export function panelKind(node) {
     return null;
 }
 
-/** The position of the first node in `node` at `pos` that passes `test` and that no panel bar in it hides, or null. */
-function findShown(view, node, pos, test) {
+/** The position of the first node in `node` at `pos` that passes `test` and that no panel bar in it hides, or null. `titles` includes the titles of the sets in it. */
+function findShown(view, node, pos, test, titles = false) {
     if (test(node)) return pos;
     if (node.isTextblock || node.isAtom) return null;
-    const shown = node.type.name === 'carveDiv' && panelKind(node) !== null ? view.nodeDOM(pos)?.getAttribute?.('data-active-child') : null;
+    const shown = node.type.name === 'carveDiv' && panelKind(node) !== null ? view.nodeDOM(pos)?.getAttribute?.('data-active-child') ?? null : null;
     let at = pos + 1;
     for (let index = 0; index < node.childCount; index++) {
         const child = node.child(index);
-        const found = (shown ?? String(index)) === String(index) ? findShown(view, child, at, test) : null;
+        const found = shown === null || shown === String(index) || (titles && index < panelOffset(node)) ? findShown(view, child, at, test, titles) : null;
         if (found !== null) return found;
         at += child.nodeSize;
     }
@@ -211,7 +211,8 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         const end = at + (panel?.nodeSize ?? 0);
         if (panel === null || (from >= at && to <= end)) return;
         const title = titleOf(panel) === null ? null : panel.firstChild;
-        const text = findShown(view, panel, at, (child) => child.isTextblock && child !== title) ?? (title === null ? null : at + 1);
+        const body = (child) => child.isTextblock && child !== title;
+        const text = findShown(view, panel, at, body) ?? findShown(view, panel, at, body, true) ?? (title === null ? null : at + 1);
         const atom = text === null ? findShown(view, panel, at, (child) => child.isAtom && NodeSelection.isSelectable(child)) : null;
         if (text === null && atom === null) return;
         const selection = text === null ? NodeSelection.create(state.doc, atom) : TextSelection.create(state.doc, text + 1);

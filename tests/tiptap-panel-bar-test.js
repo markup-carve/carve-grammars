@@ -244,8 +244,8 @@ assert.equal(parentText(doc), 'b', 'the nested group shows its second block')
 doc.destroy()
 
 // A switch leaves the document alone, the trailing paragraph included.
+// The first transaction is the switch itself: any earlier one would add the paragraph.
 doc = mount(TABS)
-cursorIn(doc, 'Alpha')
 const loaded = doc.editor.state.doc
 let updates = 0
 doc.editor.on('update', () => { updates++ })
@@ -259,6 +259,13 @@ doc = mount(TABS.replace('::: tabs', '::: tabs "Set"'))
 kept = cursorIn(doc, 'Set')
 press(doc.all('.carve-tabset-tab')[1])
 assert.equal(doc.editor.state.selection.from, kept)
+doc.destroy()
+
+// The visible title of a nested set comes before a block without text.
+doc = mount(':::::: tabs\n::::: tab "One"\nAlpha\n:::::\n\n::::: tab\n:::: tabs "Inner"\n::: tab\n***\n:::\n::::\n:::::\n::::::\n')
+cursorIn(doc, 'Alpha')
+press(doc.all('.carve-tabset-tab')[1])
+assert.equal(parentText(doc), 'Inner')
 doc.destroy()
 
 // Text comes before a block without text, which the next insertion would replace.
