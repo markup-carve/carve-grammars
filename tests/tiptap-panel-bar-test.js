@@ -22,6 +22,7 @@ function mount(source) {
     document.body.appendChild(element)
     const editor = new Editor({ element, extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
     return {
+        editor,
         element,
         all: (selector) => [...element.querySelectorAll(selector)],
         one: (selector) => element.querySelector(selector),
@@ -165,6 +166,70 @@ const last = doc.all('.carve-tabset-tab')[39]
 press(last)
 assert.equal(doc.one('.carve-tabset').getAttribute('data-active-child'), '39')
 assert.match(document.querySelector('style[data-tiptap-style-carve-panels]').textContent, /\[data-active-child="39"\] > \.carve-tabset-panels > :nth-child\(40\)/)
+doc.destroy()
+
+// A selection in a panel that a switch hides moves to the shown panel, so the next edit changes text the user sees.
+const cursorIn = (doc, text) => {
+    let at = null
+    doc.editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === text) at = pos + 1
+    })
+    doc.editor.commands.setTextSelection(at)
+    return at
+}
+const parentText = (doc) => doc.editor.state.selection.$from.parent.textContent
+
+doc = mount(TABS)
+cursorIn(doc, 'Alpha')
+press(doc.all('.carve-tabset-tab')[1])
+assert.equal(parentText(doc), 'Beta', 'the cursor starts at the body, not at the title')
+doc.editor.commands.toggleHeading({ level: 1 })
+assert.equal(doc.carve(), ':::: tabs\n::: tab "First"\nAlpha\n:::\n\n::: tab "Second"\n= Beta\n:::\n::::\n')
+doc.editor.commands.undo()
+assert.equal(doc.carve(), TABS)
+doc.all('.carve-tabset-tab')[1].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))
+assert.equal(parentText(doc), 'Alpha', 'the arrow keys switch the same way')
+doc.destroy()
+
+doc = mount(GROUP)
+cursorIn(doc, 'a')
+press(doc.all('.carve-codegroup-tab')[1])
+doc.editor.commands.insertContent('x')
+assert.match(doc.carve(), /```js \[one\.js\]\na\n[^]*\[two\.php\]\nxb\n/)
+doc.destroy()
+
+// A selection outside the set, or already in the shown panel, stays.
+doc = mount(`Before\n\n${TABS}`)
+let kept = cursorIn(doc, 'Before')
+press(doc.all('.carve-tabset-tab')[1])
+assert.equal(doc.editor.state.selection.from, kept)
+kept = cursorIn(doc, 'Beta')
+press(doc.all('.carve-tabset-tab')[1])
+assert.equal(doc.editor.state.selection.from, kept)
+doc.destroy()
+
+// The bar's buttons change the shown panel too.
+doc = mount(TABS)
+cursorIn(doc, 'Alpha')
+press(doc.one('.carve-tabset-add'))
+doc.editor.commands.insertContent('new')
+assert.match(doc.carve(), /tab "Tab 3"\nnew\n/)
+doc.destroy()
+
+doc = mount(TABS)
+cursorIn(doc, 'Alpha')
+press(doc.all('.carve-tabset-move')[1])
+assert.equal(parentText(doc), 'Alpha', 'the cursor goes with the moved panel')
+press(doc.one('.carve-tabset-remove'))
+assert.equal(parentText(doc), 'Beta')
+doc.destroy()
+
+// A panel with only a title takes the cursor in the title, never in the next panel.
+doc = mount('::: tabs\n:::: tab "First"\nAlpha\n::::\n\n:::: tab "Empty"\n::::\n\n:::: tab "Third"\nGamma\n::::\n:::\n')
+cursorIn(doc, 'Alpha')
+press(doc.all('.carve-tabset-tab')[1])
+assert.notEqual(parentText(doc), 'Alpha')
+assert.notEqual(parentText(doc), 'Gamma')
 doc.destroy()
 
 console.log('✓ Tab sets and code groups have an editing bar')

@@ -1,10 +1,11 @@
 import { createStyleTag } from '@tiptap/core';
 import { DOMSerializer } from '@tiptap/pm/model';
+import { Selection } from '@tiptap/pm/state';
 
 /*
  * The label bar on tab sets (`::: tabs`) and code groups (`::: code-group`): switch, rename, add, remove
- * and reorder panels. Switching is view-local (`data-active`, no transaction); the edits are transactions,
- * so they reach the document and the undo history.
+ * and reorder panels. Switching is view-local (`data-active`), except that a selection in the panel it hides moves
+ * to the panel it shows; the edits are transactions, so they reach the document and the undo history.
  */
 
 const KINDS = ['tabset', 'codegroup'];
@@ -175,6 +176,30 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         for (let at = 0; at < index; at++) pos += current.child(at).nodeSize;
         return pos;
     };
+    const holdsSelection = () => {
+        if (!editable()) return false;
+        const { from, to } = editor.state.selection;
+        return from > getPos() && to < getPos() + current.nodeSize;
+    };
+    /**
+     * Show panel `index`. A selection the set `held` moves there unless it is there already, so the next edit does
+     * not change unseen text. An edit of the panels can map it out of the set: ask `holdsSelection` before the edit.
+     */
+    const show = (index, held = holdsSelection()) => {
+        setActive(index);
+        if (!held) return;
+        const { state, view } = editor;
+        const { from, to } = state.selection;
+        const at = childPos(activeIndex() + panelOffset(current));
+        const panel = current.maybeChild(activeIndex() + panelOffset(current));
+        const end = at + (panel?.nodeSize ?? 0);
+        if (panel === null || (from >= at && to <= end)) return;
+        const title = titleOf(panel) === null ? 0 : panel.firstChild.nodeSize;
+        const within = (selection) => selection !== null && selection.from > at && selection.to < end;
+        const body = Selection.findFrom(state.doc.resolve(at + 1 + title), 1);
+        const selection = within(body) ? body : Selection.findFrom(state.doc.resolve(end - 1), -1);
+        if (within(selection)) view.dispatch(state.tr.setSelection(selection));
+    };
     // No `.focus()`: it would pull the caret out of the bar, and Tiptap schedules it through requestAnimationFrame.
     const run = (edit) => {
         if (!positioned() || !editor.isEditable) return;
@@ -249,25 +274,28 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         right: () => move(1),
         add: () => {
             const index = count();
+            const held = holdsSelection();
             run(({ tr, state, node, pos }) => {
                 tr.insert(pos + 1 + node.content.size, spec.newPanel(state.schema, index));
                 return true;
             });
-            setActive(index);
+            show(index, held);
         },
         // A container with no panel is no smaller container: the last one stays.
         remove: () => {
             if (count() <= 1) return;
             const index = activeIndex();
+            const held = holdsSelection();
             run((props) => removePanel({ ...props, index: props.panel(index) }));
-            setActive(Math.min(index, count() - 1));
+            show(Math.min(index, count() - 1), held);
         },
     };
     const move = (by) => {
         const index = activeIndex();
         if (index + by < 0 || index + by >= count()) return;
+        const held = holdsSelection();
         run((props) => movePanel({ ...props, from: props.panel(index), to: props.panel(index + by) }));
-        setActive(index + by);
+        show(index + by, held);
     };
     const controls = document.createElement('span');
     controls.className = `${prefix}-controls`;
@@ -293,14 +321,14 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         const action = event.target.closest?.('[data-action]')?.dataset.action;
         if (action !== undefined) actions[action]();
         const tab = tabOf(event);
-        if (tab !== null) setActive(Number(tab.dataset.index));
+        if (tab !== null) show(Number(tab.dataset.index));
     });
     bar.addEventListener('keydown', (event) => {
         const tab = tabOf(event);
         const next = tab === null ? null : keyTarget(event.key, Number(tab.dataset.index));
         if (next === null) return;
         event.preventDefault();
-        setActive(next);
+        show(next);
         bar.querySelectorAll('[role="tab"]')[next]?.focus();
     });
     bar.addEventListener('dblclick', (event) => {
