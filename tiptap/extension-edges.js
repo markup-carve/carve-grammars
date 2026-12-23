@@ -1,6 +1,6 @@
 // Edits at the start of an inline extension (`:cite[a]`). At the start of a line ProseMirror gives typed text the
-// marks of the text after it, so a word typed before a citation would join its key; and no edit may leave a letter
-// or digit right before the sigil, which no source can spell.
+// marks of the text after it, so a word typed before a citation would join its key; and no edit may leave a letter,
+// a digit or a symbol's colon right before the sigil, which no source can spell.
 import * as History from '@tiptap/pm/history';
 import { Transform } from '@tiptap/pm/transform';
 import { proseMirrorToTree } from './tree.js';
@@ -12,6 +12,14 @@ const extensionOf = (node) => node?.marks.find((mark) => mark.type.name === 'car
 const isExtensionAtom = (node) => node.type.name === 'carveInline' && node.attrs.carve?.type === 'inline_extension';
 const isBracedComment = (node) => node?.type === 'comment' && node.form === 'braced';
 
+/** Whether the source of the tree node `node` ends in a character that a sigil cannot follow (C2-I-090, C2-I-129). */
+function endsInWord(node) {
+    if (node?.type === 'text') return WORD.test(node.value);
+    // Attributes end in a brace.
+    if (node?.attrs !== undefined || node?.lang !== undefined) return false;
+    return node?.type === 'symbol' || (node?.type === 'mention' && WORD.test(node.target)) || (node?.type === 'tag' && WORD.test(node.name));
+}
+
 /**
  * `tr` with the text that `transactions` inserted at the start of a textblock, right before an extension, taken out
  * of that extension and of the marks on it: the text was typed before the citation, not into its key.
@@ -19,7 +27,8 @@ const isBracedComment = (node) => node?.type === 'comment' && node.form === 'bra
 function repairLineStarts(transactions, tr) {
     transactions.forEach((done, at) => {
         // Typing inserts; a transaction that also deletes replaces content, which stays where it was put.
-        if (done.steps.some((step) => step.slice !== undefined && step.from !== step.to)) return;
+        // A structure step, such as a new block type, only moves the block's edges.
+        if (done.steps.some((step) => step.slice !== undefined && step.from !== step.to && !step.structure)) return;
         // Where repaired text ends, in the coordinates of the step at hand: a chained insertion there joins it.
         let edges = [];
         done.steps.forEach((step, index) => {
@@ -56,7 +65,7 @@ export function repairExtensionStarts(transactions, _old, state) {
     return tr.docChanged ? tr : null;
 }
 
-/** Whether `tr`, with the line-start repair applied, glues a word to the sigil of an inline extension. */
+/** Whether `tr`, with the line-start repair applied, glues a word or a symbol to the sigil of an inline extension. */
 export function gluesToExtension(tr) {
     const doc = typed(tr) ? repairLineStarts([tr], new Transform(tr.doc)).doc : tr.doc;
     const start = tr.before.content.findDiffStart(doc.content);
@@ -82,7 +91,7 @@ function holdsExtension(block) {
 }
 
 /**
- * Whether an inline extension in `block` follows text that ends in a letter or digit. A braced comment between
+ * Whether an inline extension in `block` follows a node whose source ends in a letter, a digit or a symbol's colon. A braced comment between
  * them counts as nothing (C2-I-026), and a sigil there starts no form (C2-I-090). The kit's tree of the block
  * decides; a block it cannot read without the host's mark mapping is judged on the editor nodes from `from` to `to`.
  */
@@ -96,7 +105,7 @@ function gluedInBlock(block, from, to) {
     const glued = (children) => {
         let previous;
         for (const node of children ?? []) {
-            if (node.type === 'inline_extension' && previous?.type === 'text' && WORD.test(previous.value)) return true;
+            if (node.type === 'inline_extension' && endsInWord(previous)) return true;
             if (glued(node.children)) return true;
             if (!isBracedComment(node)) previous = node;
         }
@@ -106,13 +115,15 @@ function gluedInBlock(block, from, to) {
 }
 
 /**
- * Whether an extension opens behind word text at an edge between `from` and `to` of `block`, a braced comment between
+ * Whether an extension opens behind a word or a symbol at an edge between `from` and `to` of `block`, a braced comment between
  * them included. Without the tree, the nesting depth the kit keeps on each mark tells a mark around the extension,
  * whose opener stands between them, from one inside it, as does a mark that runs on past the extension.
  */
 function gluedAtEdges(block, from, to) {
     let previous = null;
     let previousEnd = 0;
+    // The marks of the comments passed over since `previous`.
+    let passed = [];
     let glued = false;
     const nodes = [];
     block.forEach((node) => nodes.push(node));
@@ -125,7 +136,10 @@ function gluedAtEdges(block, from, to) {
     block.forEach((node, offset, index) => {
         if (glued) return;
         // A comment counts as nothing (C2-I-026), unless it is where an extension opens.
-        if (node.type.name === 'carveInline' && isBracedComment(node.attrs.carve) && (extensionOf(node) === undefined || extensionOf(node).isInSet(previous?.marks ?? []))) return;
+        if (node.type.name === 'carveInline' && isBracedComment(node.attrs.carve) && (extensionOf(node) === undefined || extensionOf(node).isInSet(previous?.marks ?? []))) {
+            passed.push(...node.marks);
+            return;
+        }
         const extension = extensionOf(node);
         const opens = isExtensionAtom(node) || (extension !== undefined && !extension.isInSet(previous?.marks ?? []));
         const depth = extension?.attrs.carve?.$depth;
@@ -133,10 +147,12 @@ function gluedAtEdges(block, from, to) {
         const atom = isExtensionAtom(node) && (extension === undefined || extension.isInSet(previous?.marks ?? []));
         const around = (mark) => mark !== extension && !mark.isInSet(previous?.marks ?? [])
             && (atom || outlasts(mark, extension, index) || (Number.isInteger(mark.attrs.carve?.$depth) && Number.isInteger(depth) && mark.attrs.carve.$depth < depth));
-        const closes = previous?.marks.some((mark) => !mark.isInSet(node.marks)) ?? true;
+        // A mark that holds only a comment still closes before the extension.
+        const closes = previous === null || [...previous.marks, ...passed].some((mark) => !mark.isInSet(node.marks));
         const touched = from <= offset && to >= previousEnd;
-        glued = touched && opens && !closes && !node.marks.some(around) && previous?.isText === true && WORD.test(previous.text);
+        glued = touched && opens && !closes && !node.marks.some(around) && endsInWord(previous.isText ? { type: 'text', value: previous.text } : previous.attrs.carve);
         previous = node;
+        passed = [];
         previousEnd = offset + node.nodeSize;
     });
     return glued;

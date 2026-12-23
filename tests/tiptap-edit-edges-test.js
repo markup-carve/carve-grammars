@@ -142,6 +142,24 @@ assert.equal(typed(':cite[a]\n', (texts) => texts[0].pos, '('), '(:cite[a]\n')
 // A marker the writer spells wider or narrower than the source moves the item's later lines by the difference,
 // at the item's column behind its quote marks; an added item counts on from the list's own first number.
 assert.equal(typed('1. a\n. b\n  more\n', (texts) => atEnd(texts[0]), '!'), '1. a!\n. b\n  more\n')
+// A nested list on the line of a new outer item counts from its own start.
+for (const [open, second] of [['- ', '- '], ['> - ', '> - ']]) {
+    const source = `${open}1. a\n`
+    editor.commands.setContent(carveToProseMirror(source, { engine }))
+    const json = editor.getJSON()
+    const list = open === '- ' ? json.content[0] : json.content[0].content[0]
+    list.content.push(JSON.parse(JSON.stringify(list.content[0]).replace('"text":"a"', '"text":"c"')))
+    assert.equal(serializeToCarve(json, { engine, source }), `${source}${second}1. c\n`)
+}
+
+// A quote beside the item ends it, and one inside it moves with it.
+for (const sibling of ['> tail', '> 1. x', '> > tail']) {
+    for (const [open, inner] of [['- ', '  '], ['> - ', '>   ']]) {
+        const source = `# Header\n\n${open}outer\n${inner}01. a\n${inner.trimEnd()}\n${inner}${sibling}\n`
+        assert.equal(typed(source, (texts) => atEnd(texts.find(({ node }) => node.text === 'a')), '!'), source.replace('01. a', '01. a!'))
+    }
+}
+assert.equal(typed('# Header\n\n- outer\n  01. a\n\n      > tail\n', (texts) => atEnd(texts.find(({ node }) => node.text === 'a')), '!'), '# Header\n\n- outer\n  01. a!\n\n      > tail\n')
 assert.equal(typed('> 01. Body\n>     - a\n> 02. Body\n', (texts) => atEnd(texts[0]), '!'), '> 01. Body!\n>     - a\n> 02. Body\n')
 for (const [source, saved] of [['3. a\n4. b\n', '3. a\n4. b\n5. c\n'], ['- 3. a\n  4. b\n', '- 3. a\n  4. b\n  5. c\n']]) {
     editor.commands.setContent(carveToProseMirror(source, { engine }))
@@ -163,6 +181,46 @@ for (const [source, saved] of [['3. a\n4. b\n', '3. a\n4. b\n5. c\n'], ['- 3. a\
 assert.equal(typed('w :cite[![img](test.png)]\n', () => 3, 'y'), 'w :cite[![img](test.png)]\n')
 assert.equal(typed('x{*:cite[a]*}\n', (texts) => atEnd(texts[0]), 'y'), 'xy{*:cite[a]*}\n')
 assert.equal(typed('x[:cite[a]](u)\n', (texts) => atEnd(texts[0]), 'y'), 'xy[:cite[a]](u)\n')
+
+// A mention, a tag or a symbol before the sigil parts nothing (C2-I-090, C2-I-129), unless its source ends in another character.
+for (const [before, joined] of [['@user', false], ['#tag', false], [':smile:', false], ['@user{% c %}', false], ['*x* @a.b', false], ['@user_', true], ['`c`', true], ['*@user*', true]]) {
+    const source = `${before} :cite[x]\n`
+    editor.commands.setContent(carveToProseMirror(source, { engine }))
+    let space = null
+    editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text.endsWith(' ')) space = pos + node.nodeSize - 1
+    })
+    editor.view.dispatch(editor.state.tr.delete(space, space + 1))
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), joined ? `${before}:cite[x]\n` : source)
+}
+
+// Text typed before the sigil stays outside when the same command changes the block's type, in either order.
+for (const chain of [(edit) => edit.insertContent('(').setHeading({ level: 1 }), (edit) => edit.setHeading({ level: 1 }).insertContent('(')]) {
+    editor.commands.setContent(carveToProseMirror(':cite[abc]\n', { engine }))
+    chain(editor.chain().setTextSelection(1)).run()
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source: ':cite[abc]\n' }), '= (:cite[abc]\n')
+}
+
+// Each edited run is written with its own slice of the source, also behind a byte order mark.
+for (const mark of ['', '\uFEFF']) {
+    const source = `${mark}${Array.from({ length: 40 }, (_, at) => `- 1. item${at}\n\ntext\n`).join('\n')}`
+    let longest = 0
+    const watching = { ...engine, write: (tree, options) => {
+        longest = Math.max(longest, options?.layout?.source.length ?? 0)
+        return engine.write(tree, options)
+    } }
+    editor.commands.setContent(carveToProseMirror(source, { engine }))
+    const ends = []
+    editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text.startsWith('item')) ends.push(pos + node.nodeSize)
+    })
+    const tr = editor.state.tr
+    for (const end of ends.reverse()) tr.insertText('!', end)
+    editor.view.dispatch(tr)
+    const saved = serializeToCarve(editor.getJSON(), { engine: watching, source })
+    assert.equal(saved.replace('\uFEFF', ''), source.replace('\uFEFF', '').replace(/item\d+/g, '$&!'))
+    assert.ok(longest > 0 && longest < 20, `a run was written with ${longest} characters of source`)
+}
 
 // Text that replaces a selection inside the content stays in it; formatting inside the extension does not leak to
 // text typed before it; a word glued to the sigil through a braced comment, or to an empty extension, is refused.
@@ -224,6 +282,8 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
         [':cite[{% c %}] [red]{.text-style color=red}\n', 1, 'x', ':cite[{% c %}] [red]{.text-style color=red}\n'],
         [':cite[[:foo[b]](u)] [red]{.text-style color=red}\n', 1, 'x', ':cite[[:foo[b]](u)] [red]{.text-style color=red}\n'],
         ['x[:cite[]](u) [red]{.text-style color=red}\n', 2, 'y', 'xy[:cite[]](u) [red]{.text-style color=red}\n'],
+        ['x[{% c %}](u):cite[a] [red]{.text-style color=red}\n', 2, 'y', 'xy[{% c %}](u):cite[a] [red]{.text-style color=red}\n'],
+        ['w{% c %} :cite[a] [red]{.text-style color=red}\n', 1, 'y', 'yw{% c %} :cite[a] [red]{.text-style color=red}\n'],
         ['x[:cite[a]](u) [red]{.text-style color=red}\n', 'red', 'z', 'x[:cite[a]](u) [redz]{.text-style color=red}\n'],
     ]) {
         hosted.commands.setContent(carveToProseMirror(mapped, { engine, mapping }))
@@ -236,6 +296,12 @@ assert.equal(typed('1. a\n\n   ```\n   > ```\n   3. code\n   ```\n2. b\n', (text
         hosted.commands.setTextSelection(pos)
         hosted.view.dispatch(hosted.state.tr.insertText(text))
         assert.equal(serializeToCarve(hosted.getJSON(), { engine, source: mapped, mapping }), saved)
+    }
+    for (const atom of ['@user', ':smile:']) {
+        const mapped = `${atom} :cite[a] [red]{.text-style color=red}\n`
+        hosted.commands.setContent(carveToProseMirror(mapped, { engine, mapping }))
+        hosted.view.dispatch(hosted.state.tr.delete(2, 3))
+        assert.equal(serializeToCarve(hosted.getJSON(), { engine, source: mapped, mapping }), mapped)
     }
     {
         // Bold applied over the extension and the text after it stands around the extension.

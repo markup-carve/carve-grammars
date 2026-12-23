@@ -40,7 +40,7 @@ export function markerLayouts(layout, offsets) {
  * edited block. Ranges are UTF-8 bytes of the input (C2-L-012); `offsets` maps them to string indexes.
  */
 function sliced(layout, offsets) {
-    if (layout.encoding !== 'utf-8' || layout.bom) return layout;
+    if (layout.encoding !== 'utf-8') return layout;
     let base = Infinity;
     let end = 0;
     for (const { startOffset, endOffset } of layout.nodes) {
@@ -51,7 +51,8 @@ function sliced(layout, offsets) {
     const to = offsets.get(end);
     if (from === undefined || to === undefined) return layout;
     const nodes = layout.nodes.map((entry) => ({ ...entry, startOffset: entry.startOffset - base, endOffset: entry.endOffset - base }));
-    return { ...layout, source: layout.source.slice(from, to), nodes };
+    // A byte order mark counts in the offsets, and stands before the first block.
+    return { ...layout, bom: layout.bom && base === 0, source: layout.source.slice(from, to), nodes };
 }
 
 /** Whether `node` is or holds a list, whose markers `numberedMarkers` repairs. */
@@ -141,11 +142,19 @@ function markerChain(line) {
 
 const isDecimal = ({ raw }) => /^(?:\d+\.|\.)$/.test(raw);
 
+const quotesBefore = (raw, column) => raw.slice(0, column).split('>').length - 1;
+
+/** The column of the first text in `raw` behind `quotes` quote marks, or undefined on a line that is blank there. */
+function textColumn(raw, quotes) {
+    const column = new RegExp(`^(?: *>){0,${quotes}} *`).exec(raw)[0].length;
+    return column === raw.length ? undefined : column;
+}
+
 /** `raw` with each open item's change of marker width applied at that item's column, behind any quote marks. */
 function shifted(raw, open) {
     let out = raw;
     // Innermost first: its column lies right of the outer ones, which its change leaves in place.
-    for (const [column, extra] of [...open].reverse()) {
+    for (const { column, extra } of [...open].reverse()) {
         const head = out.slice(0, column);
         // A lazy line, or one that ends before the column, is not indented to the item.
         if (extra === 0 || head.length < column || !/^[ >]*$/.test(head) || out.length === column) continue;
@@ -159,16 +168,21 @@ function respelled(raw, items, state, noStartLine) {
     const { open, next } = state;
     const startLine = noStartLine ? null : /^( *)\{start=(\d+)\}$/.exec(raw);
     const indent = startLine?.[1].length ?? items[0]?.column;
-    // Text at or left of an item's marker is outside that item: it ends there, and so does its list.
-    const edge = indent ?? (/^[ >]*$/.test(raw) ? undefined : /^(?: *>)* */.exec(raw)[0].length);
-    if (edge !== undefined) {
-        while (open.length > 0 && open[open.length - 1][0] >= edge) open.pop();
-        for (const deeper of [...next.keys()]) if (indent === undefined ? deeper >= edge : deeper > edge) next.delete(deeper);
+    // Text at or left of an item's marker, a quote beside the item included, is outside that item: it ends there, and so does its list.
+    const reached = ({ column, quotes }) => {
+        const text = textColumn(raw, quotes);
+        return text !== undefined && text <= column;
+    };
+    while (open.length > 0 && reached(open[open.length - 1])) open.pop();
+    for (const [column, { quotes }] of [...next]) {
+        // The list goes on only where the line's own text starts with its next item: behind another marker it is a new list.
+        const goesOn = textColumn(raw, quotes) === column && (column === indent || items.some((item) => item.column === column));
+        if (!goesOn && reached({ column, quotes })) next.delete(column);
     }
     const line = shifted(raw, open);
     if (startLine !== null) {
         if (state.spelled === null) {
-            next.set(indent, Number(startLine[2]));
+            next.set(indent, { number: Number(startLine[2]), quotes: 0 });
             return null;
         }
         // A start line stays only where the source's own marker does not carry the number.
@@ -177,23 +191,23 @@ function respelled(raw, items, state, noStartLine) {
     let out = line;
     let moved = line.length - raw.length;
     for (const { column, raw: marker } of items) {
-        const spelling = isDecimal({ raw: marker }) ? spellingAt(state, column, marker) : marker;
+        const spelling = isDecimal({ raw: marker }) ? spellingAt(state, column, marker, quotesBefore(raw, column)) : marker;
         if (!isDecimal({ raw: marker })) next.delete(column);
         out = out.slice(0, column + moved) + spelling + out.slice(column + moved + marker.length);
-        open.push([column, spelling.length - marker.length]);
+        open.push({ column, extra: spelling.length - marker.length, quotes: quotesBefore(raw, column) });
         moved += spelling.length - marker.length;
     }
     return out;
 }
 
 /** The marker of the next decimal item at `column`: the source's own where it says the same, or the count of its list from the number the writer gave its first item. */
-function spellingAt(state, column, written) {
+function spellingAt(state, column, written, quotes) {
     if (state.spelled !== null) {
         const old = state.spelled[state.at++];
         return old;
     }
-    const number = state.next.get(column) ?? (written === '.' ? 1 : Number.parseInt(written, 10));
-    state.next.set(column, number + 1);
+    const number = state.next.get(column)?.number ?? (written === '.' ? 1 : Number.parseInt(written, 10));
+    state.next.set(column, { number: number + 1, quotes });
     return `${number}.`;
 }
 

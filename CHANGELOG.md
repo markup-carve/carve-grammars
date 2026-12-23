@@ -6,6 +6,11 @@ All notable changes to `carve-grammars` are documented here.
 
 ### Fixes
 
+- Tiptap kit: editing an item of a nested numbered list keeps its number (`01.`) and the untouched blocks when a quote follows the list.
+- Tiptap kit: an edit that would put an inline extension directly behind a mention, a tag or a symbol is refused, as it is behind a word. The save failed before.
+- Tiptap kit: text inserted before an inline extension stays outside it when the same command also changes the block type.
+- Tiptap kit: with a host mark mapping, typing before a link that holds only a comment is no longer refused when an inline extension follows the link.
+- Tiptap kit: saving a document with a byte order mark and many edited blocks no longer hands the whole source to the writer for each block.
 - The Prism, highlight.js and TextMate grammars highlight a line with many single-letter or Roman numeral list markers quickly. Which markers are matched is unchanged.
 - The TextMate grammars keep the scopes of a quoted line with about twenty or more such markers. The regex engine gave up on the line before and left it uncolored.
 - Tiptap kit: switching a tab or code group panel moves a selection out of the panel it hides, so the next edit no longer changes unseen text. The add, remove and move buttons do the same.
