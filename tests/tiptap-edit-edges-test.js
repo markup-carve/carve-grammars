@@ -142,6 +142,16 @@ assert.equal(typed(':cite[a]\n', (texts) => texts[0].pos, '('), '(:cite[a]\n')
 // A marker the writer spells wider or narrower than the source moves the item's later lines by the difference,
 // at the item's column behind its quote marks; an added item counts on from the list's own first number.
 assert.equal(typed('1. a\n. b\n  more\n', (texts) => atEnd(texts[0]), '!'), '1. a!\n. b\n  more\n')
+// A nested list on the line of a new outer item counts from its own start.
+for (const [open, second] of [['- ', '- '], ['> - ', '> - ']]) {
+    const source = `${open}1. a\n`
+    editor.commands.setContent(carveToProseMirror(source, { engine }))
+    const json = editor.getJSON()
+    const list = open === '- ' ? json.content[0] : json.content[0].content[0]
+    list.content.push(JSON.parse(JSON.stringify(list.content[0]).replace('"text":"a"', '"text":"c"')))
+    assert.equal(serializeToCarve(json, { engine, source }), `${source}${second}1. c\n`)
+}
+
 // A quote beside the item ends it, and one inside it moves with it.
 for (const sibling of ['> tail', '> 1. x', '> > tail']) {
     for (const [open, inner] of [['- ', '  '], ['> - ', '>   ']]) {

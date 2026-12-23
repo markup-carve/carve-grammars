@@ -175,7 +175,9 @@ function respelled(raw, items, state, noStartLine) {
     };
     while (open.length > 0 && reached(open[open.length - 1])) open.pop();
     for (const [column, { quotes }] of [...next]) {
-        if (column !== indent && !items.some((item) => item.column === column) && reached({ column, quotes })) next.delete(column);
+        // The list goes on only where the line's own text starts with its next item: behind another marker it is a new list.
+        const goesOn = textColumn(raw, quotes) === column && (column === indent || items.some((item) => item.column === column));
+        if (!goesOn && reached({ column, quotes })) next.delete(column);
     }
     const line = shifted(raw, open);
     if (startLine !== null) {

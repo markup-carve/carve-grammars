@@ -137,7 +137,7 @@ function gluedAtEdges(block, from, to) {
         if (glued) return;
         // A comment counts as nothing (C2-I-026), unless it is where an extension opens.
         if (node.type.name === 'carveInline' && isBracedComment(node.attrs.carve) && (extensionOf(node) === undefined || extensionOf(node).isInSet(previous?.marks ?? []))) {
-            passed = [...passed, ...node.marks];
+            passed.push(...node.marks);
             return;
         }
         const extension = extensionOf(node);
