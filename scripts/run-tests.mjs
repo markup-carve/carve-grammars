@@ -21,6 +21,7 @@ for (const file of [
     'tests/prism-hljs-differential-test.js',
     'tests/prism-quoted-comment-test.js',
     'tests/prism-hljs-long-line-time-test.js',
+    'tests/prism-hljs-list-marker-line-test.js',
     'tests/prism-hljs-snippet-test.js',
     'tests/hljs-call-order-test.js',
     'tests/hljs-resume-index-test.js',
