@@ -1,10 +1,11 @@
 import { createStyleTag } from '@tiptap/core';
 import { DOMSerializer } from '@tiptap/pm/model';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 
 /*
  * The label bar on tab sets (`::: tabs`) and code groups (`::: code-group`): switch, rename, add, remove
- * and reorder panels. Switching is view-local (`data-active`, no transaction); the edits are transactions,
- * so they reach the document and the undo history.
+ * and reorder panels. Switching is view-local (`data-active`), except that a selection in the panel it hides moves
+ * to the panel it shows; the edits are transactions, so they reach the document and the undo history.
  */
 
 const KINDS = ['tabset', 'codegroup'];
@@ -125,6 +126,21 @@ export function panelKind(node) {
     return null;
 }
 
+/** The position of the first node in `node` at `pos` that passes `test` and that no panel bar in it hides, or null. `titles` includes the titles of the sets in it. */
+function findShown(view, node, pos, test, titles = false) {
+    if (test(node)) return pos;
+    if (node.isTextblock || node.isAtom) return null;
+    const shown = node.type.name === 'carveDiv' && panelKind(node) !== null ? view.nodeDOM(pos)?.getAttribute?.('data-active-child') ?? null : null;
+    let at = pos + 1;
+    for (let index = 0; index < node.childCount; index++) {
+        const child = node.child(index);
+        const found = shown === null || shown === String(index) || (titles && index < panelOffset(node)) ? findShown(view, child, at, test, titles) : null;
+        if (found !== null) return found;
+        at += child.nodeSize;
+    }
+    return null;
+}
+
 function defaultView(node) {
     return DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
 }
@@ -174,6 +190,34 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         let pos = getPos() + 1;
         for (let at = 0; at < index; at++) pos += current.child(at).nodeSize;
         return pos;
+    };
+    // The set's own title stays visible, so a selection in it is not one the panels hold.
+    const holdsSelection = () => {
+        if (!editable()) return false;
+        const { from, to } = editor.state.selection;
+        return from > getPos() && to > childPos(panelOffset(current)) && to < getPos() + current.nodeSize;
+    };
+    /**
+     * Show panel `index`. A selection the set `held` moves there unless it is there already, so the next edit does
+     * not change unseen text. An edit of the panels can map it out of the set: ask `holdsSelection` before the edit.
+     */
+    const show = (index, held = holdsSelection()) => {
+        setActive(index);
+        if (!held) return;
+        const { state, view } = editor;
+        const { from, to } = state.selection;
+        const at = childPos(activeIndex() + panelOffset(current));
+        const panel = current.maybeChild(activeIndex() + panelOffset(current));
+        const end = at + (panel?.nodeSize ?? 0);
+        if (panel === null || (from >= at && to <= end)) return;
+        const title = titleOf(panel) === null ? null : panel.firstChild;
+        const body = (child) => child.isTextblock && child !== title;
+        const text = findShown(view, panel, at, body) ?? findShown(view, panel, at, body, true) ?? (title === null ? null : at + 1);
+        const atom = text === null ? findShown(view, panel, at, (child) => child.isAtom && NodeSelection.isSelectable(child)) : null;
+        if (text === null && atom === null) return;
+        const selection = text === null ? NodeSelection.create(state.doc, atom) : TextSelection.create(state.doc, text + 1);
+        // Tiptap adds its trailing paragraph on any transaction; a switch leaves the document alone.
+        view.dispatch(state.tr.setSelection(selection).setMeta('skipTrailingNode', true));
     };
     // No `.focus()`: it would pull the caret out of the bar, and Tiptap schedules it through requestAnimationFrame.
     const run = (edit) => {
@@ -249,25 +293,28 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         right: () => move(1),
         add: () => {
             const index = count();
+            const held = holdsSelection();
             run(({ tr, state, node, pos }) => {
                 tr.insert(pos + 1 + node.content.size, spec.newPanel(state.schema, index));
                 return true;
             });
-            setActive(index);
+            show(index, held);
         },
         // A container with no panel is no smaller container: the last one stays.
         remove: () => {
             if (count() <= 1) return;
             const index = activeIndex();
+            const held = holdsSelection();
             run((props) => removePanel({ ...props, index: props.panel(index) }));
-            setActive(Math.min(index, count() - 1));
+            show(Math.min(index, count() - 1), held);
         },
     };
     const move = (by) => {
         const index = activeIndex();
         if (index + by < 0 || index + by >= count()) return;
+        const held = holdsSelection();
         run((props) => movePanel({ ...props, from: props.panel(index), to: props.panel(index + by) }));
-        setActive(index + by);
+        show(index + by, held);
     };
     const controls = document.createElement('span');
     controls.className = `${prefix}-controls`;
@@ -293,14 +340,14 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         const action = event.target.closest?.('[data-action]')?.dataset.action;
         if (action !== undefined) actions[action]();
         const tab = tabOf(event);
-        if (tab !== null) setActive(Number(tab.dataset.index));
+        if (tab !== null) show(Number(tab.dataset.index));
     });
     bar.addEventListener('keydown', (event) => {
         const tab = tabOf(event);
         const next = tab === null ? null : keyTarget(event.key, Number(tab.dataset.index));
         if (next === null) return;
         event.preventDefault();
-        setActive(next);
+        show(next);
         bar.querySelectorAll('[role="tab"]')[next]?.focus();
     });
     bar.addEventListener('dblclick', (event) => {

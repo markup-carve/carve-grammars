@@ -13,6 +13,7 @@ All notable changes to `carve-grammars` are documented here.
 - Tiptap kit: saving a document with a byte order mark and many edited blocks no longer hands the whole source to the writer for each block.
 - The Prism, highlight.js and TextMate grammars highlight a line with many single-letter or Roman numeral list markers quickly. Which markers are matched is unchanged.
 - The TextMate grammars keep the scopes of a quoted line with about twenty or more such markers. The regex engine gave up on the line before and left it uncolored.
+- Tiptap kit: switching a tab or code group panel moves a selection out of the panel it hides, so the next edit no longer changes unseen text. The add, remove and move buttons do the same.
 
 ## [0.2.9] - 2026-12-19
 
