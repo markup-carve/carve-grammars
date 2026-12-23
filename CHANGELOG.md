@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- The Prism and highlight.js grammars highlight a line with many single-letter or Roman numeral list markers quickly. Which markers are matched is unchanged.
+
 ## [0.2.9] - 2026-12-19
 
 Comments, raw blocks and figure media get their own nodes in the Tiptap kit, many more edited links and images save, and the grammars color fence and div attribute blocks.
