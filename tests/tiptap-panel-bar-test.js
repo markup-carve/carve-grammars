@@ -275,4 +275,18 @@ press(doc.all('.carve-tabset-tab')[1])
 assert.equal(parentText(doc), 'Beta')
 doc.destroy()
 
+// A panel that opens with a bibliography or a list in a list: the cursor goes to the body text, not into a key or the empty line before the inner list.
+for (const [body, expected] of [
+    ['::: references\n:: doe\n: Doe, 2020.\n:::\n\nBeta', 'Beta'],
+    ['- - Beta', 'Beta'],
+    [':: term\n: Beta', 'Beta'],
+    ['::: references\n:: doe\n: Doe, 2020.\n:::', 'doe'],
+]) {
+    doc = mount(`::::: tabs\n:::: tab "First"\nAlpha\n::::\n\n:::: tab "Second"\n${body}\n::::\n:::::\n`)
+    cursorIn(doc, 'Alpha')
+    press(doc.all('.carve-tabset-tab')[1])
+    assert.equal(parentText(doc), expected, body)
+    doc.destroy()
+}
+
 console.log('✓ Tab sets and code groups have an editing bar')

@@ -35,6 +35,16 @@ assert.equal(typed('- 1. Body\n', (texts) => atEnd(texts[0]), '!'), '- 1. Body!\
 assert.equal(typed(':cite[a]\n', (texts) => texts[0].pos, 'x'), ':cite[a]\n')
 assert.equal(typed(':cite[a]\n', (texts) => texts[0].pos, '('), '(:cite[a]\n')
 
+// A letter or a digit right before a symbol, a mention or a tag makes the form text (C2-I-090): refused. Other characters stay.
+for (const form of [':smile:', '@mark', '#tag']) {
+    const source = `see ${form} ok\n`
+    const before = (texts) => atEnd(texts[0])
+    for (const char of ['z', '7', 'é']) assert.equal(typed(source, before, char), source, `${char} before ${form}`)
+    assert.equal(typed(source, before, '('), `see (${form} ok\n`)
+    assert.equal(typed(source, before, 'z '), `see z ${form} ok\n`)
+    assert.equal(typed(source, (texts) => texts[1].pos, '!'), `see ${form}! ok\n`)
+}
+
 // Ordered markers behind other markers, at three edit points: the source with the typed character, nothing else changed.
 {
     const OPENERS = ['- ', '* ', '> ', '1. ', 'a) ']

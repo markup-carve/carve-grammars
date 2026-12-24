@@ -1,5 +1,6 @@
 import { restoreHeaders } from './table-headers.js';
 import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror, withRole } from './tree.js';
+import { cellBreakEntries } from './cell-breaks.js';
 import { RUN_LAYOUT, holdsList, itemStarts, listShapes, markerLayouts, numberedMarkers } from './edited-markers.js';
 
 function requireEngine(engine, names) {
@@ -91,9 +92,11 @@ function stringOffsets(source) {
     return map;
 }
 
-/** Writer layout that names the data tables and fenced quotes among `children`, or null without one. */
+/** Writer layout that names the data tables, the fenced quotes and the line breaks in cells among `children`, or null without one. */
 function formatLayout(formats, children, version = 2) {
     const nodes = formatsIn(children, formats).map(([path, format]) => ({ path: `/children${path}`, ...(format === 'fenced' ? { fenced: true } : { sourceFormat: format }), startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 }));
+    const breaks = cellBreakEntries(children, formats);
+    if (breaks.length > 0) return { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes: mergedEntries([...nodes, ...breaks]) };
     return nodes.length > 0 ? { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes } : null;
 }
 
@@ -106,13 +109,16 @@ function overriding(engine, methods) {
     return { ...own, ...methods };
 }
 
-/** Layout entries with one entry per path: the format fields of an `own` entry join the entry for its path. */
+/** Layout entries with one entry per path: the fields of an `own` entry, which says what the edited tree holds, join the entry for its path. */
 function mergedEntries(nodes) {
     const byPath = new Map();
     for (const { own, ...entry } of nodes) {
         const known = byPath.get(entry.path);
         if (known === undefined) byPath.set(entry.path, entry);
-        else if (own) byPath.set(entry.path, { ...known, ...(entry.fenced ? { fenced: true } : { sourceFormat: entry.sourceFormat }) });
+        else if (own) {
+            const { startOffset: _start, endOffset: _end, blankLinesBefore: _before, blankLinesAfter: _after, ...facts } = entry;
+            byPath.set(entry.path, { ...known, ...facts });
+        }
     }
     // C2-L-011: entries in document order, child indexes compared as numbers.
     const order = (path) => path.split('/').map((part) => (/^\d+$/.test(part) ? Number(part) : part));
@@ -125,7 +131,7 @@ function mergedEntries(nodes) {
     });
 }
 
-/** `engine` with a `write` that keeps the CSV or TSV tables and fenced quotes of `formats`, which the tree alone does not tell from others. */
+/** `engine` with a `write` that keeps the CSV or TSV tables and fenced quotes of `formats`, which the tree alone does not tell from others, and line breaks in cells. */
 function keepingFormats(engine, formats) {
     return overriding(engine, { write(document, settings) {
         if (settings?.layout?.[RUN_LAYOUT] === true) {
@@ -842,7 +848,7 @@ export function serializeToCarve(doc, options = {}) {
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats, loaded });
     const settings = { ...options, loaded, renamed: new Map() };
     tightenLists(tree);
-    const engine = formats.size > 0 ? keepingFormats(given, formats) : given;
+    const engine = formats.size > 0 || cellBreakEntries(tree.children, formats).length > 0 ? keepingFormats(given, formats) : given;
     if (explicit.size) {
         const writer = overriding(engine, { write(document, settings) {
             const write = () => engine.write(document, settings);
