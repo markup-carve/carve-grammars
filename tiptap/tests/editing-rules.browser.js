@@ -247,6 +247,12 @@ check('| a\\ |\n+ [xy]{#foo .x} |\n', ({ positions, select, copy, paste }) => {
     select('a');
     paste(...copied);
 }, '| a[x]{.x}\\ |\n+ [xy]{#foo .x} |\n');
+check('| [target]{#foo .x} |\n', ({ positions, commands, view }) => {
+    const mark = view.state.doc.nodeAt(positions('text', 'target')[0]).marks[0];
+    const { schema } = view.state;
+    const at = positions('text', 'target')[0];
+    commands.command(({ tr }) => Boolean(tr.insert(at, [schema.text('x', [mark]), schema.nodes.hardBreak.create(), schema.text('y', [mark]), schema.text(' z ')])));
+}, '| [x]{.x}\\ |\n+ [y]{.x} z [target]{#foo .x} |\n');
 check('| xy |\n', ({ positions, commands, paste }) => {
     commands.setTextSelection(positions('text', 'xy')[0] + 1);
     paste('<p><br>b<br><br></p>');
