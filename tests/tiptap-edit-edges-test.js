@@ -35,6 +35,65 @@ assert.equal(typed('- 1. Body\n', (texts) => atEnd(texts[0]), '!'), '- 1. Body!\
 assert.equal(typed(':cite[a]\n', (texts) => texts[0].pos, 'x'), ':cite[a]\n')
 assert.equal(typed(':cite[a]\n', (texts) => texts[0].pos, '('), '(:cite[a]\n')
 
+// A letter or a digit right before a symbol, a mention or a tag makes the form text (C2-I-090): refused. Other characters stay.
+for (const form of [':smile:', '@mark', '#tag']) {
+    const source = `see ${form} ok\n`
+    const before = (texts) => atEnd(texts[0])
+    for (const char of ['z', '7', 'é']) assert.equal(typed(source, before, char), source, `${char} before ${form}`)
+    assert.equal(typed(source, before, '('), `see (${form} ok\n`)
+    assert.equal(typed(source, before, 'z '), `see z ${form} ok\n`)
+    assert.equal(typed(source, (texts) => texts[1].pos, '!'), `see ${form}! ok\n`)
+}
+
+// Once the space before such a form is deleted, the join does not block typing elsewhere in the paragraph, nor right before the form.
+for (const [text, at] of [['!', 'end'], ['z', 'end'], ['z', 'join']]) {
+    const source = 'see @mark ok\n'
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
+    editor.view.dispatch(editor.state.tr.delete(4, 5))
+    const pos = at === 'end' ? editor.state.doc.content.size - 1 : 4
+    editor.view.dispatch(editor.state.tr.insertText(text, pos))
+    assert.equal(editor.state.doc.textBetween(0, editor.state.doc.content.size, '', '@'), at === 'end' ? `see@ ok${text}` : `see${text}@ ok`)
+    editor.destroy()
+}
+
+// Several edits in one transaction: each join is looked up where it stood before all of them.
+for (const [steps, expected, removed] of [
+    [[[5, 'z'], ['end', '1234567890']], 'see @ ok'],
+    [[[1, 'abc '], ['end', '!']], 'abc see @ ok!'],
+    [[[1, 'abc '], ['end', '!']], 'abc see@ ok!', true],
+    [[['end', '1234567890'], [1, 'x ']], 'x see@ ok1234567890', true],
+    [[[1, 'abc '], [9, 'z'], ['end', '!']], 'see @ ok'],
+]) {
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror('see @mark ok\n', { engine }) })
+    if (removed) editor.view.dispatch(editor.state.tr.delete(4, 5))
+    const tr = editor.state.tr
+    for (const [at, text] of steps) tr.insertText(text, at === 'end' ? tr.doc.content.size - 1 : at)
+    editor.view.dispatch(tr)
+    assert.equal(editor.state.doc.textBetween(0, editor.state.doc.content.size, '', '@'), expected, JSON.stringify(steps))
+    editor.destroy()
+}
+
+// An atom inserted where a join was is a new one.
+{
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror('see @mark ok\n', { engine }) })
+    editor.view.dispatch(editor.state.tr.delete(4, 5))
+    const before = editor.getJSON()
+    const { schema } = editor.state
+    const other = schema.nodes.carveInline.create({ carve: { type: 'mention', target: 'other' } })
+    editor.view.dispatch(editor.state.tr.insert(4, [other, schema.text(' ')]).insertText('z', 4))
+    assert.deepEqual(editor.getJSON(), before)
+    editor.destroy()
+}
+
+// A join whose letter is replaced stays an old one.
+{
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror('see @mark ok\n', { engine }) })
+    editor.view.dispatch(editor.state.tr.delete(4, 5))
+    editor.view.dispatch(editor.state.tr.delete(3, 4).insertText('y', 3))
+    assert.equal(editor.state.doc.textBetween(0, editor.state.doc.content.size, '', '@'), 'sey@ ok')
+    editor.destroy()
+}
+
 // Ordered markers behind other markers, at three edit points: the source with the typed character, nothing else changed.
 {
     const OPENERS = ['- ', '* ', '> ', '1. ', 'a) ']

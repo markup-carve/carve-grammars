@@ -1,7 +1,9 @@
 // Edits at the start of an inline extension (`:cite[a]`). At the start of a line ProseMirror gives typed text the
 // marks of the text after it, so a word typed before a citation would join its key; and no edit may leave a letter,
-// a digit or a symbol's colon right before the sigil, which no source can spell.
+// a digit or a symbol's colon right before the sigil, which no source can spell. Typing may not put a letter or
+// a digit before a symbol, a mention or a tag either.
 import * as History from '@tiptap/pm/history';
+import { Mark } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
 import { proseMirrorToTree } from './tree.js';
 
@@ -10,6 +12,7 @@ const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? ((t
 const WORD = /[\p{L}\p{N}]$/u;
 const extensionOf = (node) => node?.marks.find((mark) => mark.type.name === 'carveInlineExtension');
 const isExtensionAtom = (node) => node.type.name === 'carveInline' && node.attrs.carve?.type === 'inline_extension';
+const isSigilAtom = (node) => node.type.name === 'carveInline' && ['symbol', 'mention', 'tag'].includes(node.attrs.carve?.type);
 const isBracedComment = (node) => node?.type === 'comment' && node.form === 'braced';
 
 /** Whether the source of the tree node `node` ends in a character that a sigil cannot follow (C2-I-090, C2-I-129). */
@@ -71,13 +74,44 @@ export function gluesToExtension(tr) {
     const start = tr.before.content.findDiffStart(doc.content);
     if (start === null) return false;
     const end = Math.max(start, tr.before.content.findDiffEnd(doc.content)?.b ?? start);
+    // Deleting the space before a symbol, a mention or a tag stays the author's choice: it is saved as text.
+    const types = typed(tr) && tr.steps.some((step) => step.slice?.size > 0 && step.slice.content.content.every((node) => node.isText));
+    // A join that was there before does not block the edit.
+    const back = tr.mapping.invert();
+    const joinedBefore = (at) => {
+        const old = back.mapResult(at);
+        // An atom that this transaction inserted.
+        if (old.deleted) return false;
+        const $old = tr.before.resolve(old.pos);
+        return joinedAtoms($old.parent).some(({ offset }) => offset === $old.parentOffset);
+    };
     let glued = false;
     doc.nodesBetween(Math.max(0, start - 1), Math.min(doc.content.size, end + 1), (node, pos) => {
         if (glued || !node.isTextblock) return !glued;
-        glued = holdsExtension(node) && gluedInBlock(node, Math.max(start, pos + 1) - pos - 1, Math.min(end, pos + node.nodeSize - 1) - pos - 1);
+        glued = (types && joinedAtoms(node).some(({ after, offset }) => pos + 1 + offset >= start && pos + 1 + after <= end && !joinedBefore(pos + 1 + offset))) || holdsExtension(node) && gluedInBlock(node, Math.max(start, pos + 1) - pos - 1, Math.min(end, pos + node.nodeSize - 1) - pos - 1);
         return false;
     });
     return glued;
+}
+
+/**
+ * The symbols, mentions and tags in `block` by `offset`, each with the end `after` of the node before it, that stand right behind a letter or a digit, which makes them text
+ * (C2-I-090). The editor nodes decide: the kit's tree of the block holds the text already. A mark that opens or closes
+ * between them stands there with its delimiter.
+ */
+function joinedAtoms(block) {
+    let previous = null;
+    let after = 0;
+    const joined = [];
+    block.forEach((node, offset) => {
+        const data = node.attrs.carve;
+        if (node.type.name === 'carveInline' && isBracedComment(data)) return;
+        if (isSigilAtom(node) && previous !== null && Mark.sameSet(previous.marks, node.marks)
+            && (previous.isText ? WORD.test(previous.text) : previous.type.name === 'carveInline' && previous.attrs.carve?.type !== 'symbol' && endsInWord(previous.attrs.carve))) joined.push({ after, offset });
+        previous = node;
+        after = offset + node.nodeSize;
+    });
+    return joined;
 }
 
 /** Whether `block` holds an inline extension, as a mark on its text or as an atom. */

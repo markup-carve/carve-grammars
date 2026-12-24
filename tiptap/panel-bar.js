@@ -126,17 +126,32 @@ export function panelKind(node) {
     return null;
 }
 
-/** The position of the first node in `node` at `pos` that passes `test` and that no panel bar in it hides, or null. `titles` includes the titles of the sets in it. */
-function findShown(view, node, pos, test, titles = false) {
-    if (test(node)) return pos;
+/**
+ * Whether a cursor in the textblock `node` types body text: not a term, a title, a caption or the bare paragraph of a
+ * block image, and not the empty paragraph the kit puts first in a list item that starts with another block.
+ */
+function isBodyText(node, parent, index) {
+    if (!['paragraph', 'heading'].includes(node.type.name) || ['image', 'math'].includes(node.attrs.carve?.role)) return false;
+    return node.content.size > 0 || index > 0 || parent?.childCount === 1 || !['listItem', 'taskItem'].includes(parent?.type.name);
+}
+
+const isBibliography = (node) => node.attrs.carve?.kind === 'references';
+
+/**
+ * The position of the first node in `node` at `pos` that passes `test` and that no panel bar in it hides, or null.
+ * `titles` includes the titles of the sets in it, and `skip` names the nodes it does not look into.
+ */
+function findShown(view, node, pos, test, titles = false, skip = () => false, parent = null, index = 0) {
+    if (skip(node)) return null;
+    if (test(node, parent, index)) return pos;
     if (node.isTextblock || node.isAtom) return null;
     const shown = node.type.name === 'carveDiv' && panelKind(node) !== null ? view.nodeDOM(pos)?.getAttribute?.('data-active-child') ?? null : null;
     let at = pos + 1;
-    for (let index = 0; index < node.childCount; index++) {
-        const child = node.child(index);
-        const found = shown === null || shown === String(index) || (titles && index < panelOffset(node)) ? findShown(view, child, at, test, titles) : null;
+    for (let child = 0; child < node.childCount; child++) {
+        const inner = node.child(child);
+        const found = shown === null || shown === String(child) || (titles && child < panelOffset(node)) ? findShown(view, inner, at, test, titles, skip, node, child) : null;
         if (found !== null) return found;
-        at += child.nodeSize;
+        at += inner.nodeSize;
     }
     return null;
 }
@@ -212,7 +227,7 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         if (panel === null || (from >= at && to <= end)) return;
         const title = titleOf(panel) === null ? null : panel.firstChild;
         const body = (child) => child.isTextblock && child !== title;
-        const text = findShown(view, panel, at, body) ?? findShown(view, panel, at, body, true) ?? (title === null ? null : at + 1);
+        const text = findShown(view, panel, at, isBodyText, false, isBibliography) ?? findShown(view, panel, at, body) ?? findShown(view, panel, at, body, true) ?? (title === null ? null : at + 1);
         const atom = text === null ? findShown(view, panel, at, (child) => child.isAtom && NodeSelection.isSelectable(child)) : null;
         if (text === null && atom === null) return;
         const selection = text === null ? NodeSelection.create(state.doc, atom) : TextSelection.create(state.doc, text + 1);
