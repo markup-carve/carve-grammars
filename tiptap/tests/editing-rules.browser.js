@@ -59,8 +59,10 @@ const nested = '> ![a](a.png)\n> ^ Inner\n^ Outer\n';
 for (const source of ['| X |\n', '|= X |\n', '::: note "X"\nBody\n:::\n', ':: X\n: Body\n', '![a](a.png)\n^ X\n']) {
     check(source, ({ select, commands, key }) => {
         select('X');
-        key('Enter', true);
-        commands.setHardBreak();
+        if (!source.startsWith('|')) {
+            key('Enter', true);
+            commands.setHardBreak();
+        }
         commands.toggleBlockquote();
         commands.toggleHeading({ level: 2 });
         commands.toggleBulletList();
@@ -85,7 +87,7 @@ check('|= A |= B |\n| a | b |\n', ({ select, paste }) => {
 check('| 1 |\n', ({ select, paste }) => {
     select('1');
     paste('<p>Eins<br><a href="https://example.com">Link</a> <img src="x.png" alt="X"></p><p>Zwei</p>');
-}, '| 1Eins [Link](https://example.com) ![X](x.png) Zwei |\n');
+}, '| 1Eins\\ |\n+ [Link](https://example.com) ![X](x.png) Zwei |\n');
 check('::: note "News"\nBody\n:::\n', ({ select, paste }) => {
     select('News');
     paste('<table><tr><td>X</td><td>Y</td></tr></table>');
@@ -93,7 +95,7 @@ check('::: note "News"\nBody\n:::\n', ({ select, paste }) => {
 check('Here\n', ({ select, paste }) => {
     select('Here');
     paste('<table><tr><td>First<br>Second</td><td><p>Eins</p><p>Zwei</p></td></tr></table>');
-}, 'Here\n\n| First Second | Eins Zwei |\n');
+}, 'Here\n\n| First\\ | Eins Zwei |\n+ Second | |\n');
 check(figure + '\n|= A |\n| 1 |\n', ({ select, key, commands }) => {
     select('Author');
     key('Enter');
@@ -205,7 +207,31 @@ check('| a | b |\n', ({ positions, commands, paste }) => {
 check('| a |\n', ({ select, paste }) => {
     select('a');
     paste('<table><tr><td>One<br>Two</td><td>Three</td></tr></table>');
-}, '| One Two | Three |\n');
+}, '| One\\ | Three |\n+ Two | |\n');
+// A cell takes line breaks. Each starts a continuation row, outside every mark.
+for (const [source, expected] of [['| X | y |\n', '| X\\ | y |\n+ Z | |\n'], ['|= X |\n', '|= X\\ |\n+ Z |\n'], ['| *X* | y |\n', '| *X*\\ | y |\n+ *Z* | |\n'], ['| [X](u) |\n', '| [X](u)\\ |\n+ Z |\n']]) {
+    check(source, ({ select, key, commands, view }) => {
+        select('X');
+        key('Enter', true);
+        view.dispatch(view.state.tr.insertText('Z'));
+    }, expected);
+}
+check('| ab | y |\n', ({ positions, key, commands }) => {
+    commands.setTextSelection(positions('text', 'ab')[0] + 1);
+    key('Enter', true);
+    commands.selectParentNode();
+    commands.setTextSelection({ from: positions('text', 'a')[0], to: positions('text', 'b')[0] + 1 });
+    commands.toggleBold();
+}, '| *a*\\ | y |\n+ *b* | |\n');
+check('| a | b |\n', ({ select, paste }) => {
+    select('a');
+    paste('<b>One<br>Two</b><br><br>Three<br>');
+}, '| a{*One*}\\ | b |\n+ *Two*\\ | |\n+ \\ | |\n+ Three | |\n');
+check('| a | b |\n', ({ positions, commands, paste }) => {
+    const [anchorCell, headCell] = positions('tableCell');
+    commands.setCellSelection({ anchorCell, headCell });
+    paste('<p>One<br>Two</p>');
+}, '| One\\ | One\\ |\n+ Two | Two |\n');
 check(':: First\n   second\n: Body\n', ({ select, commands }) => {
     select('second');
     commands.insertContent('!');
