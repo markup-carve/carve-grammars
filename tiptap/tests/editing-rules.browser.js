@@ -240,6 +240,13 @@ check('{table}\n```csv\nA,B\nab,"d\ne"\n```\n', ({ select, commands }) => {
     select('ab', true);
     commands.toggleBold();
 }, '|= A |= B |\n| *ab* | d\\ |\n+ | e |\n');
+// A copy pasted in front of the original leaves it its id.
+check('| a\\ |\n+ [xy]{#foo .x} |\n', ({ positions, select, copy, paste }) => {
+    const from = positions('text', 'xy')[0];
+    const copied = copy(from, from + 1);
+    select('a');
+    paste(...copied);
+}, '| a[x]{.x}\\ |\n+ [xy]{#foo .x} |\n');
 check('| xy |\n', ({ positions, commands, paste }) => {
     commands.setTextSelection(positions('text', 'xy')[0] + 1);
     paste('<p><br>b<br><br></p>');

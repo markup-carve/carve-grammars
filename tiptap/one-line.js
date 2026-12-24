@@ -81,7 +81,17 @@ function withoutId(mark) {
     return mark.type.create({ ...mark.attrs, carve: rest ? { ...carve, attrs } : carve });
 }
 
-/** A continuation row starts outside every mark: a break in a cell carries none, and a mark it splits keeps its id in front. */
+/** Where the first text with the mark starts, or null. */
+function markStart(doc, mark) {
+    let start = null;
+    doc.descendants((node, pos) => {
+        if (start === null && node.isInline && mark.isInSet(node.marks)) start = pos;
+        return start === null;
+    });
+    return start;
+}
+
+/** A continuation row starts outside every mark: a break in a cell carries none, and of a mark on several rows only the original's first keeps the id. */
 export function repairCellBreaks(transactions, old, state) {
     if (!transactions.some(({ docChanged }) => docChanged)) return null;
     const start = old.doc.content.findDiffStart(state.doc.content);
@@ -90,7 +100,7 @@ export function repairCellBreaks(transactions, old, state) {
     state.doc.nodesBetween(start, Math.max(start, old.doc.content.findDiffEnd(state.doc.content).b), (node, pos) => {
         if (!cells.has(node.type.name)) return !node.isTextblock;
         let row = 0;
-        const owners = [];
+        const parts = [];
         node.descendants((child, offset) => {
             const at = pos + 1 + offset;
             if (child.type.name === 'hardBreak') {
@@ -99,15 +109,24 @@ export function repairCellBreaks(transactions, old, state) {
                 return;
             }
             for (const mark of child.marks.filter(({ attrs }) => attrs.carve?.attrs?.id !== undefined)) {
-                const owner = owners.find(entry => entry.mark.eq(mark));
-                if (!owner) owners.push({ mark, row });
-                else if (owner.row !== row) {
-                    const rest = withoutId(mark);
-                    tr.removeMark(at, at + child.nodeSize, mark);
-                    if (rest) tr.addMark(at, at + child.nodeSize, rest);
-                }
+                const same = parts.find(entry => entry.mark.eq(mark));
+                const part = { row, from: at, to: at + child.nodeSize };
+                if (same) same.at.push(part);
+                else parts.push({ mark, at: [part] });
             }
         });
+        for (const { mark, at } of parts) {
+            if (at.every(part => part.row === at[0].row)) continue;
+            const start = markStart(old.doc, mark);
+            const now = start === null ? null : transactions.reduce((mapped, { mapping }) => mapping.map(mapped), start);
+            const owner = at.find(part => part.from <= now && now < part.to) ?? at[0];
+            const rest = withoutId(mark);
+            for (const { row: line, from, to } of at) {
+                if (line === owner.row) continue;
+                tr.removeMark(from, to, mark);
+                if (rest) tr.addMark(from, to, rest);
+            }
+        }
         return false;
     });
     return tr.docChanged ? tr : null;
