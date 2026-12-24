@@ -674,12 +674,15 @@ function isDelimited(table) {
     });
 }
 
-/** An edit made the table one that only pipes can spell, so loaded spaces go too. */
+/** An edit made the table one that only pipes can spell, so loaded spaces go too, and a line feed in a cell becomes a break. */
 function trimCells(table) {
     for (const row of table.children.flatMap((group) => group.children ?? [])) {
         for (const { children = [] } of row.children ?? []) {
             const [line] = children;
-            if (children.length === 1 && line.type === 'cell_paragraph') line.children = tidyInlines(line.children, line.type);
+            if (children.length !== 1 || line.type !== 'cell_paragraph') continue;
+            const broken = line.children.flatMap((node) => (node.type !== 'text' || !node.value.includes('\n') ? [node]
+                : node.value.split('\n').flatMap((value, at) => [...(at ? [{ type: 'hard_break' }] : []), ...(value ? [{ ...node, value }] : [])])));
+            line.children = tidyInlines(broken, line.type);
         }
     }
 }

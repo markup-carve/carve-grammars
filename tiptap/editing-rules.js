@@ -4,7 +4,7 @@ import * as View from '@tiptap/pm/view';
 import Link from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, copiedText, copySerializer, holdsCells, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
+import { enterLine, lineDepth, copiedText, copySerializer, holdsCells, pasteIntoCells, pasteLine, repairCellBreaks, transformPasted, validLine } from './one-line.js';
 import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineComment, media, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
@@ -286,6 +286,7 @@ export const CarveEditRepairs = Extension.create({
     addProseMirrorPlugins: () => [
         new Plugin({ appendTransaction: repairFigures }),
         new Plugin({ appendTransaction: repairNumbers }),
+        new Plugin({ appendTransaction: repairCellBreaks }),
         new Plugin({ appendTransaction: repairExtensionStarts }),
         anchorPlugin(),
     ],
@@ -423,7 +424,8 @@ export const CarveEditingRules = Extension.create({
     addKeyboardShortcuts() {
         const guarded = () => {
             const { $from } = this.editor.state.selection;
-            return Boolean(lineDepth($from) || figureDepth($from));
+            const depth = lineDepth($from);
+            return Boolean((depth && !$from.node(depth).type.spec.tableRole) || figureDepth($from));
         };
         const remove = () => {
             const { state, view } = this.editor;

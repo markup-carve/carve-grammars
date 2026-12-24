@@ -104,7 +104,7 @@ editor.commands.updateAttributes('carveRawBlock', { value: '<hr>' })
 
 The line of a figure that holds its image or display formula takes no text and no marks. Typing beside the image starts a paragraph before or behind the figure.
 
-The kit refuses edits that Carve cannot hold, such as a new line break in a table cell, a caption, a block title or a definition term, or a letter typed directly before a symbol, a mention, a tag or an inline extension, which would turn it into text. A line break that a loaded table cell has stays, on its continuation row. The kit keeps attributes, ids and task states when lists and quotes are lifted, joined or split. `CarveKit.configure({ editingRules: false })` turns these rules off, along with `alignColumn` and the live labels; the host then has to keep the document writable itself.
+The kit refuses edits that Carve cannot hold, such as a new line break in a caption, a block title or a definition term, or a letter typed directly before a symbol, a mention, a tag or an inline extension, which would turn it into text. In a table cell, Shift+Enter and a pasted `<br>` make a line break, saved as a continuation row. Bold and other marks end before the break and start again after it. The kit keeps attributes, ids and task states when lists and quotes are lifted, joined or split. `CarveKit.configure({ editingRules: false })` turns these rules off, along with `alignColumn` and the live labels; the host then has to keep the document writable itself.
 
 A command over several blocks skips what it cannot change. Bold over a whole document leaves a figure's image or display formula plain, and a heading command leaves captions and table cells alone. An image pasted over a figure's selected image replaces only that image.
 
