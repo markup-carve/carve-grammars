@@ -132,7 +132,7 @@ export function panelKind(node) {
  */
 function isBodyText(node, parent, index) {
     if (!['paragraph', 'heading'].includes(node.type.name) || ['image', 'math'].includes(node.attrs.carve?.role)) return false;
-    return node.content.size > 0 || index > 0 || parent.childCount === 1 || !['listItem', 'taskItem'].includes(parent.type.name);
+    return node.content.size > 0 || index > 0 || parent?.childCount === 1 || !['listItem', 'taskItem'].includes(parent?.type.name);
 }
 
 const isBibliography = (node) => node.attrs.carve?.kind === 'references';

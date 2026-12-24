@@ -45,6 +45,17 @@ for (const form of [':smile:', '@mark', '#tag']) {
     assert.equal(typed(source, (texts) => texts[1].pos, '!'), `see ${form}! ok\n`)
 }
 
+// Once the space before such a form is deleted, the join does not block typing elsewhere in the paragraph, nor right before the form.
+for (const [text, at] of [['!', 'end'], ['z', 'end'], ['z', 'join']]) {
+    const source = 'see @mark ok\n'
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
+    editor.view.dispatch(editor.state.tr.delete(4, 5))
+    const pos = at === 'end' ? editor.state.doc.content.size - 1 : 4
+    editor.view.dispatch(editor.state.tr.insertText(text, pos))
+    assert.equal(editor.state.doc.textBetween(0, editor.state.doc.content.size, '', '@'), at === 'end' ? `see@ ok${text}` : `see${text}@ ok`)
+    editor.destroy()
+}
+
 // Ordered markers behind other markers, at three edit points: the source with the typed character, nothing else changed.
 {
     const OPENERS = ['- ', '* ', '> ', '1. ', 'a) ']

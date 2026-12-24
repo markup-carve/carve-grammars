@@ -289,4 +289,16 @@ for (const [body, expected] of [
     doc.destroy()
 }
 
+// A panel that is an empty paragraph right in the set.
+doc = mount('::: tabs\nOne\n\nTwo\n:::\n')
+{
+    const at = cursorIn(doc, 'Two')
+    doc.editor.view.dispatch(doc.editor.state.tr.delete(at - 1, at + 2))
+    press(doc.all('.carve-tabset-tab')[0])
+    assert.equal(parentText(doc), 'One')
+    press(doc.all('.carve-tabset-tab')[1])
+    assert.equal(parentText(doc), '')
+}
+doc.destroy()
+
 console.log('✓ Tab sets and code groups have an editing bar')

@@ -1,6 +1,7 @@
 // Edits at the start of an inline extension (`:cite[a]`). At the start of a line ProseMirror gives typed text the
 // marks of the text after it, so a word typed before a citation would join its key; and no edit may leave a letter,
-// a digit or a symbol's colon right before the sigil, which no source can spell. The same goes for a letter or a digit before a symbol, a mention or a tag.
+// a digit or a symbol's colon right before the sigil, which no source can spell. Typing may not put a letter or
+// a digit before a symbol, a mention or a tag either.
 import * as History from '@tiptap/pm/history';
 import { Mark } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
@@ -75,31 +76,36 @@ export function gluesToExtension(tr) {
     const end = Math.max(start, tr.before.content.findDiffEnd(doc.content)?.b ?? start);
     // Deleting the space before a symbol, a mention or a tag stays the author's choice: it is saved as text.
     const types = typed(tr) && tr.steps.some((step) => step.slice?.size > 0 && step.slice.content.content.every((node) => node.isText));
+    // A join that was there before does not block the edit.
+    const joinedBefore = (at) => {
+        const $old = tr.before.resolve(at < start ? at : at - (doc.content.size - tr.before.content.size));
+        return joinedAtoms($old.parent).includes($old.parentOffset);
+    };
     let glued = false;
     doc.nodesBetween(Math.max(0, start - 1), Math.min(doc.content.size, end + 1), (node, pos) => {
         if (glued || !node.isTextblock) return !glued;
-        glued = (types && gluedToAtom(node)) || holdsExtension(node) && gluedInBlock(node, Math.max(start, pos + 1) - pos - 1, Math.min(end, pos + node.nodeSize - 1) - pos - 1);
+        glued = (types && joinedAtoms(node).some((offset) => !joinedBefore(pos + 1 + offset))) || holdsExtension(node) && gluedInBlock(node, Math.max(start, pos + 1) - pos - 1, Math.min(end, pos + node.nodeSize - 1) - pos - 1);
         return false;
     });
     return glued;
 }
 
 /**
- * Whether a symbol, a mention or a tag in `block` stands right behind a letter or a digit, which would make it text
+ * The offsets of the symbols, mentions and tags in `block` that stand right behind a letter or a digit, which makes them text
  * (C2-I-090). The editor nodes decide: the kit's tree of the block holds the text already. A mark that opens or closes
  * between them stands there with its delimiter.
  */
-function gluedToAtom(block) {
+function joinedAtoms(block) {
     let previous = null;
-    let glued = false;
-    block.forEach((node) => {
+    const joined = [];
+    block.forEach((node, offset) => {
         const data = node.attrs.carve;
         if (node.type.name === 'carveInline' && isBracedComment(data)) return;
-        glued ||= isSigilAtom(node) && previous !== null && Mark.sameSet(previous.marks, node.marks)
-            && (previous.isText ? WORD.test(previous.text) : previous.type.name === 'carveInline' && previous.attrs.carve?.type !== 'symbol' && endsInWord(previous.attrs.carve));
+        if (isSigilAtom(node) && previous !== null && Mark.sameSet(previous.marks, node.marks)
+            && (previous.isText ? WORD.test(previous.text) : previous.type.name === 'carveInline' && previous.attrs.carve?.type !== 'symbol' && endsInWord(previous.attrs.carve))) joined.push(offset);
         previous = node;
     });
-    return glued;
+    return joined;
 }
 
 /** Whether `block` holds an inline extension, as a mark on its text or as an atom. */
