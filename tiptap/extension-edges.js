@@ -79,7 +79,10 @@ export function gluesToExtension(tr) {
     // A join that was there before does not block the edit.
     const back = tr.mapping.invert();
     const joinedBefore = (at) => {
-        const $old = tr.before.resolve(back.map(at));
+        const old = back.mapResult(at);
+        // An atom that this transaction inserted.
+        if (old.deletedAfter) return false;
+        const $old = tr.before.resolve(old.pos);
         return joinedAtoms($old.parent).some(({ offset }) => offset === $old.parentOffset);
     };
     let glued = false;

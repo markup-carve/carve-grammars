@@ -73,6 +73,18 @@ for (const [steps, expected, removed] of [
     editor.destroy()
 }
 
+// An atom inserted where a join was is a new one.
+{
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror('see @mark ok\n', { engine }) })
+    editor.view.dispatch(editor.state.tr.delete(4, 5))
+    const before = editor.getJSON()
+    const { schema } = editor.state
+    const other = schema.nodes.carveInline.create({ carve: { type: 'mention', target: 'other' } })
+    editor.view.dispatch(editor.state.tr.insert(4, [other, schema.text(' ')]).insertText('z', 4))
+    assert.deepEqual(editor.getJSON(), before)
+    editor.destroy()
+}
+
 // Ordered markers behind other markers, at three edit points: the source with the typed character, nothing else changed.
 {
     const OPENERS = ['- ', '* ', '> ', '1. ', 'a) ']
