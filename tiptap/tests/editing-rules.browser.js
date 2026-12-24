@@ -227,6 +227,23 @@ check('| a | b |\n', ({ select, paste }) => {
     select('a');
     paste('<b>One<br>Two</b><br><br>Three<br>');
 }, '| a{*One*}\\ | b |\n+ *Two*\\ | |\n+ \\ | |\n+ Three | |\n');
+// A mark that a break splits keeps its id in front, and an inline footnote is not split.
+for (const [source, expected] of [['| [ab]{#foo} |\n', '| [a]{#foo}\\ |\n+ b |\n'], ['| [ab]{#foo .x} |\n', '| [a]{#foo .x}\\ |\n+ [b]{.x} |\n'], ['| [ab](u){#foo} |\n', '| [a](u){#foo}\\ |\n+ [b](u) |\n'], ['| ^[ab] |\n', '| ^[ab] |\n'],
+    // A table from a data fence becomes a pipe table, and its other cells keep their lines.
+    ['{table}\n```csv\nA,B\nab,"d\ne"\n```\n', '|= A |= B |\n| a\\ | d\\ |\n+ b | e |\n']]) {
+    check(source, ({ positions, key, commands }) => {
+        commands.setTextSelection(positions('text', 'ab')[0] + 1);
+        key('Enter', true);
+    }, expected);
+}
+check('{table}\n```csv\nA,B\nab,"d\ne"\n```\n', ({ select, commands }) => {
+    select('ab', true);
+    commands.toggleBold();
+}, '|= A |= B |\n| *ab* | d\\ |\n+ | e |\n');
+check('| xy |\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection(positions('text', 'xy')[0] + 1);
+    paste('<p><br>b<br><br></p>');
+}, '| x\\ |\n+ b\\ |\n+ y |\n');
 check('| a | b |\n', ({ positions, commands, paste }) => {
     const [anchorCell, headCell] = positions('tableCell');
     commands.setCellSelection({ anchorCell, headCell });

@@ -15,12 +15,16 @@ export function lineDepth($pos) {
     return 0;
 }
 
+const noteOf = node => node?.marks.find(mark => mark.type.name === 'carveInlineFootnote');
+// Marks end at a cell's break and start again behind it, which would make two notes of one.
+const insideNote = (before, after) => Boolean(noteOf(before) && noteOf(after)?.eq(noteOf(before)));
+
 // A cell holds hard breaks, one continuation row each. The other lines hold none.
 function breaks(node) {
     const kept = cells.has(node.type.name) ? 'hardBreak' : null;
     let count = 0;
-    node.descendants(child => {
-        if (isBreak(child) && child.type.name !== kept) count++;
+    node.descendants((child, pos, parent, index) => {
+        if (isBreak(child) && (child.type.name !== kept || insideNote(parent.maybeChild(index - 1), parent.maybeChild(index + 1)))) count++;
         if (child.isText) count += child.text.match(/[\r\n]/g)?.length ?? 0;
     });
     return count;
@@ -37,8 +41,8 @@ export function validLine(node, previous) {
 // Delay separators until the next inline, so empty blocks and trailing breaks
 // cannot introduce a space at the edge of a cell.
 // Comments, raw blocks and frontmatter have no inline content, so they never show up in the line.
-// `hard` keeps the hard breaks between two inlines, for a cell.
-function inlineContent(fragment, schema, hard = false) {
+// `hard` keeps hard breaks, for a cell: those between two inlines, and those at an edge with text `before` or `after` it.
+function inlineContent(fragment, schema, hard = null) {
     const content = [];
     let separate = false;
     let waiting = 0;
@@ -49,13 +53,14 @@ function inlineContent(fragment, schema, hard = false) {
         }
         if (isBreak(node)) {
             separate = true;
-            if (hard && node.type.name === 'hardBreak' && content.length) waiting++;
+            if (hard && node.type.name === 'hardBreak' && (content.length || hard.before)) waiting++;
             return false;
         }
-        if (waiting) {
+        if (waiting && !insideNote(content.at(-1), node)) {
             for (; waiting; waiting--) content.push(schema.nodes.hardBreak.create());
             separate = false;
         }
+        waiting = 0;
         if (separate && content.length && !/\s$/.test(content.at(-1).text ?? '') && !/^\s/.test(node.text ?? '')) {
             content.push(schema.text(' '));
         }
@@ -63,10 +68,20 @@ function inlineContent(fragment, schema, hard = false) {
         content.push(node.isText ? node.withText(node.text.replace(/\s*[\r\n]\s*/g, ' ')) : node);
         return false;
     });
+    if (hard?.after) for (; waiting; waiting--) content.push(schema.nodes.hardBreak.create());
     return Fragment.from(content);
 }
 
-/** A continuation row starts outside every mark, so a break in a cell carries none. */
+/** The mark without its id, or null for a span that had nothing else. */
+function withoutId(mark) {
+    const { id, ...attrs } = mark.attrs.carve.attrs;
+    const { attrs: _, ...carve } = mark.attrs.carve;
+    const rest = Object.keys(attrs).length > 0;
+    if (!rest && mark.type.name === 'carveSpan') return null;
+    return mark.type.create({ ...mark.attrs, carve: rest ? { ...carve, attrs } : carve });
+}
+
+/** A continuation row starts outside every mark: a break in a cell carries none, and a mark it splits keeps its id in front. */
 export function repairCellBreaks(transactions, old, state) {
     if (!transactions.some(({ docChanged }) => docChanged)) return null;
     const start = old.doc.content.findDiffStart(state.doc.content);
@@ -74,9 +89,24 @@ export function repairCellBreaks(transactions, old, state) {
     const { tr } = state;
     state.doc.nodesBetween(start, Math.max(start, old.doc.content.findDiffEnd(state.doc.content).b), (node, pos) => {
         if (!cells.has(node.type.name)) return !node.isTextblock;
+        let row = 0;
+        const owners = [];
         node.descendants((child, offset) => {
             const at = pos + 1 + offset;
-            if (child.type.name === 'hardBreak' && child.marks.length) tr.removeMark(at, at + 1);
+            if (child.type.name === 'hardBreak') {
+                row++;
+                if (child.marks.length) tr.removeMark(at, at + 1);
+                return;
+            }
+            for (const mark of child.marks.filter(({ attrs }) => attrs.carve?.attrs?.id !== undefined)) {
+                const owner = owners.find(entry => entry.mark.eq(mark));
+                if (!owner) owners.push({ mark, row });
+                else if (owner.row !== row) {
+                    const rest = withoutId(mark);
+                    tr.removeMark(at, at + child.nodeSize, mark);
+                    if (rest) tr.addMark(at, at + child.nodeSize, rest);
+                }
+            }
         });
         return false;
     });
@@ -87,7 +117,7 @@ function normalizeCells(fragment, schema) {
     const children = [];
     fragment.forEach(node => {
         if (cells.has(node.type.name) && !validLine(node)) {
-            const paragraph = schema.nodes.paragraph.create(null, inlineContent(node.content, schema, true));
+            const paragraph = schema.nodes.paragraph.create(null, inlineContent(node.content, schema, {}));
             children.push(node.copy(Fragment.from(paragraph)));
         } else {
             children.push(node.isLeaf || node.isTextblock ? node : node.copy(normalizeCells(node.content, schema)));
@@ -188,7 +218,7 @@ export function transformPasted(slice, view) {
         }
     }
     if (selection instanceof CellSelection && !holdsCells(slice)) {
-        const content = inlineContent(slice.content, schema, true);
+        const content = inlineContent(slice.content, schema, {});
         // Nothing to show, so nothing to replace the cells with.
         if (!content.size) return Slice.empty;
         const paragraph = schema.nodes.paragraph.create(null, content);
@@ -212,7 +242,7 @@ export function pasteIntoCells(view, slice) {
     if (!(selection instanceof CellSelection) || holdsCells(slice)) return false;
     if (!slice.size) return true;
     // A caption number is text outside a caption. Put in later, it would make new cells of these.
-    const content = Fragment.from(plainInline(inlineContent(slice.content, schema, true), schema));
+    const content = Fragment.from(plainInline(inlineContent(slice.content, schema, {}), schema));
     const selected = [];
     selection.forEachCell((cell, pos) => selected.push([cell, pos]));
     selected.sort(([, a], [, b]) => a - b);
@@ -413,7 +443,8 @@ export function pasteLine(view, slice, clear) {
     if (cells.has($from.node(depth).type.name) && slice.content.firstChild?.type.spec.tableRole) return false;
     // A title or term and the block after it take pasted blocks as they are, and a comment has room behind the line.
     if (!$from.sameParent($to) && (holdsSource(slice.content) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
-    const content = inlineContent(slice.content, schema, cells.has($from.node(depth).type.name));
+    const content = inlineContent(slice.content, schema, cells.has($from.node(depth).type.name)
+        ? { before: $from.parentOffset > 0, after: $from.sameParent($to) && $to.parentOffset < $to.parent.content.size } : null);
     if (!content.size) return true;
     let at = selection.from;
     if ($from.sameParent($to)) tr.delete(at, selection.to);
