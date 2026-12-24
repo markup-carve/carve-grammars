@@ -79,31 +79,33 @@ export function gluesToExtension(tr) {
     // A join that was there before does not block the edit.
     const joinedBefore = (at) => {
         const $old = tr.before.resolve(at < start ? at : at - (doc.content.size - tr.before.content.size));
-        return joinedAtoms($old.parent).includes($old.parentOffset);
+        return joinedAtoms($old.parent).some(({ offset }) => offset === $old.parentOffset);
     };
     let glued = false;
     doc.nodesBetween(Math.max(0, start - 1), Math.min(doc.content.size, end + 1), (node, pos) => {
         if (glued || !node.isTextblock) return !glued;
-        glued = (types && joinedAtoms(node).some((offset) => !joinedBefore(pos + 1 + offset))) || holdsExtension(node) && gluedInBlock(node, Math.max(start, pos + 1) - pos - 1, Math.min(end, pos + node.nodeSize - 1) - pos - 1);
+        glued = (types && joinedAtoms(node).some(({ after, offset }) => pos + 1 + offset >= start && pos + 1 + after <= end && !joinedBefore(pos + 1 + offset))) || holdsExtension(node) && gluedInBlock(node, Math.max(start, pos + 1) - pos - 1, Math.min(end, pos + node.nodeSize - 1) - pos - 1);
         return false;
     });
     return glued;
 }
 
 /**
- * The offsets of the symbols, mentions and tags in `block` that stand right behind a letter or a digit, which makes them text
+ * The symbols, mentions and tags in `block` by `offset`, each with the end `after` of the node before it, that stand right behind a letter or a digit, which makes them text
  * (C2-I-090). The editor nodes decide: the kit's tree of the block holds the text already. A mark that opens or closes
  * between them stands there with its delimiter.
  */
 function joinedAtoms(block) {
     let previous = null;
+    let after = 0;
     const joined = [];
     block.forEach((node, offset) => {
         const data = node.attrs.carve;
         if (node.type.name === 'carveInline' && isBracedComment(data)) return;
         if (isSigilAtom(node) && previous !== null && Mark.sameSet(previous.marks, node.marks)
-            && (previous.isText ? WORD.test(previous.text) : previous.type.name === 'carveInline' && previous.attrs.carve?.type !== 'symbol' && endsInWord(previous.attrs.carve))) joined.push(offset);
+            && (previous.isText ? WORD.test(previous.text) : previous.type.name === 'carveInline' && previous.attrs.carve?.type !== 'symbol' && endsInWord(previous.attrs.carve))) joined.push({ after, offset });
         previous = node;
+        after = offset + node.nodeSize;
     });
     return joined;
 }
