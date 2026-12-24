@@ -81,7 +81,9 @@ function withoutId(mark) {
     return mark.type.create({ ...mark.attrs, carve: rest ? { ...carve, attrs } : carve });
 }
 
-const markKey = mark => JSON.stringify(mark);
+// The same for marks that are equal, in whatever order their fields stand.
+const markKey = mark => JSON.stringify(mark, (_, value) => (value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(name => [name, value[name]])) : value));
 
 /** Where the first text with each mark that has an id starts. */
 function markStarts(doc) {

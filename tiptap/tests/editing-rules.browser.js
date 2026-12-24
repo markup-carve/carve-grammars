@@ -250,8 +250,10 @@ check('| a\\ |\n+ [xy]{#foo .x} |\n', ({ positions, select, copy, paste }) => {
 check('| [target]{#foo .x} |\n', ({ positions, commands, view }) => {
     const mark = view.state.doc.nodeAt(positions('text', 'target')[0]).marks[0];
     const { schema } = view.state;
+    const { attrs, ...carve } = mark.attrs.carve;
+    const turned = mark.type.create({ carve: { attrs: Object.fromEntries(Object.entries(attrs).reverse()), ...carve } });
     const at = positions('text', 'target')[0];
-    commands.command(({ tr }) => Boolean(tr.insert(at, [schema.text('x', [mark]), schema.nodes.hardBreak.create(), schema.text('y', [mark]), schema.text(' z ')])));
+    commands.command(({ tr }) => Boolean(tr.insert(at, [schema.text('x', [turned]), schema.nodes.hardBreak.create(), schema.text('y', [mark]), schema.text(' z ')])));
 }, '| [x]{.x}\\ |\n+ [y]{.x} z [target]{#foo .x} |\n');
 check('| xy |\n', ({ positions, commands, paste }) => {
     commands.setTextSelection(positions('text', 'xy')[0] + 1);
