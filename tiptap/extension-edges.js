@@ -81,7 +81,7 @@ export function gluesToExtension(tr) {
     const joinedBefore = (at) => {
         const old = back.mapResult(at);
         // An atom that this transaction inserted.
-        if (old.deletedAfter) return false;
+        if (old.deleted) return false;
         const $old = tr.before.resolve(old.pos);
         return joinedAtoms($old.parent).some(({ offset }) => offset === $old.parentOffset);
     };

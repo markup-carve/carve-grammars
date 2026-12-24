@@ -85,6 +85,15 @@ for (const [steps, expected, removed] of [
     editor.destroy()
 }
 
+// A join whose letter is replaced stays an old one.
+{
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror('see @mark ok\n', { engine }) })
+    editor.view.dispatch(editor.state.tr.delete(4, 5))
+    editor.view.dispatch(editor.state.tr.delete(3, 4).insertText('y', 3))
+    assert.equal(editor.state.doc.textBetween(0, editor.state.doc.content.size, '', '@'), 'sey@ ok')
+    editor.destroy()
+}
+
 // Ordered markers behind other markers, at three edit points: the source with the typed character, nothing else changed.
 {
     const OPENERS = ['- ', '* ', '> ', '1. ', 'a) ']
