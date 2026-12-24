@@ -56,6 +56,23 @@ for (const [text, at] of [['!', 'end'], ['z', 'end'], ['z', 'join']]) {
     editor.destroy()
 }
 
+// Several edits in one transaction: each join is looked up where it stood before all of them.
+for (const [steps, expected, removed] of [
+    [[[5, 'z'], ['end', '1234567890']], 'see @ ok'],
+    [[[1, 'abc '], ['end', '!']], 'abc see @ ok!'],
+    [[[1, 'abc '], ['end', '!']], 'abc see@ ok!', true],
+    [[['end', '1234567890'], [1, 'x ']], 'x see@ ok1234567890', true],
+    [[[1, 'abc '], [9, 'z'], ['end', '!']], 'see @ ok'],
+]) {
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror('see @mark ok\n', { engine }) })
+    if (removed) editor.view.dispatch(editor.state.tr.delete(4, 5))
+    const tr = editor.state.tr
+    for (const [at, text] of steps) tr.insertText(text, at === 'end' ? tr.doc.content.size - 1 : at)
+    editor.view.dispatch(tr)
+    assert.equal(editor.state.doc.textBetween(0, editor.state.doc.content.size, '', '@'), expected, JSON.stringify(steps))
+    editor.destroy()
+}
+
 // Ordered markers behind other markers, at three edit points: the source with the typed character, nothing else changed.
 {
     const OPENERS = ['- ', '* ', '> ', '1. ', 'a) ']

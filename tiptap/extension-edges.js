@@ -77,8 +77,9 @@ export function gluesToExtension(tr) {
     // Deleting the space before a symbol, a mention or a tag stays the author's choice: it is saved as text.
     const types = typed(tr) && tr.steps.some((step) => step.slice?.size > 0 && step.slice.content.content.every((node) => node.isText));
     // A join that was there before does not block the edit.
+    const back = tr.mapping.invert();
     const joinedBefore = (at) => {
-        const $old = tr.before.resolve(at < start ? at : at - (doc.content.size - tr.before.content.size));
+        const $old = tr.before.resolve(back.map(at));
         return joinedAtoms($old.parent).some(({ offset }) => offset === $old.parentOffset);
     };
     let glued = false;
