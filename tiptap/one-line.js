@@ -154,7 +154,9 @@ export function holdsCells({ content, openStart, openEnd }) {
 
 export function transformPasted(slice, view) {
     const { schema, selection } = view.state;
-    if (selection instanceof CellSelection && !slice.openStart) {
+    const { $from } = selection;
+    const depth = lineDepth($from);
+    if ((selection instanceof CellSelection || (depth && cells.has($from.node(depth).type.name))) && !slice.openStart) {
         // Tiptap keeps an empty paragraph behind a table, which comes along when everything is copied.
         const [table, ...rest] = slice.content.content;
         if (rest.length && table.type.spec.tableRole === 'table' && rest.every(node => node.type.name === 'paragraph' && !node.content.size)) {
@@ -383,8 +385,10 @@ export function pasteLine(view, slice, clear) {
     const { $from, $to } = selection;
     const depth = lineDepth($from);
     if (selection instanceof CellSelection || !depth) return false;
-    // Leave rectangular table pastes to prosemirror-tables.
-    if (cells.has($from.node(depth).type.name) && slice.content.firstChild?.type.spec.tableRole) return false;
+    // Leave rectangular table pastes to prosemirror-tables. It refuses a table with anything beside it.
+    const { firstChild, childCount } = slice.content;
+    const beside = childCount > 1 && firstChild.type.spec.tableRole === 'table';
+    if (cells.has($from.node(depth).type.name) && firstChild?.type.spec.tableRole && !beside) return false;
     // A title or term and the block after it take pasted blocks as they are, and a comment has room behind the line.
     if (!$from.sameParent($to) && (holdsSource(slice.content) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
     const content = inlineContent(slice.content, schema);

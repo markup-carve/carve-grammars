@@ -284,6 +284,24 @@ emptyPaste.setEditable(false)
 emptyPaste.view.dom.dispatchEvent(new window.ClipboardEvent('cut', { clipboardData: new window.DataTransfer(), bubbles: true, cancelable: true }))
 assert.equal(serializeToCarve(emptyPaste.getJSON(), { engine }), 'First\n\n' + figure)
 emptyPaste.destroy()
+// A table fills the cells only when it comes alone. With anything beside it, all of it is text for the cell.
+const x = '<table><tr><td>x</td></tr></table>'
+for (const [html, saved] of [
+    [x, '| x | b |\n'],
+    [x + '<p></p>', '| x | b |\n'],
+    [x + '<p>y</p>', '| Firx yst | b |\n'],
+    ['<p>y</p>' + x, '| Firy xst | b |\n'],
+    [x + x, '| Firx xst | b |\n'],
+    ['<table><tr><td>x</td><td>z</td></tr></table><ul><li>a' + x + '</li></ul>', '| Firx z a xst | b |\n'],
+]) {
+    const cell = mount('| First | b |\n')
+    let at = 0
+    cell.state.doc.descendants((node, pos) => { if (node.text === 'First') at = pos + 3 })
+    cell.commands.setTextSelection(at)
+    cell.view.pasteHTML(html)
+    assert.equal(serializeToCarve(cell.getJSON(), { engine }), saved, html)
+    cell.destroy()
+}
 const platform = Object.getOwnPropertyDescriptor(globalThis.navigator, 'platform')
 Object.defineProperty(globalThis.navigator, 'platform', { value: 'MacIntel', configurable: true })
 const mac = mount('First\n\n' + figure)
