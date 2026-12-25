@@ -44,34 +44,105 @@ function parseJson(source) {
     }
 }
 
+/** The members of a JSON object, by their place in the source: a number can be longer than JavaScript can hold. */
+function jsonMembers(source) {
+    const members = [];
+    let depth = 0;
+    let key = null;
+    let from = -1;
+    let end = 0;
+    for (const { 0: token, index } of source.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\],:]|[^\s{}[\],:"]+/g)) {
+        if (depth === 1 && (token === ',' || token === '}')) {
+            if (key !== null) members.push({ ...key, from, end });
+            key = null;
+            from = -1;
+        } else if (depth === 1 && key === null) key = { name: JSON.parse(token), start: index };
+        else if (depth === 1 && token === ':' && from < 0) from = 0;
+        else if (from === 0) from = index;
+        if (token === '{' || token === '[') depth++;
+        if (token === '}' || token === ']') depth--;
+        end = index + token.length;
+    }
+    return members;
+}
+
+function setJsonField(source, key, value) {
+    const members = jsonMembers(source);
+    // The last of two equal keys is the one that counts.
+    const at = members.findLastIndex(({ name }) => name === key);
+    if (at < 0) {
+        if (!value) return source;
+        const member = `${JSON.stringify(key)}: ${JSON.stringify(value)}`;
+        const last = members.at(-1);
+        if (last === undefined) return source.replace(/\{\s*\}/, () => `{\n  ${member}\n}`);
+        const space = /\s*$/.exec(source.slice(0, last.start))[0];
+        return `${source.slice(0, last.end)},${space || ' '}${member}${source.slice(last.end)}`;
+    }
+    const { from, end } = members[at];
+    if (value) return `${source.slice(0, from)}${JSON.stringify(value)}${source.slice(end)}`;
+    const kept = members.filter(({ name }) => name !== key);
+    let out = source;
+    for (let index = members.length - 1; index >= 0; index--) {
+        if (members[index].name !== key) continue;
+        // With the comma after it, or as the last one with the comma before it.
+        const next = members[index + 1];
+        const start = next || !index ? members[index].start : members[index - 1].end;
+        const stop = next ? next.start : members[index].end;
+        out = `${out.slice(0, start)}${out.slice(stop)}`;
+        if (!next) members.pop();
+        else members.splice(index, 1);
+    }
+    return kept.length ? out : out.replace(/\{\s*\}/, '{}');
+}
+
+/** The top-level statements of a TOML source before its first table: a string or array can run over several lines. */
+function tomlStatements(source) {
+    const statements = [];
+    let start = 0;
+    let depth = 0;
+    const token = /"""(?:[^\\]|\\[\s\S])*?(?:"{3,5}|$)|'''[\s\S]*?(?:'{3,5}|$)|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|#[^\n]*|[[\]{}\n]/g;
+    const add = (end) => {
+        if (source.slice(start, end).trim() !== '') statements.push({ start, end });
+        start = end + 1;
+    };
+    for (const { 0: found, index } of source.matchAll(token)) {
+        if (depth === 0 && found === '[' && source.slice(start, index).trim() === '') return { statements, table: start };
+        if (found === '[' || found === '{') depth++;
+        else if (found === ']' || found === '}') depth = Math.max(0, depth - 1);
+        else if (found === '\n' && depth === 0) add(index);
+    }
+    add(source.length);
+    return { statements, table: -1 };
+}
+
 /** The field's `key: value` line and the indented lines that continue it (a block scalar, a folded value). */
 function fieldRange(source, key, format) {
-    const separator = format === 'toml' ? '=' : ':';
-    // A TOML key after the first table header belongs to that table.
-    const table = format === 'toml' ? source.search(/^\s*\[/m) : -1;
-    const top = table >= 0 ? source.slice(0, table) : source;
-    const match = new RegExp(`^${escapeKey(key)}[ \\t]*${separator}[ \\t]*(.*?)[ \\t]*$`, 'm').exec(top);
+    const name = `(${[key, JSON.stringify(key), `'${key}'`].map(escapeKey).join('|')})`;
+    if (format === 'toml') {
+        const pattern = new RegExp(`^[ \\t]*${name}[ \\t]*=[ \\t]*`);
+        for (const { start, end } of tomlStatements(source).statements) {
+            const match = pattern.exec(source.slice(start, end));
+            if (match === null) continue;
+            const [head, ...lines] = source.slice(start + match[0].length, end).trimEnd().split('\n');
+            const { value, comment } = lines.length === 0 ? splitComment(head) : { value: head, comment: '' };
+            return { name: match[1], start, end, head: value, comment, lines };
+        }
+        return null;
+    }
+    const match = new RegExp(`^${name}[ \\t]*:[ \\t]*(.*?)[ \\t]*$`, 'm').exec(source);
     if (!match) return null;
     const lines = [];
     let end = match.index + match[0].length;
-    // A TOML multiline string runs to its closing delimiter, whatever the indent of the lines between.
-    const quote = format === 'toml' ? /^("""|''')/.exec(match[1])?.[1] : undefined;
-    const open = quote !== undefined && !match[1].slice(3).includes(quote);
-    for (const continued of top.slice(end).matchAll(/\n([^\n]*)/g)) {
-        if (open) {
-            lines.push(continued[1]);
-            if (continued[1].includes(quote)) break;
-            continue;
-        }
-        // TOML continues only a multiline string; a YAML comment line continues only a block scalar.
-        if (format === 'toml' || (!/^[ \t]/.test(continued[1]) && continued[1] !== '')) break;
-        if (/^[ \t]*#/.test(continued[1]) && !/^[|>]/.test(match[1])) break;
+    for (const continued of source.slice(end).matchAll(/\n([^\n]*)/g)) {
+        // A comment line continues only a block scalar.
+        if (!/^[ \t]/.test(continued[1]) && continued[1] !== '') break;
+        if (/^[ \t]*#/.test(continued[1]) && !/^[|>]/.test(match[2])) break;
         lines.push(continued[1]);
     }
-    while (!open && lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+    while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
     for (const line of lines) end += line.length + 1;
-    const { value, comment } = lines.length === 0 ? splitComment(match[1]) : { value: match[1], comment: '' };
-    return { start: match.index, end, head: value, comment, lines };
+    const { value, comment } = lines.length === 0 ? splitComment(match[2]) : { value: match[2], comment: '' };
+    return { name: match[1], start: match.index, end, head: value, comment, lines };
 }
 
 /** A one-line value and the ` # comment` after it, which YAML and TOML both read as a comment. */
@@ -131,24 +202,17 @@ function yamlScalar(value) {
 
 /** `source` with `key` set to `value`, or removed when `value` is empty. Other lines stay as written. */
 export function setFrontmatterField(source, key, value, format) {
-    if (format === 'json') {
-        const fields = parseJson(source);
-        if (fields === null) return source;
-        if (value) fields[key] = value;
-        else delete fields[key];
-        // Written in the source's own indent.
-        const indent = /\n([ \t]+)"/.exec(source)?.[1] ?? 2;
-        return `${JSON.stringify(fields, null, indent)}${source.endsWith('\n') ? '\n' : ''}`;
-    }
-    const line = format === 'toml' ? `${key} = ${JSON.stringify(value)}` : `${key}: ${yamlScalar(value)}`;
+    if (format === 'json') return parseJson(source) === null ? source : setJsonField(source, key, value);
     const range = fieldRange(source, key, format);
+    const name = range?.name ?? key;
+    const line = format === 'toml' ? `${name} = ${JSON.stringify(value)}` : `${name}: ${yamlScalar(value)}`;
     if (range !== null) {
         const end = source[range.end] === '\n' ? range.end + 1 : range.end;
         return `${source.slice(0, range.start)}${value ? `${line}${range.comment}\n` : ''}${source.slice(end)}`;
     }
     if (!value) return source;
     if (format === 'toml') {
-        const table = source.search(/^\s*\[/m);
+        const { table } = tomlStatements(source);
         if (table >= 0) return `${source.slice(0, table).replace(/\n*$/, table > 0 ? '\n' : '')}${line}\n${source.slice(table)}`;
     }
     return source ? `${source.replace(/\n+$/, '')}\n${line}\n` : `${line}\n`;

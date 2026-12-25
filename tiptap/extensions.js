@@ -2,7 +2,7 @@ import { CarveDecorations } from './editor-decorations.js';
 import { withLinkInsertion } from './link-command.js';
 import { withTableCommands } from './table-commands.js';
 import { htmlText, readCarve } from './one-line.js';
-import { Extension, extensions, Mark, Node } from '@tiptap/core';
+import { Extension, extensions, InputRule, Mark, Node } from '@tiptap/core';
 import { DOMSerializer } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
@@ -24,7 +24,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import BulletList from '@tiptap/extension-bullet-list';
 import OrderedList from '@tiptap/extension-ordered-list';
 import ListItem from '@tiptap/extension-list-item';
-import { CarveMarkRules, withoutMarkdownRules } from './mark-rules.js';
+import { CarveMarkRules, withoutMarkdownRules, withPlainPasteRules } from './mark-rules.js';
 import { CarveBlockCommands } from './block-commands.js';
 import { CarveEditRepairs, CarveEditingRules, CarvePasteFallback } from './editing-rules.js';
 import { withCarveToggle } from './list-toggle.js';
@@ -544,6 +544,18 @@ const CarveImage = withoutDestination(Image, 'img', 'src').extend({
     },
 });
 
+/** `extension` with input rules that leave a title or a term alone: a block typed there would land outside its container. */
+function withBodyInputRules(extension) {
+    return extension.extend({
+        addInputRules() {
+            return (this.parent?.() ?? []).map((rule) => new InputRule({
+                find: rule.find,
+                handler: (props) => (['carveTitle', 'carveDefinitionTerm'].includes(props.state.doc.resolve(props.range.from).parent.type.name) ? null : rule.handler(props)),
+            }));
+        },
+    });
+}
+
 // StarterKit's Bold, Italic and Strike type Markdown spellings; the kit's own rules type Carve's.
 const CarveStarterKit = StarterKit.extend({
     // Tiptap 2's StarterKit has no addOptions, and without one its extend() leaves options undefined.
@@ -552,7 +564,7 @@ const CarveStarterKit = StarterKit.extend({
     },
     addExtensions() {
         return (this.parent?.() ?? []).map((extension) => {
-            const kept = withoutMarkdownRules(extension);
+            const kept = extension.name === 'horizontalRule' ? withBodyInputRules(extension) : withoutMarkdownRules(extension);
             return extension.name === 'paragraph' || extension.name === 'heading' ? withKitWhitespace(kept) : kept;
         });
     },
@@ -585,7 +597,7 @@ export const CarveKit = Extension.create({
                 listItem: false,
             }),
             // Carve lets any inline wrap a code span. `starterKit: { code: false }` leaves the mark out.
-            ...(options.starterKit?.code === false ? [] : [Code.extend({ excludes: '' }).configure(typeof options.starterKit?.code === 'object' ? options.starterKit.code ?? {} : {})]),
+            ...(options.starterKit?.code === false ? [] : [withPlainPasteRules(Code.extend({ excludes: '' })).configure(typeof options.starterKit?.code === 'object' ? options.starterKit.code ?? {} : {})]),
             CodeBlock.configure(options.codeBlock),
             withCarveToggle(BulletList, 'toggleBulletList'),
             withCarveToggle(OrderedList, 'toggleOrderedList'),

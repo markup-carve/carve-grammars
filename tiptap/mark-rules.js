@@ -1,5 +1,6 @@
 import { Extension, InputRule, PasteRule, getMarksBetween } from '@tiptap/core';
 import { Mark } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
 
 /** The marks typed and pasted with Carve 0.2 spellings (C2-I-043, C2-I-046), by delimiter character. */
 const BARE = new Map([['*', 'bold'], ['/', 'italic']]);
@@ -188,6 +189,42 @@ function applySpan(state, range, span, closer, schema) {
     return true;
 }
 
+/** The form of the clipboard that ProseMirror read for the paste in progress, by view: `html` or `text`. */
+const forms = new WeakMap();
+export const pasteForm = (view) => forms.get(view);
+
+/** Notes that form until the paste is in the document. ProseMirror before 1.41 does not tell `transformPasted`. */
+const notePasteForm = () => {
+    const note = (view, form) => {
+        forms.set(view, form);
+        // A handler can end the paste without a change.
+        queueMicrotask(() => forms.delete(view));
+    };
+    return new Plugin({
+        // A drop focuses the editor first, which updates the view too.
+        view: () => ({ update: (view, before) => { if (view.state.doc !== before.doc) forms.delete(view); } }),
+        props: {
+            transformPastedHTML(html, view) {
+                note(view, 'html');
+                return html;
+            },
+            transformPastedText(text, _plain, view) {
+                note(view, 'text');
+                return text;
+            },
+        },
+    });
+};
+
+/**
+ * Whether what is pasted has its formatting, so that a `*` or `/` in it is a character. VS Code copies source as HTML
+ * too, and an insertion with `applyPasteRules` is no paste.
+ */
+function isFormatted(editor, { pasteEvent, dropEvent }) {
+    const types = Array.from((pasteEvent?.clipboardData ?? dropEvent?.dataTransfer)?.types ?? []);
+    return pasteForm(editor.view) === 'html' && !types.includes('vscode-editor-data');
+}
+
 /** Input and paste rules that type and paste marks the way Carve 0.2 spells them. */
 export const CarveMarkRules = Extension.create({
     name: 'carveMarkRules',
@@ -203,16 +240,30 @@ export const CarveMarkRules = Extension.create({
             handler: ({ state, range, match }) => (applySpan(state, range, match.data, match[0].slice(-match.data.close), schema) ? undefined : null),
         })];
     },
+    addProseMirrorPlugins: () => [notePasteForm()],
     addPasteRules() {
-        const schema = this.editor.schema;
+        const { editor, editor: { schema } } = this;
         return [new PasteRule({
             find: (text) => carveMarkSpans(text).map((span) => ({ index: span.from, text: text.slice(span.from, span.to), data: span })),
-            handler: ({ state, range, match }) => {
-                applySpan(state, range, match.data, match[0].slice(-match.data.close), schema);
+            handler: ({ state, range, match, ...events }) => {
+                if (!isFormatted(editor, events)) applySpan(state, range, match.data, match[0].slice(-match.data.close), schema);
             },
         })];
     },
 });
+
+/** `extension` with paste rules that read plain text only. */
+export function withPlainPasteRules(extension) {
+    return extension.extend({
+        addPasteRules() {
+            const { editor } = this;
+            return (this.parent?.() ?? []).map((rule) => new PasteRule({
+                find: rule.find,
+                handler: (props) => (isFormatted(editor, props) ? null : rule.handler(props)),
+            }));
+        },
+    });
+}
 
 /** `extension` without its own input and paste rules. */
 export function withoutMarkdownRules(extension) {

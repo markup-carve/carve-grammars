@@ -251,7 +251,8 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
         const input = document.createElement('input');
         input.type = 'text';
         input.className = `${prefix}-rename`;
-        input.value = spec.labelOf(current.maybeChild(index + panelOffset(current))) ?? '';
+        const before = spec.labelOf(current.maybeChild(index + panelOffset(current))) ?? '';
+        input.value = before;
         input.setAttribute('aria-label', messages.rename);
         let settled = false;
         const commit = (keep) => {
@@ -259,7 +260,8 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
             settled = true;
             const value = input.value.trim();
             input.replaceWith(tab);
-            if (keep) run((props) => spec.setLabel({ ...props, node: current, index: props.panel(index), value: value || null }));
+            // Writing the same name again would drop the links and formatting in it.
+            if (keep && value !== before.trim()) run((props) => spec.setLabel({ ...props, node: current, index: props.panel(index), value: value || null }));
         };
         input.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter' && event.key !== 'Escape') return;

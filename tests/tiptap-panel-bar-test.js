@@ -86,6 +86,13 @@ rename(doc, 'carve-tabset', 0, 'Discarded', 'Escape')
 assert.equal(doc.carve(), TABS, 'escape abandons a rename')
 doc.destroy()
 
+const LINKED = TABS.replace('"First"', '"[First](u) *b*"')
+assert.notEqual(LINKED, TABS)
+doc = mount(LINKED)
+rename(doc, 'carve-tabset', 0, 'First b')
+assert.equal(doc.carve(), LINKED, 'the same name keeps the link and the bold in it')
+doc.destroy()
+
 doc = mount(TABS)
 press(doc.one('.carve-tabset-add'))
 assert.deepEqual(tabTitles(doc.carve()), ['First', 'Second', 'Tab 3'])

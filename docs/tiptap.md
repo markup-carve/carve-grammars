@@ -104,7 +104,7 @@ editor.commands.updateAttributes('carveRawBlock', { value: '<hr>' })
 
 The line of a figure that holds its image or display formula takes no text and no marks. Typing beside the image starts a paragraph before or behind the figure.
 
-The kit refuses edits that Carve cannot hold, such as a new line break in a table cell, a caption, a block title or a definition term, or a letter typed directly before a symbol, a mention, a tag or an inline extension, which would turn it into text. A line break that a loaded table cell has stays, on its continuation row. The kit keeps attributes, ids and task states when lists and quotes are lifted, joined or split. `CarveKit.configure({ editingRules: false })` turns these rules off, along with `alignColumn` and the live labels; the host then has to keep the document writable itself.
+The kit refuses edits that Carve cannot hold, such as a new line break in a table cell, a caption, a block title or a definition term, or a letter typed directly before a symbol, a mention, a tag or an inline extension, which would turn it into text. A line break that a loaded table cell has stays, on its continuation row. The kit keeps attributes, ids and task states when lists and quotes are lifted, joined or split. `CarveKit.configure({ editingRules: false })` turns these rules off, along with `alignColumn` and the live labels; the host then has to keep the document writable itself. Backspace and Delete at the edge of a tab panel or a footnote do not join it with the next one.
 
 A command over several blocks skips what it cannot change. Bold over a whole document leaves a figure's image or display formula plain, and a heading command leaves captions and table cells alone. An image pasted over a figure's selected image replaces only that image.
 
@@ -128,6 +128,8 @@ A field descriptor has `key` and optional `label`, `placeholder`, `multiline` an
 `CarveKit.configure({ starterKit: { code: false } })` leaves the `code` mark out of the schema; such an editor cannot load a document with a code span. An object instead configures the kit's code mark, for example `{ code: { HTMLAttributes: { class: 'c' } } }`.
 
 The HTML the editor writes (`getHTML()`) reads back through `setContent()` as the same nodes: a raw block, a comment and frontmatter stay themselves, and a link or image without a destination (an unresolved reference, a denied URL) keeps its mark or node. Text keeps its runs of spaces, in code spans, line block lines and plain text alike, and a code span keeps its line ends. HTML from elsewhere, such as a pasted web page, still collapses its source indentation as a browser shows it. A lone carriage return in text is the one exception: HTML reads it as a line feed, so after the cycle it saves as the HTML importer reads it, a soft break in a paragraph, a new line in a line block, and a space in a title or a cell that no data table can spell.
+
+Pasted plain text is read for Carve's inline marks (`*bold*`). Content pasted with formatting is not: a `*` in it stays a character. Source copied from VS Code counts as plain text.
 
 ## Translating the editor controls
 
@@ -183,6 +185,8 @@ The way back also reads what a Tiptap setup without the kit's own content makes:
 - A block-level `image` (Tiptap's Image default) is an image paragraph, the tree of `![alt](src)`.
 
 `proseMirrorToTreeWithOrigins(json).ignored` lists every attribute the save did not read, as `{ path, type, attribute, value }` with `path` a JSON pointer into `json`, for example the `textAlign` of a TextAlign extension, a link's `target` or the `colwidth` of a resized column. Null values and the defaults the kit's Link gives every link are not listed. A host that must not lose editor state can refuse a save when the list is not empty.
+
+A link's `title` attribute saves as the link title (a reference link takes its title from the definition), and an image's `width` and `height` save as `{width=… height=…}`.
 
 The loader and the serializer round-trip every 0.2 conformance example and clause case: parse, load, edit nothing, serialize gives the same tree.
 

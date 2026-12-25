@@ -1,7 +1,8 @@
 import { getTextSerializersFromSchema } from '@tiptap/core';
 import { DOMSerializer, Fragment, Slice } from '@tiptap/pm/model';
-import { TextSelection } from '@tiptap/pm/state';
+import { PluginKey, TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
+import { pasteForm } from './mark-rules.js';
 import { asParagraph, figureBody, plainInline } from './figure-edits.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
@@ -57,14 +58,16 @@ function inlineContent(fragment, schema) {
     return Fragment.from(content);
 }
 
-function normalizeCells(fragment, schema) {
+// A loaded cell, caption, title or term can go on over several lines. A pasted one is new, and may not.
+function normalizeLines(fragment, schema) {
     const children = [];
     fragment.forEach(node => {
-        if (cells.has(node.type.name) && !validLine(node)) {
-            const paragraph = schema.nodes.paragraph.create(null, inlineContent(node.content, schema));
-            children.push(node.copy(Fragment.from(paragraph)));
+        if (lines.has(node.type.name) && !validLine(node)) {
+            const line = inlineContent(node.content, schema);
+            const [paragraph] = node.childCount === 1 && !node.isTextblock ? node.content.content : [schema.nodes.paragraph.create()];
+            children.push(node.copy(node.isTextblock ? line : Fragment.from(paragraph.type.name === 'paragraph' ? paragraph.copy(line) : schema.nodes.paragraph.create(null, line))));
         } else {
-            children.push(node.isLeaf || node.isTextblock ? node : node.copy(normalizeCells(node.content, schema)));
+            children.push(node.isLeaf || node.isTextblock ? node : node.copy(normalizeLines(node.content, schema)));
         }
     });
     return Fragment.from(children);
@@ -152,8 +155,83 @@ export function holdsCells({ content, openStart, openEnd }) {
     return ['row', 'cell', 'header_cell'].includes(role) && Math.max(openStart, openEnd) <= (role === 'row' ? 1 : 0);
 }
 
-export function transformPasted(slice, view) {
+export const cutKey = new PluginKey('carveCut');
+
+/** The text last cut from this document, which a paste can put back into its note or citation. */
+export const cutText = {
+    init: () => null,
+    apply(tr, cut, before) {
+        if (tr.getMeta('uiEvent') === 'cut') return before.doc.textBetween(before.selection.from, before.selection.to, '\n', ' ');
+        return tr.getMeta('carveSetContent') || (tr.steps[0]?.from === 0 && tr.steps[0].to === tr.before.content.size) ? null : cut;
+    },
+};
+
+const ONE = new Set(['carveInlineFootnote', 'carveInlineExtension']);
+
+/**
+ * Fits pasted marks to the document. Load numbers (`$id`) start again in each document, so a pasted note or citation
+ * gets a new one, unless it goes back into the one at the cursor. A reference whose key means another address here
+ * keeps its own address.
+ */
+function adopted(slice, state) {
+    let marked = false;
+    slice.content.descendants(({ attrs, marks }) => {
+        marked ||= Boolean(attrs.carve?.key) || marks.some(({ type, attrs: { carve } = {} }) => ONE.has(type.name) || carve?.key);
+        return !marked;
+    });
+    if (!marked) return slice;
+    const { doc, selection: { $from, $to } } = state;
+    const addresses = new Map();
+    let last = 0;
+    doc.descendants((node) => {
+        const { carve } = node.attrs;
+        if (carve?.type === 'link_reference_definition' && !addresses.has(carve.key)) addresses.set(carve.key, carve.href);
+        for (const mark of node.marks) last = Math.max(last, mark.attrs.carve?.$id ?? 0);
+    });
+    slice.content.descendants(({ marks }) => {
+        for (const mark of marks) last = Math.max(last, mark.attrs.carve?.$id ?? 0);
+    });
+    const cut = cutKey.getState(state);
+    const back = cut !== null && cut !== undefined && cut === slice.content.textBetween(0, slice.content.size, '\n', ' ');
+    const around = [$from.nodeBefore?.marks ?? [], $to.nodeAfter?.marks ?? []];
+    const stays = (mark) => (back ? around.some((marks) => mark.isInSet(marks)) : around.every((marks) => mark.isInSet(marks)));
+    const fresh = new Map();
+    const moved = (carve, address) => {
+        // One without an address was unresolved where it was copied, and has none to keep.
+        if (!address || carve?.namespace !== 'link' || !addresses.has(carve.key) || addresses.get(carve.key) === address) return carve;
+        const { key, namespace, refForm, $defined, $address, ...rest } = carve;
+        return rest;
+    };
+    const markOf = (mark) => {
+        const { carve } = mark.attrs;
+        if (mark.type.name === 'link') {
+            const kept = moved(carve, carve?.$address ?? mark.attrs.href);
+            return kept === carve ? mark : mark.type.create({ ...mark.attrs, carve: kept });
+        }
+        if (!ONE.has(mark.type.name) || !carve?.$id || stays(mark)) return mark;
+        if (!fresh.has(carve.$id)) fresh.set(carve.$id, ++last);
+        return mark.type.create({ ...mark.attrs, carve: { ...carve, $id: fresh.get(carve.$id) } });
+    };
+    const fit = (fragment) => {
+        const nodes = [];
+        fragment.forEach((node) => {
+            const marks = node.marks.map(markOf);
+            if (!node.isLeaf) nodes.push(node.copy(fit(node.content)));
+            else if (node.type.name === 'image') {
+                // An address the URL policy denies is in `carve`.
+                const carve = moved(node.attrs.carve, node.attrs.src ?? node.attrs.carve?.src);
+                nodes.push(carve === node.attrs.carve ? node.mark(marks) : node.type.create({ ...node.attrs, carve }, null, marks));
+            } else nodes.push(node.mark(marks));
+        });
+        return Fragment.from(nodes);
+    };
+    return new Slice(fit(slice.content), slice.openStart, slice.openEnd);
+}
+
+export function transformPasted(pasted, view, plain = false) {
     const { schema, selection } = view.state;
+    // Plain text comes with the marks of the text at the cursor, which are no copies.
+    let slice = plain || pasteForm(view) === 'text' ? pasted : adopted(pasted, view.state);
     const { $from } = selection;
     const depth = lineDepth($from);
     if ((selection instanceof CellSelection || (depth && cells.has($from.node(depth).type.name))) && !slice.openStart) {
@@ -171,7 +249,7 @@ export function transformPasted(slice, view) {
         return new Slice(Fragment.from(paragraph), 1, 1);
     }
     const closed = closeFigures(slice.content, slice.openStart, slice.openEnd);
-    return new Slice(normalizeCells(asPasted(closed.content), schema), closed.start, closed.end);
+    return new Slice(normalizeLines(asPasted(closed.content), schema), closed.start, closed.end);
 }
 
 const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
