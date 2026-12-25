@@ -409,16 +409,18 @@ function withoutId(mark) {
     return mark.type.create({ ...mark.attrs, carve: Object.keys(attrs).length ? { ...carve, attrs } : carve });
 }
 
-/** Links the selection to `href` where it is a part of the link `whole`, which has an id: its first part keeps that. */
-function splitLink({ selection: { $from, $to }, doc, schema, tr }, whole, href) {
+/** Links the selection to `href` where it cuts through the links `cut`, which have an id: the first part outside keeps that. */
+function splitLinks({ selection: { $from, $to }, doc, schema, tr }, cut, href) {
     const { link } = schema.marks;
     doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
         if (!node.isInline) return;
         const mark = link.isInSet(node.marks);
+        if (mark && sameAddress(mark.attrs.href, href)) return;
         const given = mark ? updatedLink(mark, { href }) : link.create({ href });
-        tr.addMark(Math.max(pos, $from.pos), Math.min(pos + node.nodeSize, $to.pos), mark?.eq(whole) ? withoutId(given) : given);
+        tr.addMark(Math.max(pos, $from.pos), Math.min(pos + node.nodeSize, $to.pos), cut.some((whole) => mark?.eq(whole)) ? withoutId(given) : given);
     });
-    if ($from.nodeBefore && whole.isInSet($from.nodeBefore.marks)) {
+    for (const whole of cut) {
+        if (!$from.nodeBefore || !whole.isInSet($from.nodeBefore.marks) || sameAddress(whole.attrs.href, href)) continue;
         let end = $to.pos;
         const rest = [$to.nodeAfter, ...$to.parent.children.slice($to.index() + 1)];
         for (const node of rest) {
@@ -457,10 +459,10 @@ function pasteOtherLink(editor, view, event, slice) {
     }
     const inside = $from.parent.childAfter($from.parentOffset).node?.marks ?? [];
     const last = $to.parent.childBefore($to.parentOffset).node?.marks ?? [];
-    const whole = [[inside, $from.nodeBefore], [last, $to.nodeAfter]].flatMap(([marks, beside]) => marks.filter((mark) =>
-        mark.type.name === 'link' && typeof mark.attrs.carve?.attrs?.id === 'string' && beside && mark.isInSet(beside.marks)))[0];
-    if (!whole || sameAddress(whole.attrs.href, address)) return false;
-    pasted(splitLink(view.state, whole, address));
+    const cut = [[inside, $from.nodeBefore], [last, $to.nodeAfter]].flatMap(([marks, beside]) => marks.filter((mark) =>
+        mark.type.name === 'link' && typeof mark.attrs.carve?.attrs?.id === 'string' && beside && mark.isInSet(beside.marks)));
+    if (!cut.length) return false;
+    pasted(splitLinks(view.state, cut, address));
     return true;
 }
 

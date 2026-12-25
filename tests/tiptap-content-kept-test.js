@@ -172,6 +172,18 @@ for (const [source, address, expected] of [
     assert.equal(save(editor), expected)
 }
 {
+    const editor = open('[Hello world](https://a.example){#one} and [other stuff](https://b.example){#two}\n')
+    editor.commands.setTextSelection({ from: 7, to: 22 })
+    paste(editor, { 'text/plain': 'https://new.example' })
+    assert.equal(save(editor), '[Hello ](https://a.example){#one}[world](https://new.example)[ and ](https://new.example)[other](https://new.example)[ stuff](https://b.example){#two}\n')
+}
+{
+    const editor = open('[Hello world](https://old.example){#test}\n')
+    select(editor, 'world')
+    paste(editor, { 'text/plain': 'https://old.example/' })
+    assert.equal(save(editor), '[Hello world](https://old.example){#test}\n')
+}
+{
     const whole = open('[world](https://old.example){#test}\n')
     select(whole, 'world')
     paste(whole, { 'text/plain': 'https://new.example' })
