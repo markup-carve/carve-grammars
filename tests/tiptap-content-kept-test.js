@@ -153,6 +153,13 @@ assert.match(between('See ![Alpha][site].\n\n[site]: data:foo\n', 'See ', '.', d
 // Without an address there is none to keep.
 assert.match(between('Read [Alpha][site] on.\n', null, null, definition('https://other.example'), start), /Alpha/)
 
+{
+    const editor = open('[Hello world](https://old.example)\n')
+    select(editor, 'world')
+    paste(editor, { 'text/plain': 'https://new.example' })
+    assert.equal(save(editor), '[Hello ](https://old.example)[world](https://new.example)\n')
+}
+
 // Bold over a part of a note or citation.
 for (const [source, expected] of [
     ['Text^[Alpha].\n', '*Text*^[{*Al*}pha].\n'],

@@ -9,6 +9,7 @@ import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineCommen
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
+import { pasteForm } from './mark-rules.js';
 import { panelKind } from './panel-bar.js';
 import { gluesToExtension, repairExtensionStarts } from './extension-edges.js';
 import { insertionPoint, pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
@@ -398,7 +399,8 @@ const plainMark = ({ type, attrs }) => ['bold', 'italic'].includes(type.name) &&
 /** Tiptap links selected text to the text of a pasted link. One that leads elsewhere is pasted as it was copied. */
 function pasteOtherLink(view, slice) {
     const { selection, tr } = view.state;
-    if (!(selection instanceof TextSelection) || selection.empty || lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
+    // Plain text comes with the marks of the selection, its link among them.
+    if (pasteForm(view) === 'text' || !(selection instanceof TextSelection) || selection.empty || lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
     let { content } = slice;
     while (content.childCount === 1 && !content.firstChild.isLeaf) content = content.firstChild.content;
     const text = content.textBetween(0, content.size);
