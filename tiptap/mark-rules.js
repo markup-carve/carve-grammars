@@ -189,20 +189,31 @@ function applySpan(state, range, span, closer, schema) {
     return true;
 }
 
-/** The views whose current paste or drop came as HTML. */
-const formatted = new WeakSet();
+/** The form of the clipboard that ProseMirror read for the paste in progress, by view: `html` or `text`. */
+const forms = new WeakMap();
+export const pasteForm = (view) => forms.get(view);
 
-/** Notes which form of the clipboard ProseMirror read, for the paste rules that run in the same turn. */
-const pasteMode = () => new Plugin({
-    props: {
-        transformPasted(slice, view, plain) {
-            if (plain) formatted.delete(view);
-            else formatted.add(view);
-            queueMicrotask(() => formatted.delete(view));
-            return slice;
+/** Notes that form until the paste is in the document. ProseMirror before 1.41 does not tell `transformPasted`. */
+const notePasteForm = () => {
+    const note = (view, form) => {
+        forms.set(view, form);
+        // A handler can end the paste without a change.
+        queueMicrotask(() => forms.delete(view));
+    };
+    return new Plugin({
+        view: () => ({ update: (view) => { forms.delete(view); } }),
+        props: {
+            transformPastedHTML(html, view) {
+                note(view, 'html');
+                return html;
+            },
+            transformPastedText(text, _plain, view) {
+                note(view, 'text');
+                return text;
+            },
         },
-    },
-});
+    });
+};
 
 /**
  * Whether what is pasted has its formatting, so that a `*` or `/` in it is a character. VS Code copies source as HTML
@@ -210,7 +221,7 @@ const pasteMode = () => new Plugin({
  */
 function isFormatted(editor, { pasteEvent, dropEvent }) {
     const types = Array.from((pasteEvent?.clipboardData ?? dropEvent?.dataTransfer)?.types ?? []);
-    return formatted.has(editor.view) && !types.includes('vscode-editor-data');
+    return pasteForm(editor.view) === 'html' && !types.includes('vscode-editor-data');
 }
 
 /** Input and paste rules that type and paste marks the way Carve 0.2 spells them. */
@@ -228,7 +239,7 @@ export const CarveMarkRules = Extension.create({
             handler: ({ state, range, match }) => (applySpan(state, range, match.data, match[0].slice(-match.data.close), schema) ? undefined : null),
         })];
     },
-    addProseMirrorPlugins: () => [pasteMode()],
+    addProseMirrorPlugins: () => [notePasteForm()],
     addPasteRules() {
         const { editor, editor: { schema } } = this;
         return [new PasteRule({

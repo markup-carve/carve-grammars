@@ -98,6 +98,8 @@ for (const source of ['\\*a* \\/b/\n', 'a `` `x` `` b\n', '\\{~x~}\n']) {
     const other = open('')
     paste(other, { 'text/html': '<p><i>*b*</i></p>' })
     assert.equal(save(other), '/\\*b*/\n')
+    other.commands.insertContent(' *c*', { applyPasteRules: true })
+    assert.match(save(other), /[^\\]\*c\*/, 'an insertion right behind the paste is none')
 }
 
 // A term or caption over several lines.
@@ -139,6 +141,7 @@ for (const [source, expected] of [['Text^[Alpha].\n', 'Text^[AlNew].\n'], [':cit
     paste(editor, { 'text/plain': 'New' })
     assert.equal(save(editor), expected)
 }
+assert.match(between('See ![Alpha][site].\n\n[site]: data:foo\n', 'See ', '.', definition('other.png'), start), /!\[Alpha\]\(data:foo\)/)
 // Without an address there is none to keep.
 assert.match(between('Read [Alpha][site] on.\n', null, null, definition('https://other.example'), start), /Alpha/)
 
@@ -163,7 +166,7 @@ const imageEnd = (editor) => {
     editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') end = pos + node.nodeSize })
     return end
 }
-for (const [source, word, behind, name] of [[TABS, 'First.', true, 'Delete'], [NOTES, 'First.', true, 'Delete'], [NOTES.replace('First.', 'x ![A](a.png)'), null, true, 'Delete'], [NOTES, 'Second.', false, 'Backspace']]) {
+for (const [source, word, behind, name] of [[TABS, 'First.', true, 'Delete'], [NOTES, 'First.', true, 'Delete'], [NOTES.replace('First.', '![A](a.png)'), null, true, 'Delete'], [NOTES, 'Second.', false, 'Backspace']]) {
     const editor = open(source)
     const before = save(editor)
     if (word) caret(editor, word, behind)

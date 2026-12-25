@@ -2,6 +2,7 @@ import { getTextSerializersFromSchema } from '@tiptap/core';
 import { DOMSerializer, Fragment, Slice } from '@tiptap/pm/model';
 import { PluginKey, TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
+import { pasteForm } from './mark-rules.js';
 import { asParagraph, figureBody, plainInline } from './figure-edits.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
@@ -216,8 +217,10 @@ function adopted(slice, state) {
         fragment.forEach((node) => {
             const marks = node.marks.map(markOf);
             if (!node.isLeaf) nodes.push(node.copy(fit(node.content)));
-            else if (node.type.name === 'image' && moved(node.attrs.carve, node.attrs.src) !== node.attrs.carve) {
-                nodes.push(node.type.create({ ...node.attrs, carve: moved(node.attrs.carve, node.attrs.src) }, null, marks));
+            else if (node.type.name === 'image') {
+                // An address the URL policy denies is in `carve`.
+                const carve = moved(node.attrs.carve, node.attrs.src ?? node.attrs.carve?.src);
+                nodes.push(carve === node.attrs.carve ? node.mark(marks) : node.type.create({ ...node.attrs, carve }, null, marks));
             } else nodes.push(node.mark(marks));
         });
         return Fragment.from(nodes);
@@ -228,7 +231,7 @@ function adopted(slice, state) {
 export function transformPasted(pasted, view, plain = false) {
     const { schema, selection } = view.state;
     // Plain text comes with the marks of the text at the cursor, which are no copies.
-    let slice = plain ? pasted : adopted(pasted, view.state);
+    let slice = plain || pasteForm(view) === 'text' ? pasted : adopted(pasted, view.state);
     const { $from } = selection;
     const depth = lineDepth($from);
     if ((selection instanceof CellSelection || (depth && cells.has($from.node(depth).type.name))) && !slice.openStart) {

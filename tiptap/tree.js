@@ -1710,7 +1710,7 @@ function saveCell(pm, ctx, ptr) {
 }
 
 /** A title is written on one line. */
-const oneLineTitle = (title) => title.replace(/[ \t]*[\r\n]\s*/g, ' ');
+const oneLineTitle = (title) => title.replace(/[ \t\r\n]+/g, (space) => (/[\r\n]/.test(space) ? ' ' : space));
 
 /** The title Tiptap's Link gives a link. A loaded link has its title in `carve`, and a reference takes it from its definition. */
 function withLinkTitle(node, mark) {
