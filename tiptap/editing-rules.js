@@ -411,6 +411,12 @@ function pasteOtherLink(view, slice) {
 /** Whether `node`, a child of `parent`, is a note or a panel: joined with the next one, it would be gone. */
 const standsAlone = (node, parent) => node.type.name === 'carveFootnote' || (parent.type.name === 'carveDiv' && panelKind(parent) !== null && node.type.name !== 'carveTitle');
 
+function holdsContent(node) {
+    let found = false;
+    node.descendants((child) => { found ||= child.isLeaf && !child.isTextblock && child.type.name !== 'hardBreak'; });
+    return found;
+}
+
 /** Whether a deletion from the cursor in direction `dir` would join two notes or two panels. */
 function joinsNeighbors({ $from, empty }, dir) {
     if (!empty || !$from.parent.isTextblock || $from.parentOffset !== (dir < 0 ? 0 : $from.parent.content.size)) return false;
@@ -419,7 +425,7 @@ function joinsNeighbors({ $from, empty }, dir) {
         const parent = $from.node(depth - 1);
         const index = $from.index(depth - 1);
         const neighbor = parent.maybeChild(index + dir);
-        if (standsAlone(node, parent)) return Boolean(neighbor && node.textContent && standsAlone(neighbor, parent));
+        if (standsAlone(node, parent)) return Boolean(neighbor && holdsContent(node) && standsAlone(neighbor, parent));
         if (neighbor) return false;
     }
     return false;

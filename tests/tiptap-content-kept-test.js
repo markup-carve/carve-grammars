@@ -9,7 +9,7 @@ for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'E
     }
 }
 const { Editor } = await import('@tiptap/core')
-const { CarveKit, carveToProseMirror, serializeToCarve } = await import('@markup-carve/carve-grammars/tiptap')
+const { CarveKit, carveToProseMirror, proseMirrorToTreeWithOrigins, serializeToCarve } = await import('@markup-carve/carve-grammars/tiptap')
 const { setFrontmatterField, frontmatterField } = await import('../tiptap/frontmatter-view.js')
 
 const open = (source) => new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: [CarveKit], content: carveToProseMirror(source, { engine: carve }) })
@@ -62,6 +62,14 @@ const saved = (...content) => serializeToCarve({ type: 'doc', content: [{ type: 
 assert.equal(saved(text('m', { href: 'u', title: 'a "b"' }), text('n', { href: 'u' })), '[m](u "a \\"b\\"")[n](u)\n')
 assert.equal(saved({ type: 'text', text: 'x ' }, { type: 'image', attrs: { src: 'd', width: 20, height: '50%', carve: { attrs: { keyValues: [['width', '3'], ['x', 'y']] } } } }), 'x ![](d){x=y width=20 height=50%}\n')
 
+assert.equal(saved(text('m', { href: 'u', title: 'a\n b' }), { type: 'image', attrs: { src: 'd', title: 'c\r\nd' } }), '[m](u "a b")![](d "c d")\n')
+{
+    const doc = carveToProseMirror('[a][site]\n\n[site]: u "old"\n', { engine: carve })
+    assert.deepEqual(proseMirrorToTreeWithOrigins(doc).ignored, [])
+    doc.content[0].content[0].marks[0].attrs.title = 'new'
+    assert.deepEqual(proseMirrorToTreeWithOrigins(doc).ignored.map(({ attribute, value }) => [attribute, value]), [['title', 'new']])
+}
+
 // Formatted content is not read as source, plain text is.
 for (const source of ['\\*a* \\/b/\n', 'a `` `x` `` b\n', '\\{~x~}\n']) {
     const editor = open(source)
@@ -80,6 +88,16 @@ for (const source of ['\\*a* \\/b/\n', 'a `` `x` `` b\n', '\\{~x~}\n']) {
     const editor = open('')
     paste(editor, { 'text/html': '<pre>*x*</pre><p>*y*</p>', 'text/plain': '*y*', 'vscode-editor-data': '{}' })
     assert.match(save(editor), /^\*y\*$/m)
+}
+
+// The form that was pasted counts, not the ones the clipboard holds.
+{
+    const editor = open('')
+    editor.view.pasteText('*b*', new window.ClipboardEvent('paste', { clipboardData: (() => { const data = new window.DataTransfer(); data.setData('text/html', '<p>*b*</p>'); data.setData('text/plain', '*b*'); return data })() }))
+    assert.equal(save(editor), '*b*\n')
+    const other = open('')
+    paste(other, { 'text/html': '<p><i>*b*</i></p>' })
+    assert.equal(save(other), '/\\*b*/\n')
 }
 
 // A term or caption over several lines.
@@ -115,6 +133,15 @@ assert.equal(between('Text^[Alpha].\n', 'Alpha', 'Alpha', 'Text^[Beta].\n', (edi
 }
 assert.equal(between('[https://shown.example](https://actual.example)\n', 'https://shown.example', 'https://shown.example', 'Old word text\n', (editor) => select(editor, 'word')), 'Old [https://shown.example](https://actual.example) text\n')
 
+for (const [source, expected] of [['Text^[Alpha].\n', 'Text^[AlNew].\n'], [':cite[Alpha].\n', ':cite[AlNew].\n']]) {
+    const editor = open(source)
+    select(editor, 'pha')
+    paste(editor, { 'text/plain': 'New' })
+    assert.equal(save(editor), expected)
+}
+// Without an address there is none to keep.
+assert.match(between('Read [Alpha][site] on.\n', null, null, definition('https://other.example'), start), /Alpha/)
+
 // Bold over a part of a note or citation.
 for (const [source, expected] of [
     ['Text^[Alpha].\n', '*Text*^[{*Al*}pha].\n'],
@@ -131,10 +158,16 @@ for (const [source, expected] of [
 // Deleting at the edge of a panel or a note.
 const TABS = ':::: tabs\n::: tab "One"\nFirst.\n:::\n\n::: tab "Two"\nSecond.\n:::\n::::\n'
 const NOTES = 'See[^a] and [^b].\n\n[^a]: First.\n\n[^b]: Second.\n'
-for (const [source, word, behind, name] of [[TABS, 'First.', true, 'Delete'], [NOTES, 'First.', true, 'Delete'], [NOTES, 'Second.', false, 'Backspace']]) {
+const imageEnd = (editor) => {
+    let end = 0
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') end = pos + node.nodeSize })
+    return end
+}
+for (const [source, word, behind, name] of [[TABS, 'First.', true, 'Delete'], [NOTES, 'First.', true, 'Delete'], [NOTES.replace('First.', 'x ![A](a.png)'), null, true, 'Delete'], [NOTES, 'Second.', false, 'Backspace']]) {
     const editor = open(source)
     const before = save(editor)
-    caret(editor, word, behind)
+    if (word) caret(editor, word, behind)
+    else editor.commands.setTextSelection(imageEnd(editor))
     key(editor, name)
     assert.equal(save(editor), before, `${name} at ${word}`)
 }
@@ -159,6 +192,8 @@ assert.equal(set('{"title":"x"}', 'title', '', 'json'), '{}')
 const toml = 'description = """\ntitle = old\n"""\ntitle = "Real"\n'
 assert.equal(frontmatterField(toml, 'title', 'toml'), 'Real')
 assert.equal(set(toml, 'title', 'New', 'toml'), 'description = """\ntitle = old\n"""\ntitle = "New"\n')
+const escaped = 'description = """a \\""" b\n"""\ntitle = "Real"\n'
+assert.equal(frontmatterField(escaped, 'title', 'toml'), 'Real')
 assert.equal(set('author = [\n  "a",\n  "b",\n]\nx = 1\n', 'author', 'c', 'toml'), 'author = "c"\nx = 1\n')
 assert.equal(set('a = [\n  [1],\n]\n[t]\ntitle = "in"\n', 'title', 'New', 'toml'), 'a = [\n  [1],\n]\ntitle = "New"\n[t]\ntitle = "in"\n')
 assert.equal(set('"title": Original\n', 'title', 'New', 'yaml'), '"title": New\n')

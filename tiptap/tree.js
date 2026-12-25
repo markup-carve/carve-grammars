@@ -979,7 +979,10 @@ function ignoredAttributes(doc, mapping) {
         // A declared mapping reads its attributes; a callback reads what it needs.
         const read = host !== undefined ? host.attributes ?? Object.keys(pm.attrs ?? {}) : READ[pm.type] ?? [];
         for (const [attribute, value] of Object.entries(pm.attrs ?? {})) {
-            if (attribute === 'carve' || value === null || value === undefined || read.includes(attribute)) continue;
+            if (attribute === 'carve' || value === null || value === undefined) continue;
+            // A reference takes its title from the definition.
+            const defined = pm.type === 'link' && attribute === 'title' && host === undefined && carveOf(pm).key !== undefined && value !== (carveOf(pm).tooltip ?? '');
+            if (read.includes(attribute) && !defined) continue;
             if (STOCK[pm.type]?.[attribute] === value) continue;
             out.push({ path, type: pm.type, attribute, value });
         }
@@ -1706,10 +1709,13 @@ function saveCell(pm, ctx, ptr) {
     return tag({ type: 'table_cell', ...carved, header: pm.type === 'tableHeader', children }, ctx, ptr);
 }
 
+/** A title is written on one line. */
+const oneLineTitle = (title) => title.replace(/[ \t]*[\r\n]\s*/g, ' ');
+
 /** The title Tiptap's Link gives a link. A loaded link has its title in `carve`, and a reference takes it from its definition. */
 function withLinkTitle(node, mark) {
     const title = mark.attrs?.title;
-    if (mark.type === 'link' && node.key === undefined && typeof title === 'string' && title !== '') node.tooltip = title;
+    if (mark.type === 'link' && node.key === undefined && typeof title === 'string' && title !== '') node.tooltip = oneLineTitle(title);
     return node;
 }
 
@@ -1987,7 +1993,7 @@ function saveLeafOf(pm, ctx, ptr) {
             if (carve.$defined === true) ctx.defined.add(node);
             for (const [attr, key] of [['src', 'src'], ['alt', 'alt'], ['title', 'tooltip']]) {
                 const value = pm.attrs?.[attr];
-                if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : value;
+                if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : key === 'tooltip' ? oneLineTitle(value) : value;
             }
             // Here the alt text is the name of the reference, so another one needs the form that has both.
             if (['collapsed', 'shortcut'].includes(node.refForm) && !namesItself(node)) node.refForm = 'full';

@@ -1,5 +1,6 @@
 import { Extension, InputRule, PasteRule, getMarksBetween } from '@tiptap/core';
 import { Mark } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
 
 /** The marks typed and pasted with Carve 0.2 spellings (C2-I-043, C2-I-046), by delimiter character. */
 const BARE = new Map([['*', 'bold'], ['/', 'italic']]);
@@ -188,13 +189,28 @@ function applySpan(state, range, span, closer, schema) {
     return true;
 }
 
+/** The views whose current paste or drop came as HTML. */
+const formatted = new WeakSet();
+
+/** Notes which form of the clipboard ProseMirror read, for the paste rules that run in the same turn. */
+const pasteMode = () => new Plugin({
+    props: {
+        transformPasted(slice, view, plain) {
+            if (plain) formatted.delete(view);
+            else formatted.add(view);
+            queueMicrotask(() => formatted.delete(view));
+            return slice;
+        },
+    },
+});
+
 /**
- * Whether pasted or dropped content has its formatting as HTML, so that a `*` or `/` in it is a character. VS Code
- * copies source as HTML too, and an insertion with `applyPasteRules` has HTML but no plain text.
+ * Whether what is pasted has its formatting, so that a `*` or `/` in it is a character. VS Code copies source as HTML
+ * too, and an insertion with `applyPasteRules` is no paste.
  */
-function isFormatted(data) {
-    if (!data || !data.getData('text/html') || !data.getData('text/plain')) return false;
-    return !Array.from(data.types ?? []).includes('vscode-editor-data');
+function isFormatted(editor, { pasteEvent, dropEvent }) {
+    const types = Array.from((pasteEvent?.clipboardData ?? dropEvent?.dataTransfer)?.types ?? []);
+    return formatted.has(editor.view) && !types.includes('vscode-editor-data');
 }
 
 /** Input and paste rules that type and paste marks the way Carve 0.2 spells them. */
@@ -212,12 +228,13 @@ export const CarveMarkRules = Extension.create({
             handler: ({ state, range, match }) => (applySpan(state, range, match.data, match[0].slice(-match.data.close), schema) ? undefined : null),
         })];
     },
+    addProseMirrorPlugins: () => [pasteMode()],
     addPasteRules() {
-        const schema = this.editor.schema;
+        const { editor, editor: { schema } } = this;
         return [new PasteRule({
             find: (text) => carveMarkSpans(text).map((span) => ({ index: span.from, text: text.slice(span.from, span.to), data: span })),
-            handler: ({ state, range, match, pasteEvent, dropEvent }) => {
-                if (!isFormatted(pasteEvent?.clipboardData) && !isFormatted(dropEvent?.dataTransfer)) applySpan(state, range, match.data, match[0].slice(-match.data.close), schema);
+            handler: ({ state, range, match, ...events }) => {
+                if (!isFormatted(editor, events)) applySpan(state, range, match.data, match[0].slice(-match.data.close), schema);
             },
         })];
     },
@@ -227,9 +244,10 @@ export const CarveMarkRules = Extension.create({
 export function withPlainPasteRules(extension) {
     return extension.extend({
         addPasteRules() {
+            const { editor } = this;
             return (this.parent?.() ?? []).map((rule) => new PasteRule({
                 find: rule.find,
-                handler: (props) => (isFormatted(props.pasteEvent?.clipboardData) || isFormatted(props.dropEvent?.dataTransfer) ? null : rule.handler(props)),
+                handler: (props) => (isFormatted(editor, props) ? null : rule.handler(props)),
             }));
         },
     });

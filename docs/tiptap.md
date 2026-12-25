@@ -186,7 +186,7 @@ The way back also reads what a Tiptap setup without the kit's own content makes:
 
 `proseMirrorToTreeWithOrigins(json).ignored` lists every attribute the save did not read, as `{ path, type, attribute, value }` with `path` a JSON pointer into `json`, for example the `textAlign` of a TextAlign extension, a link's `target` or the `colwidth` of a resized column. Null values and the defaults the kit's Link gives every link are not listed. A host that must not lose editor state can refuse a save when the list is not empty.
 
-A link's `title` attribute saves as the link title, and an image's `width` and `height` save as `{width=… height=…}`.
+A link's `title` attribute saves as the link title (a reference link takes its title from the definition), and an image's `width` and `height` save as `{width=… height=…}`.
 
 The loader and the serializer round-trip every 0.2 conformance example and clause case: parse, load, edit nothing, serialize gives the same tree.
 

@@ -100,7 +100,7 @@ function tomlStatements(source) {
     const statements = [];
     let start = 0;
     let depth = 0;
-    const token = /"""[\s\S]*?(?:"{3,5}|$)|'''[\s\S]*?(?:'{3,5}|$)|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|#[^\n]*|[[\]{}\n]/g;
+    const token = /"""(?:[^\\]|\\[\s\S])*?(?:"{3,5}|$)|'''[\s\S]*?(?:'{3,5}|$)|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|#[^\n]*|[[\]{}\n]/g;
     const add = (end) => {
         if (source.slice(start, end).trim() !== '') statements.push({ start, end });
         start = end + 1;

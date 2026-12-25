@@ -196,7 +196,8 @@ function adopted(slice, state) {
     const stays = (mark) => (back ? around.some((marks) => mark.isInSet(marks)) : around.every((marks) => mark.isInSet(marks)));
     const fresh = new Map();
     const moved = (carve, address) => {
-        if (carve?.namespace !== 'link' || !addresses.has(carve.key) || addresses.get(carve.key) === address) return carve;
+        // One without an address was unresolved where it was copied, and has none to keep.
+        if (!address || carve?.namespace !== 'link' || !addresses.has(carve.key) || addresses.get(carve.key) === address) return carve;
         const { key, namespace, refForm, $defined, $address, ...rest } = carve;
         return rest;
     };
@@ -224,9 +225,10 @@ function adopted(slice, state) {
     return new Slice(fit(slice.content), slice.openStart, slice.openEnd);
 }
 
-export function transformPasted(pasted, view) {
+export function transformPasted(pasted, view, plain = false) {
     const { schema, selection } = view.state;
-    let slice = adopted(pasted, view.state);
+    // Plain text comes with the marks of the text at the cursor, which are no copies.
+    let slice = plain ? pasted : adopted(pasted, view.state);
     const { $from } = selection;
     const depth = lineDepth($from);
     if ((selection instanceof CellSelection || (depth && cells.has($from.node(depth).type.name))) && !slice.openStart) {
