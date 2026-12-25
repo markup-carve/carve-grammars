@@ -159,6 +159,25 @@ assert.match(between('Read [Alpha][site] on.\n', null, null, definition('https:/
     paste(editor, { 'text/plain': 'https://new.example' })
     assert.equal(save(editor), '[Hello ](https://old.example)[world](https://new.example)\n')
 }
+{
+    const editor = open('[Hello world](https://old.example){#test}\n')
+    select(editor, 'world')
+    paste(editor, { 'text/plain': 'https://new.example' })
+    assert.equal(save(editor).match(/#test/g).length, 1)
+    const whole = open('[world](https://old.example){#test}\n')
+    select(whole, 'world')
+    paste(whole, { 'text/plain': 'https://new.example' })
+    assert.equal(save(whole), '[world](https://new.example){#test}\n')
+}
+for (const [source, form] of [['Hello world\n', 'text/plain'], ['[Hello world](https://old.example)\n', 'text/plain'], ['Hello world\n', 'text/html']]) {
+    const editor = new Editor({
+        extensions: [CarveKit.configure({ link: { isAllowedUri: (url) => url.startsWith('https://old.example') } })],
+        content: carveToProseMirror(source, { engine: carve }),
+    })
+    select(editor, 'world')
+    paste(editor, { [form]: 'https://new.example' })
+    assert.doesNotMatch(save(editor), /\(https:\/\/new/, `a denied address over ${source}`)
+}
 
 // Bold over a part of a note or citation.
 for (const [source, expected] of [
