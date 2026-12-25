@@ -102,6 +102,14 @@ for (const source of ['\\*a* \\/b/\n', 'a `` `x` `` b\n', '\\{~x~}\n']) {
     assert.match(save(other), /[^\\]\*c\*/, 'an insertion right behind the paste is none')
 }
 
+// A drop focuses the editor before its content is in.
+{
+    const editor = open('')
+    editor.setOptions({ editorProps: { handlePaste: (view) => { view.dispatch(view.state.tr.setMeta('focus', true)); return false } } })
+    paste(editor, { 'text/html': '<p><i>*b*</i></p>' })
+    assert.equal(save(editor), '/\\*b*/\n')
+}
+
 // A term or caption over several lines.
 for (const [source, expected] of [
     [':: t\n  more\n: d\n', ':: t more\n: d\n'],

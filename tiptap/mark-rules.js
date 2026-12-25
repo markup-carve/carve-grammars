@@ -201,7 +201,8 @@ const notePasteForm = () => {
         queueMicrotask(() => forms.delete(view));
     };
     return new Plugin({
-        view: () => ({ update: (view) => { forms.delete(view); } }),
+        // A drop focuses the editor first, which updates the view too.
+        view: () => ({ update: (view, before) => { if (view.state.doc !== before.doc) forms.delete(view); } }),
         props: {
             transformPastedHTML(html, view) {
                 note(view, 'html');
