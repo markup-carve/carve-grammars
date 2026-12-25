@@ -188,6 +188,15 @@ function applySpan(state, range, span, closer, schema) {
     return true;
 }
 
+/**
+ * Whether pasted or dropped content has its formatting as HTML, so that a `*` or `/` in it is a character. VS Code
+ * copies source as HTML too, and an insertion with `applyPasteRules` has HTML but no plain text.
+ */
+function isFormatted(data) {
+    if (!data || !data.getData('text/html') || !data.getData('text/plain')) return false;
+    return !Array.from(data.types ?? []).includes('vscode-editor-data');
+}
+
 /** Input and paste rules that type and paste marks the way Carve 0.2 spells them. */
 export const CarveMarkRules = Extension.create({
     name: 'carveMarkRules',
@@ -207,12 +216,24 @@ export const CarveMarkRules = Extension.create({
         const schema = this.editor.schema;
         return [new PasteRule({
             find: (text) => carveMarkSpans(text).map((span) => ({ index: span.from, text: text.slice(span.from, span.to), data: span })),
-            handler: ({ state, range, match }) => {
-                applySpan(state, range, match.data, match[0].slice(-match.data.close), schema);
+            handler: ({ state, range, match, pasteEvent, dropEvent }) => {
+                if (!isFormatted(pasteEvent?.clipboardData) && !isFormatted(dropEvent?.dataTransfer)) applySpan(state, range, match.data, match[0].slice(-match.data.close), schema);
             },
         })];
     },
 });
+
+/** `extension` with paste rules that read plain text only. */
+export function withPlainPasteRules(extension) {
+    return extension.extend({
+        addPasteRules() {
+            return (this.parent?.() ?? []).map((rule) => new PasteRule({
+                find: rule.find,
+                handler: (props) => (isFormatted(props.pasteEvent?.clipboardData) || isFormatted(props.dropEvent?.dataTransfer) ? null : rule.handler(props)),
+            }));
+        },
+    });
+}
 
 /** `extension` without its own input and paste rules. */
 export function withoutMarkdownRules(extension) {

@@ -958,8 +958,8 @@ const READ = {
     taskItem: ['checked'],
     tableCell: ['colspan', 'rowspan'],
     tableHeader: ['colspan', 'rowspan'],
-    image: ['src', 'alt', 'title'],
-    link: ['href'],
+    image: ['src', 'alt', 'title', 'width', 'height'],
+    link: ['href', 'title'],
     carveAdmonition: ['kind'],
     carveMath: ['value', 'display'],
     carveFootnoteRef: ['key'],
@@ -1517,7 +1517,8 @@ function saveList(pm, ctx, ptr) {
     const wanted = pm.type === 'orderedList' ? 'ordered' : pm.type === 'bulletList' ? 'bullet' : null;
     if (marker === undefined || (wanted !== null && marker.kind !== wanted)) marker = defaultMarker(pm.type);
     if (pm.type === 'orderedList' && Number.isInteger(pm.attrs?.start) && pm.attrs.start !== (marker.start ?? 1)) {
-        marker = { ...marker, start: pm.attrs.start };
+        const { start: _start, ...unnumbered } = marker;
+        marker = pm.attrs.start === 1 ? unnumbered : { ...marker, start: pm.attrs.start };
     }
     // An item with nothing in it is what Enter or a toggle leaves behind, unless it was loaded empty.
     const children = [];
@@ -1705,6 +1706,22 @@ function saveCell(pm, ctx, ptr) {
     return tag({ type: 'table_cell', ...carved, header: pm.type === 'tableHeader', children }, ctx, ptr);
 }
 
+/** The title Tiptap's Link gives a link. A loaded link has its title in `carve`, and a reference takes it from its definition. */
+function withLinkTitle(node, mark) {
+    const title = mark.attrs?.title;
+    if (mark.type === 'link' && node.key === undefined && typeof title === 'string' && title !== '') node.tooltip = title;
+    return node;
+}
+
+/** The size Tiptap's Image gives an image, as the attributes Carve writes it with. A loaded one has them in `carve`. */
+function withImageSize(node, attrs) {
+    const size = ['width', 'height'].filter((name) => attrs?.[name] !== null && attrs?.[name] !== undefined && attrs[name] !== '');
+    if (size.length === 0) return node;
+    const others = (node.attrs?.keyValues ?? []).filter(([name]) => !size.includes(name));
+    node.attrs = { ...node.attrs, keyValues: [...others, ...size.map((name) => [name, String(attrs[name])])] };
+    return node;
+}
+
 /** Values that the mapping or built-in mark writes, excluding editor-only attributes. */
 function savedMarkValues(mark, mapping) {
     const host = mapping.marks.get(mark.type);
@@ -1719,7 +1736,7 @@ function savedMarkValues(mark, mapping) {
         const value = mark.attrs?.[name];
         if (value !== null && value !== undefined) values[name] = name === 'href' ? destination(value, values) : value;
     }
-    return values;
+    return withLinkTitle(values, mark);
 }
 
 /** A loaded id and the attributes the editor owns identify one mark instance. */
@@ -1834,6 +1851,11 @@ function edgeSoftBreaksDropped(entries) {
     return first === 0 && last === entries.length ? entries : entries.slice(first, last);
 }
 
+/** A mark that is one thing in the document: a note, a citation, or a span others can refer to. */
+function isWholeMark(mark) {
+    return ['carveInlineFootnote', 'carveInlineExtension'].includes(mark.type) || typeof mark.attrs?.carve?.attrs?.id === 'string';
+}
+
 function saveInlines(content, ctx, base, textblock = false) {
     const fed = withLineFeeds(content, ctx);
     // withoutCrLf empties a text that held only the CR.
@@ -1856,6 +1878,10 @@ function saveInlines(content, ctx, base, textblock = false) {
     for (const [index, leaf] of leaves.entries()) {
         let keep = 0;
         while (keep < stack.length && leaf.keys.includes(stack[keep].key)) keep++;
+        // A note or citation cut in two would be two of them, so a mark that ends inside one closes before it.
+        const open = new Set(stack.slice(0, keep).map((entry) => entry.key));
+        const whole = Math.max(0, ...leaf.marks.map((mark, order) => (isWholeMark(mark) && !open.has(leaf.keys[order]) ? runs[index].get(leaf.keys[order]) : 0)));
+        if (whole > 0) keep = Math.min(keep, ...stack.slice(0, keep).flatMap((entry, at) => (runs[index].get(entry.key) < whole ? [at] : [])));
         stack.length = keep;
         const opened = new Set(stack.map((entry) => entry.key));
         const fresh = leaf.marks
@@ -1898,7 +1924,7 @@ function markNode(mark, ctx) {
     if (spec === undefined) throw new TypeError(`proseMirrorToTree: no Carve node for the ProseMirror mark "${mark.type}"`);
     const node = { type: spec.tree, ...treeFields(mark.attrs?.carve) };
     for (const key of spec.owned) if (mark.attrs?.[key] !== undefined && mark.attrs[key] !== null) node[key] = key === 'href' ? destination(mark.attrs[key], node) : mark.attrs[key];
-    node.children = [];
+    withLinkTitle(node, mark).children = [];
     if (mark.attrs?.carve?.$defined === true) ctx.defined.add(node);
     if (node.type === 'link' && node.key !== undefined) {
         // JSON from an older version of the kit has no `$address`.
@@ -1965,7 +1991,7 @@ function saveLeafOf(pm, ctx, ptr) {
             }
             // Here the alt text is the name of the reference, so another one needs the form that has both.
             if (['collapsed', 'shortcut'].includes(node.refForm) && !namesItself(node)) node.refForm = 'full';
-            return node;
+            return withImageSize(node, pm.attrs);
         }
         case 'carveMath': return { type: 'math', ...treeFields(carve), display: pm.attrs?.display === true, value: pm.attrs?.value ?? '' };
         case 'carveFootnoteRef': return { type: 'footnote_ref', ...treeFields(carve), key: String(pm.attrs?.key ?? ''), namespace: 'footnote' };

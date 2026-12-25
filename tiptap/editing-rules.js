@@ -4,11 +4,12 @@ import * as View from '@tiptap/pm/view';
 import Link from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { enterLine, lineDepth, copiedText, copySerializer, holdsCells, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
+import { cutKey, cutText, enterLine, lineDepth, copiedText, copySerializer, holdsCells, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
 import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineComment, media, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
+import { panelKind } from './panel-bar.js';
 import { gluesToExtension, repairExtensionStarts } from './extension-edges.js';
 import { insertionPoint, pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
 
@@ -394,6 +395,36 @@ function sameAddress(one, other) {
 /** Bold or italic without an id, classes or other attributes. */
 const plainMark = ({ type, attrs }) => ['bold', 'italic'].includes(type.name) && !attrs.carve?.attrs;
 
+/** Tiptap links selected text to the text of a pasted link. One that leads elsewhere is pasted as it was copied. */
+function pasteOtherLink(view, slice) {
+    const { selection, tr } = view.state;
+    if (!(selection instanceof TextSelection) || selection.empty || lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
+    let { content } = slice;
+    while (content.childCount === 1 && !content.firstChild.isLeaf) content = content.firstChild.content;
+    const text = content.textBetween(0, content.size);
+    const elsewhere = content.content.some(({ marks }) => marks.some(({ type, attrs }) => type.name === 'link' && !sameAddress(attrs.href, text)));
+    if (!elsewhere || !content.content.every((node) => node.isText)) return false;
+    view.dispatch(tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+    return true;
+}
+
+/** Whether `node`, a child of `parent`, is a note or a panel: joined with the next one, it would be gone. */
+const standsAlone = (node, parent) => node.type.name === 'carveFootnote' || (parent.type.name === 'carveDiv' && panelKind(parent) !== null && node.type.name !== 'carveTitle');
+
+/** Whether a deletion from the cursor in direction `dir` would join two notes or two panels. */
+function joinsNeighbors({ $from, empty }, dir) {
+    if (!empty || !$from.parent.isTextblock || $from.parentOffset !== (dir < 0 ? 0 : $from.parent.content.size)) return false;
+    for (let depth = $from.depth; depth > 0; depth--) {
+        const node = $from.node(depth);
+        const parent = $from.node(depth - 1);
+        const index = $from.index(depth - 1);
+        const neighbor = parent.maybeChild(index + dir);
+        if (standsAlone(node, parent)) return Boolean(neighbor && node.textContent && standsAlone(neighbor, parent));
+        if (neighbor) return false;
+    }
+    return false;
+}
+
 /** An address pasted over selected text links that text. Tiptap's own handler for it comes after the rules for a cell, caption or title. */
 function pasteLink(editor, view, event, slice) {
     const { selection, selection: { from, to }, doc, schema, tr } = view.state;
@@ -425,20 +456,21 @@ export const CarveEditingRules = Extension.create({
             const { $from } = this.editor.state.selection;
             return Boolean(lineDepth($from) || figureDepth($from));
         };
-        const remove = () => {
+        const remove = (dir) => () => {
             const { state, view } = this.editor;
+            if (joinsNeighbors(state.selection, dir)) return true;
             if (!endsAtFigure(state.selection)) return false;
             view.dispatch(clearBefore(state.tr, true).scrollIntoView());
             return true;
         };
         return {
-            Backspace: remove,
-            'Mod-Backspace': remove,
-            'Shift-Backspace': remove,
-            Delete: remove,
-            'Mod-Delete': remove,
+            Backspace: remove(-1),
+            'Mod-Backspace': remove(-1),
+            'Shift-Backspace': remove(-1),
+            Delete: remove(1),
+            'Mod-Delete': remove(1),
             // The other deletion keys of Tiptap's keymap there.
-            ...(isMacOS() || isiOS() ? Object.fromEntries(['Ctrl-h', 'Alt-Backspace', 'Ctrl-d', 'Ctrl-Alt-Backspace', 'Alt-Delete', 'Alt-d'].map((key) => [key, remove])) : {}),
+            ...(isMacOS() || isiOS() ? Object.fromEntries([['Ctrl-h', -1], ['Alt-Backspace', -1], ['Ctrl-d', 1], ['Ctrl-Alt-Backspace', 1], ['Alt-Delete', 1], ['Alt-d', 1]].map(([key, dir]) => [key, remove(dir)])) : {}),
             'Shift-Enter': guarded,
             'Mod-Enter': guarded,
             Enter: () => {
@@ -469,6 +501,8 @@ export const CarveEditingRules = Extension.create({
     addProseMirrorPlugins() {
         const { serializer, noteCopy } = copySerializer(this.editor);
         return [new Plugin({
+            key: cutKey,
+            state: cutText,
             filterTransaction: allowed,
             props: {
                 clipboardParser: clipboardParser(this.editor),
@@ -494,7 +528,7 @@ export const CarveEditingRules = Extension.create({
                     noteCopy(copied, view.state);
                     return copied;
                 },
-                handlePaste: (view, event, slice) => pasteLink(this.editor, view, event, slice) || pasteBehindSource(view, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
+                handlePaste: (view, event, slice) => pasteLink(this.editor, view, event, slice) || pasteOtherLink(view, slice) || pasteBehindSource(view, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
                         || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice),
                 // A figure's line holds no text, so what the browser writes there would be dropped. It goes beside the
                 // figure before that: letters as they come, an input method into an empty paragraph.
