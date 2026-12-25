@@ -11,6 +11,7 @@ import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
 import { pasteForm } from './mark-rules.js';
 import { panelKind } from './panel-bar.js';
+import { updatedLink } from './link-command.js';
 import { gluesToExtension, repairExtensionStarts } from './extension-edges.js';
 import { insertionPoint, pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
 
@@ -401,33 +402,65 @@ function sameAddress(one, other) {
 /** Bold or italic without an id, classes or other attributes. */
 const plainMark = ({ type, attrs }) => ['bold', 'italic'].includes(type.name) && !attrs.carve?.attrs;
 
+/** `mark` without its id, which only one of the parts of a split link can keep. */
+function withoutId(mark) {
+    const { id: _id, ...attrs } = mark.attrs.carve?.attrs ?? {};
+    const { attrs: _attrs, ...carve } = mark.attrs.carve ?? {};
+    return mark.type.create({ ...mark.attrs, carve: Object.keys(attrs).length ? { ...carve, attrs } : carve });
+}
+
+/** Links the selection to `href` where it is a part of the link `whole`, which has an id: its first part keeps that. */
+function splitLink({ selection: { $from, $to }, doc, schema, tr }, whole, href) {
+    const { link } = schema.marks;
+    doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+        if (!node.isInline) return;
+        const mark = link.isInSet(node.marks);
+        const given = mark ? updatedLink(mark, { href }) : link.create({ href });
+        tr.addMark(Math.max(pos, $from.pos), Math.min(pos + node.nodeSize, $to.pos), mark?.eq(whole) ? withoutId(given) : given);
+    });
+    if ($from.nodeBefore && whole.isInSet($from.nodeBefore.marks)) {
+        let end = $to.pos;
+        const rest = [$to.nodeAfter, ...$to.parent.children.slice($to.index() + 1)];
+        for (const node of rest) {
+            if (!node || !whole.isInSet(node.marks)) break;
+            end += node.nodeSize;
+        }
+        if (end > $to.pos) tr.addMark($to.pos, end, withoutId(whole));
+    }
+    return tr;
+}
+
 /**
- * Tiptap links selected text to an address pasted over it. These are pasted as they are instead: a copied link that
- * leads elsewhere than its text says, an address the host does not allow, and one over a part of a link with an id,
- * which both parts would keep.
+ * Tiptap links selected text to an address pasted over it. Handled here instead: a copied link that leads elsewhere
+ * than its text says and an address the host does not allow, which are pasted as they are, and a part of a link with an id.
  */
 function pasteOtherLink(editor, view, event, slice) {
-    const { selection, doc, tr } = view.state;
-    if (!(selection instanceof TextSelection) || selection.empty || lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
+    const { selection, tr } = view.state;
+    const { $from, $to } = selection;
+    if (!(selection instanceof TextSelection) || selection.empty || lineDepth($from) || !$from.sameParent($to)) return false;
     let { content } = slice;
     while (content.childCount === 1 && !content.firstChild.isLeaf) content = content.firstChild.content;
-    const text = content.textBetween(0, content.size);
-    // Plain text comes with the marks of the selection, its link among them.
-    const plain = pasteForm(view) === 'text';
-    const elsewhere = !plain && content.content.some(({ marks }) => marks.some(({ type, attrs }) => type.name === 'link' && !sameAddress(attrs.href, text)));
     if (!content.content.every((node) => node.isText)) return false;
-    if (!elsewhere) {
-        const { address, allowed } = linkPaste(editor, view, event, slice);
-        if (!address) return false;
-        const beside = [selection.$from.nodeBefore, selection.$to.nodeAfter];
-        let split = false;
-        doc.nodesBetween(selection.from, selection.to, (node) => {
-            split ||= node.marks.some((mark) => mark.type.name === 'link' && typeof mark.attrs.carve?.attrs?.id === 'string' &&
-                beside.some((other) => other && mark.isInSet(other.marks)));
-        });
-        if (allowed && !split) return false;
+    const text = content.textBetween(0, content.size);
+    // Without `uiEvent` Tiptap's paste rules do not link the text after all.
+    const pasted = (change) => view.dispatch(change.scrollIntoView().setMeta('paste', true));
+    // Plain text comes with the marks of the selection, its link among them.
+    if (pasteForm(view) !== 'text' && content.content.some(({ marks }) => marks.some(({ type, attrs }) => type.name === 'link' && !sameAddress(attrs.href, text)))) {
+        pasted(tr.replaceSelection(slice));
+        return true;
     }
-    view.dispatch(tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+    const { address, allowed } = linkPaste(editor, view, event, slice);
+    if (!address) return false;
+    if (!allowed) {
+        pasted(tr.replaceSelection(slice));
+        return true;
+    }
+    const inside = $from.parent.childAfter($from.parentOffset).node?.marks ?? [];
+    const last = $to.parent.childBefore($to.parentOffset).node?.marks ?? [];
+    const whole = [[inside, $from.nodeBefore], [last, $to.nodeAfter]].flatMap(([marks, beside]) => marks.filter((mark) =>
+        mark.type.name === 'link' && typeof mark.attrs.carve?.attrs?.id === 'string' && beside && mark.isInSet(beside.marks)))[0];
+    if (!whole || sameAddress(whole.attrs.href, address)) return false;
+    pasted(splitLink(view.state, whole, address));
     return true;
 }
 

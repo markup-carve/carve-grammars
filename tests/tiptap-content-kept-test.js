@@ -159,11 +159,19 @@ assert.match(between('Read [Alpha][site] on.\n', null, null, definition('https:/
     paste(editor, { 'text/plain': 'https://new.example' })
     assert.equal(save(editor), '[Hello ](https://old.example)[world](https://new.example)\n')
 }
-{
-    const editor = open('[Hello world](https://old.example){#test}\n')
+for (const [source, address, expected] of [
+    ['[Hello world](https://old.example){#test}\n', 'https://new.example', '[Hello ](https://old.example){#test}[world](https://new.example)\n'],
+    ['[world more](https://old.example){#test}\n', 'https://new.example', '[world](https://new.example)[ more](https://old.example){#test}\n'],
+    ['[Hello world more](https://old.example){#test .x}\n', 'https://new.example', '[Hello ](https://old.example){#test .x}[world](https://new.example){.x}[ more](https://old.example){.x}\n'],
+    ['[Hello *world* /more/ now](https://old.example){#test}\n', 'https://new.example', '[Hello ](https://old.example){#test}[*world*](https://new.example)[ /more/ now](https://old.example)\n'],
+    ['[Hello world](https://old.example){#test}\n', 'https://old.example', '[Hello world](https://old.example){#test}\n'],
+]) {
+    const editor = open(source)
     select(editor, 'world')
-    paste(editor, { 'text/plain': 'https://new.example' })
-    assert.equal(save(editor).match(/#test/g).length, 1)
+    paste(editor, { 'text/plain': address })
+    assert.equal(save(editor), expected)
+}
+{
     const whole = open('[world](https://old.example){#test}\n')
     select(whole, 'world')
     paste(whole, { 'text/plain': 'https://new.example' })
@@ -177,6 +185,15 @@ for (const [source, form] of [['Hello world\n', 'text/plain'], ['[Hello world](h
     select(editor, 'world')
     paste(editor, { [form]: 'https://new.example' })
     assert.doesNotMatch(save(editor), /\(https:\/\/new/, `a denied address over ${source}`)
+}
+{
+    const editor = new Editor({
+        extensions: [CarveKit.configure({ link: { defaultProtocol: 'gopher', isAllowedUri: (url, { defaultValidate }) => defaultValidate(url) } })],
+        content: carveToProseMirror('Hello world\n', { engine: carve }),
+    })
+    select(editor, 'world')
+    paste(editor, { 'text/plain': 'example.com' })
+    assert.equal(save(editor), 'Hello example.com\n')
 }
 
 // Bold over a part of a note or citation.
