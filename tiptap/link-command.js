@@ -19,7 +19,7 @@ function insertLink({ tr, state }, attributes) {
 
 // A changed destination no longer refers to the loaded definition. Keep
 // unrelated fields (including the title and the identity of the mark).
-function updatedLink(mark, attributes) {
+export function updatedLink(mark, attributes) {
     const attrs = { ...mark.attrs, ...attributes };
     if (mark.attrs.carve?.key && mark.attrs.href !== attributes.href) {
         attrs.carve = { ...mark.attrs.carve };

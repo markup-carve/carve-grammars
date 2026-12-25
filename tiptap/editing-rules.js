@@ -9,7 +9,9 @@ import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineCommen
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
 import { anchorPlugin } from './anchor-rules.js';
+import { pasteForm } from './mark-rules.js';
 import { panelKind } from './panel-bar.js';
+import { updatedLink } from './link-command.js';
 import { gluesToExtension, repairExtensionStarts } from './extension-edges.js';
 import { insertionPoint, pasteBehindSource, sourceSelected, writeBehindSource } from './source-view.js';
 
@@ -365,10 +367,10 @@ function closeUnused(view, { data } = {}) {
 
 const stock = extensions.Commands.config.addCommands();
 
-/** The address that Tiptap's own link paste would set for `slice`, if the host allows it. */
-function pastedAddress(editor, view, event, slice) {
+/** The address that Tiptap's own link paste would set for `slice`, and whether the host allows it. */
+function linkPaste(editor, view, event, slice) {
     const link = editor.extensionManager.extensions.find(({ name }) => name === 'link');
-    if (!link) return null;
+    if (!link) return { address: null, allowed: false };
     let address = null;
     // Stands in for the editor, so the handler changes nothing.
     const recorder = { commands: { setMark: (_type, { href }) => { address = href; return true; } } };
@@ -378,9 +380,14 @@ function pastedAddress(editor, view, event, slice) {
     plugin?.props.handlePaste?.call(plugin, view, event, slice);
     const { isAllowedUri: allows, protocols, defaultProtocol } = options;
     // Older versions of Tiptap 2 have no such option, or do not export the check it starts with.
-    if (!address || !allows) return address;
+    if (!address || !allows) return { address, allowed: address !== null };
     const defaultValidate = (url) => Boolean(Link.config.addOptions().isAllowedUri(url, { protocols }));
-    return allows(address, { defaultValidate, protocols, defaultProtocol }) ? address : null;
+    return { address, allowed: Boolean(allows(address, { defaultValidate, protocols, defaultProtocol })) };
+}
+
+function pastedAddress(...paste) {
+    const { address, allowed } = linkPaste(...paste);
+    return allowed ? address : null;
 }
 
 /** Whether two addresses are the same for a browser, which adds the slash of an empty path. */
@@ -395,16 +402,67 @@ function sameAddress(one, other) {
 /** Bold or italic without an id, classes or other attributes. */
 const plainMark = ({ type, attrs }) => ['bold', 'italic'].includes(type.name) && !attrs.carve?.attrs;
 
-/** Tiptap links selected text to the text of a pasted link. One that leads elsewhere is pasted as it was copied. */
-function pasteOtherLink(view, slice) {
+/** `mark` without its id, which only one of the parts of a split link can keep. */
+function withoutId(mark) {
+    const { id: _id, ...attrs } = mark.attrs.carve?.attrs ?? {};
+    const { attrs: _attrs, ...carve } = mark.attrs.carve ?? {};
+    return mark.type.create({ ...mark.attrs, carve: Object.keys(attrs).length ? { ...carve, attrs } : carve });
+}
+
+/** Links the selection to `href` where it cuts through the links `cut`, which have an id: the first part outside keeps that. */
+function splitLinks({ selection: { $from, $to }, doc, schema, tr }, cut, href) {
+    const { link } = schema.marks;
+    doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+        if (!node.isInline) return;
+        const mark = link.isInSet(node.marks);
+        if (mark && sameAddress(mark.attrs.href, href)) return;
+        const given = mark ? updatedLink(mark, { href }) : link.create({ href });
+        tr.addMark(Math.max(pos, $from.pos), Math.min(pos + node.nodeSize, $to.pos), cut.some((whole) => mark?.eq(whole)) ? withoutId(given) : given);
+    });
+    for (const whole of cut) {
+        if (!$from.nodeBefore || !whole.isInSet($from.nodeBefore.marks) || sameAddress(whole.attrs.href, href)) continue;
+        let end = $to.pos;
+        const rest = [$to.nodeAfter, ...$to.parent.children.slice($to.index() + 1)];
+        for (const node of rest) {
+            if (!node || !whole.isInSet(node.marks)) break;
+            end += node.nodeSize;
+        }
+        if (end > $to.pos) tr.addMark($to.pos, end, withoutId(whole));
+    }
+    return tr;
+}
+
+/**
+ * Tiptap links selected text to an address pasted over it. Handled here instead: a copied link that leads elsewhere
+ * than its text says and an address the host does not allow, which are pasted as they are, and a part of a link with an id.
+ */
+function pasteOtherLink(editor, view, event, slice) {
     const { selection, tr } = view.state;
-    if (!(selection instanceof TextSelection) || selection.empty || lineDepth(selection.$from) || !selection.$from.sameParent(selection.$to)) return false;
+    const { $from, $to } = selection;
+    if (!(selection instanceof TextSelection) || selection.empty || lineDepth($from) || !$from.sameParent($to)) return false;
     let { content } = slice;
     while (content.childCount === 1 && !content.firstChild.isLeaf) content = content.firstChild.content;
+    if (!content.content.every((node) => node.isText)) return false;
     const text = content.textBetween(0, content.size);
-    const elsewhere = content.content.some(({ marks }) => marks.some(({ type, attrs }) => type.name === 'link' && !sameAddress(attrs.href, text)));
-    if (!elsewhere || !content.content.every((node) => node.isText)) return false;
-    view.dispatch(tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+    // Without `uiEvent` Tiptap's paste rules do not link the text after all.
+    const pasted = (change) => view.dispatch(change.scrollIntoView().setMeta('paste', true));
+    // Plain text comes with the marks of the selection, its link among them.
+    if (pasteForm(view) !== 'text' && content.content.some(({ marks }) => marks.some(({ type, attrs }) => type.name === 'link' && !sameAddress(attrs.href, text)))) {
+        pasted(tr.replaceSelection(slice));
+        return true;
+    }
+    const { address, allowed } = linkPaste(editor, view, event, slice);
+    if (!address) return false;
+    if (!allowed) {
+        pasted(tr.replaceSelection(slice));
+        return true;
+    }
+    const inside = $from.parent.childAfter($from.parentOffset).node?.marks ?? [];
+    const last = $to.parent.childBefore($to.parentOffset).node?.marks ?? [];
+    const cut = [[inside, $from.nodeBefore], [last, $to.nodeAfter]].flatMap(([marks, beside]) => marks.filter((mark) =>
+        mark.type.name === 'link' && typeof mark.attrs.carve?.attrs?.id === 'string' && beside && mark.isInSet(beside.marks)));
+    if (!cut.length) return false;
+    pasted(splitLinks(view.state, cut, address));
     return true;
 }
 
@@ -534,7 +592,7 @@ export const CarveEditingRules = Extension.create({
                     noteCopy(copied, view.state);
                     return copied;
                 },
-                handlePaste: (view, event, slice) => pasteLink(this.editor, view, event, slice) || pasteOtherLink(view, slice) || pasteBehindSource(view, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
+                handlePaste: (view, event, slice) => pasteLink(this.editor, view, event, slice) || pasteOtherLink(this.editor, view, event, slice) || pasteBehindSource(view, slice) || pasteIntoCells(view, slice) || pasteAcrossFigure(view, slice)
                         || pasteLine(view, slice, clearSelection) || pasteFigure(view, slice),
                 // A figure's line holds no text, so what the browser writes there would be dropped. It goes beside the
                 // figure before that: letters as they come, an input method into an empty paragraph.
