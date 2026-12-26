@@ -430,13 +430,24 @@ for (const [source, address] of [
     link.marks = link.marks.filter(({ type }) => type === 'link')
     assert.ok(serializeToCarve(json, { engine }).endsWith('x [new](#c-d) y\n'))
 }
+// Refuses math, so a block with math is one that only the loaded source can spell, whatever the engine learns to write.
+const withoutMath = { ...engine, write: (tree, settings) => {
+    const loss = tree.children.flatMap((block, at) => (JSON.stringify(block).includes('"type":"math"') ? [{ code: 'structure-unspellable', path: `/children/${at}` }] : []))
+    try {
+        const saved = engine.write(tree, settings)
+        if (loss.length === 0) return saved
+    } catch (error) {
+        loss.unshift(...error.diagnostics)
+    }
+    throw Object.assign(Error('loss'), { diagnostics: loss })
+} }
 // A link that becomes inline goes where its heading is now, also beside a block that only the loaded source can spell.
-for (const other of ['', '\n| a | b |\n+ | c\\ |\n+ | d |\n']) {
+for (const other of ['', '\n$`q`\n']) {
     const source = `= rt [b]\n\nx [rt [b]][] y\n${other}`
     const json = carveToProseMirror(source, { engine })
     json.content[1].content[1].text = 'rst [b]'
     json.content.unshift({ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'rt b' }] })
-    for (const options of other ? [{ engine, source }] : [{ engine }, { engine, source }]) {
+    for (const options of other ? [{ engine: withoutMath, source }] : [{ engine }, { engine, source }]) {
         const saved = serializeToCarve(json, options)
         assert.match(saved, /\[rst \[b\\?\]\]\(#rt-b-2\)/, saved)
         // A parser that refuses the question does not stop the save.
@@ -444,7 +455,7 @@ for (const other of ['', '\n| a | b |\n+ | c\\ |\n+ | d |\n']) {
             if (text.endsWith('][]\n')) throw Error('too long')
             return engine.parse(text, ...rest)
         }
-        assert.match(serializeToCarve(json, { ...options, engine: { ...engine, parse } }), /\(#rt-b\)/)
+        assert.match(serializeToCarve(json, { ...options, engine: { ...options.engine, parse } }), /\(#rt-b\)/)
     }
 }
 // A heading in a footnote that nothing refers to any more is no target, also with the note in an unused snippet.
@@ -717,37 +728,39 @@ for (const [source, files, edits, expected, kept] of [
     }
     // Another block that only the loaded source can spell does not keep the address from being saved.
     {
-        // An engine that takes no layout cannot write a line break in a cell; with one the kit writes the table from the tree.
-        const withoutLayout = { ...engine, write: (tree, { layout: _layout, ...settings } = {}) => engine.write(tree, settings) }
-        const table = '| a | b |\n+ | c\\ |\n+ | d |\n'
-        const source = `# Head\n\nx [Head][]\n\n${table}`
+        const kept = '$`q`\n'
+        const source = `# Head\n\nx [Head][]\n\n${kept}`
         const json = carveToProseMirror(source, { engine })
         json.content.shift()
         json.content[0].content[0].text = 'y '
-        assert.strictEqual(serializeToCarve(json, { engine: withoutLayout, source }), `y [Head](#Head)\n\n${table}`)
+        assert.strictEqual(serializeToCarve(json, { engine: withoutMath, source }), `y [Head](#Head)\n\n${kept}`)
         // A paragraph with a definition elsewhere still tells what its headings are.
-        const defined = `{#a}\n# Head\n\nx [t][Head] [r][]\n\n[r]: /u\n\n${table}`
+        const defined = `{#a}\n# Head\n\nx [t][Head] [r][]\n\n[r]: /u\n\n${kept}`
         const other = JSON.parse(JSON.stringify(carveToProseMirror(defined, { engine })).replace('"id":"a"', '"id":"b"'))
-        assert.strictEqual(serializeToCarve(other, { engine: withoutLayout, source: defined }).replace('= Head', '# Head'), defined.replace('#a', '#b'))
+        assert.strictEqual(serializeToCarve(other, { engine: withoutMath, source: defined }).replace('= Head', '# Head'), defined.replace('#a', '#b'))
         // A reference in the block without a spelling follows its heading too.
-        const inside = `{#a}\n# Head\n\n${table.replace('a |', '[Head][] |')}`
+        const inside = `{#a}\n# Head\n\n[Head][] ${kept}`
         const moved = JSON.parse(JSON.stringify(carveToProseMirror(inside, { engine })).replace('"id":"a"', '"id":"b"'))
-        assert.strictEqual(serializeToCarve(moved, { engine: withoutLayout, source: inside }).replace('= Head', '# Head'), inside.replace('#a', '#b'))
+        assert.strictEqual(serializeToCarve(moved, { engine: withoutMath, source: inside }).replace('= Head', '# Head'), inside.replace('#a', '#b'))
         // Without its heading it stays as written there, and is inlined elsewhere.
         const both = `${inside}\nx [Head][]\n`
         const gone = carveToProseMirror(both, { engine })
         gone.content.shift()
-        assert.strictEqual(serializeToCarve(gone, { engine, source: both }), '| [Head](#a) | b c\\ |\n+ | d |\n\nx [Head](#a)\n')
-        assert.strictEqual(serializeToCarve(gone, { engine: withoutLayout, source: both }), both.replace('{#a}\n# Head\n\n', '').replace('x [Head][]', 'x [Head](#a)'))
-        // So does one whose other heading stands in such a block.
-        const two = `{#a}\n# Head\n\nx [Head][]\n\n> {#b}\n> # Head\n>\n${table.trimEnd().replace(/^/gm, '> ')}\n`
+        assert.strictEqual(serializeToCarve(gone, { engine: withoutMath, source: both }), both.replace('{#a}\n# Head\n\n', '').replace('x [Head][]', 'x [Head](#a)'))
+        // A table with a line break in a cell has a spelling, so its reference is inlined too.
+        const table = '{#a}\n# Head\n\n| [Head][] | b |\n+ | c\\ |\n+ | d |\n\nx [Head][]\n'
+        const broken = carveToProseMirror(table, { engine })
+        broken.content.shift()
+        assert.strictEqual(serializeToCarve(broken, { engine, source: table }), '| [Head](#a) | b c\\ |\n+ | d |\n\nx [Head](#a)\n')
+        // A reference whose other heading stands in a block without a spelling stays too.
+        const two = `{#a}\n# Head\n\nx [Head][]\n\n> {#b}\n> # Head\n>\n${kept.trimEnd().replace(/^/gm, '> ')}\n`
         const rest = carveToProseMirror(two, { engine })
         rest.content.shift()
-        assert.strictEqual(serializeToCarve(rest, { engine: withoutLayout, source: two }), two.replace('{#a}\n# Head\n\n', ''))
+        assert.strictEqual(serializeToCarve(rest, { engine: withoutMath, source: two }), two.replace('{#a}\n# Head\n\n', ''))
         // A reference without an address gets one when a heading takes its name.
-        const open = `# Old\n\nx [Head][]\n\n${table}`
+        const open = `# Old\n\nx [Head][]\n\n${kept}`
         const named = JSON.parse(JSON.stringify(carveToProseMirror(open, { engine })).replace('"text":"Old"', '"text":"Head"'))
-        assert.strictEqual(serializeToCarve(named, { engine: withoutLayout, source: open }).replace('= Head', '# Head'), open.replace('Old', 'Head'))
+        assert.strictEqual(serializeToCarve(named, { engine: withoutMath, source: open }).replace('= Head', '# Head'), open.replace('Old', 'Head'))
     }
     // Without a parser nothing tells whether the heading is still there.
     const editor = open('{#a}\n# Head\n\nx [t][Head] end\n')
