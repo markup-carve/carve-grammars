@@ -282,6 +282,19 @@ for (const [source, saved] of [
     editor.destroy()
 }
 
+// carve-js 0.2.3 refuses an alt text line that starts with a pipe where the text behind the image ends in one.
+// Later versions write it, so the line feed stays.
+const writesPipeLines = (() => {
+    const tree = engine.parse('x ![a](a.png) |\n')
+    tree.children[0].children.find(({ type }) => type === 'image').alt = 'a\n| b'
+    try {
+        return engine.treesEqual(engine.parse(engine.write(tree)), tree)
+    } catch {
+        return false
+    }
+})()
+const pipeLine = (refused, written) => writesPipeLines ? written : refused
+
 // Only the image changes, also when the writer refuses the whole document for it.
 for (const [source, alt, saved] of [
     ['{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![a](a.png)\n', 'one\n\ntwo', '{table}\n```csv\nA,B\n1,"b\nc"\n```\n\n![one\ntwo](a.png)\n'],
@@ -291,7 +304,7 @@ for (const [source, alt, saved] of [
     ['| b |\n^ ![a](a.png)\n', 'a\n| q |\nb', '| b |\n^ ![a\n  \\| q |\n  b](a.png)\n'],
     ['x ![a](a.png) y\n', 'one\n  two\n\nthree', 'x ![one\ntwo\nthree](a.png) y\n'],
     // A line that would start a table, also only with the text behind the image.
-    ['x ![a](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| b', 'x ![a | b](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
+    ['x ![a](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| b', pipeLine('x ![a | b](a.png) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'x ![a\n| b](a.png) \\|\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n')],
     ['x ![a](a.png) y\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', 'a\n| q |\nb', 'x ![a\n\\| q |\nb](a.png) y\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
 ]) {
     const editor = open(source)
@@ -311,14 +324,14 @@ for (const [alt, saved] of [['a\n\nb', 'a\nb'], ['a\n| q |\nb', 'a\n\\| q |\nb']
 // One that is only named beside another image, or while a third one is repaired, stays as it is.
 for (const [source, edit, saved] of [
     ['x ![a](a.png) y ![c\nd](b.png) z\n', ([first]) => { first.attrs.alt = 'a\n| q |\nb' }, 'x ![a\n\\| q |\nb](a.png) y ![c\nd](b.png) z\n'],
-    ['x ![a](a.png) |\n![c\nd](b.png) y\n', ([first]) => { first.attrs.alt = 'a\n| b' }, 'x ![a | b](a.png) |\n![c\nd](b.png) y\n'],
-    ['`a` x\n\nx ![e](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', ([first], code) => { first.attrs.alt = 'e\n| f'; code.text = 'a\n\nb' }, '`a\nb` x\n\nx ![e | f](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n'],
-    ['x ![e](c) |\n![a\n| b](a) ![c\nd](b) |\n', ([first]) => { first.attrs.alt = 'e\n| f' }, 'x ![e | f](c) |\n![a\n| b](a) ![c\nd](b) |\n'],
-    ['![a](x)\n\nx ![a](x) |\n', ([first, second]) => { first.attrs.alt = 'a\n| q |\nb'; second.attrs.alt = 'a\n| b' }, '![a\n\\| q |\nb](x)\n\nx ![a | b](x) |\n'],
-    ['[a][] ![a](x) |\n\n[a]: https://x\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '[a][] ![a | b](x) |\n\n[a]: https://x\n'],
+    ['x ![a](a.png) |\n![c\nd](b.png) y\n', ([first]) => { first.attrs.alt = 'a\n| b' }, pipeLine('x ![a | b](a.png) |\n![c\nd](b.png) y\n', 'x ![a\n| b](a.png) \\|\n![c\nd](b.png) y\n')],
+    ['`a` x\n\nx ![e](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', ([first], code) => { first.attrs.alt = 'e\n| f'; code.text = 'a\n\nb' }, pipeLine('`a\nb` x\n\nx ![e | f](c) |\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n', '`a\nb` x\n\nx ![e\n| f](c) \\|\n\n{table}\n```csv\nA,B\n1,"b\nc"\n```\n')],
+    ['x ![e](c) |\n![a\n| b](a) ![c\nd](b) |\n', ([first]) => { first.attrs.alt = 'e\n| f' }, pipeLine('x ![e | f](c) |\n![a\n| b](a) ![c\nd](b) |\n', 'x ![e\n| f](c) \\|\n![a\n| b](a) ![c\nd](b) \\|\n')],
+    ['![a](x)\n\nx ![a](x) |\n', ([first, second]) => { first.attrs.alt = 'a\n| q |\nb'; second.attrs.alt = 'a\n| b' }, pipeLine('![a\n\\| q |\nb](x)\n\nx ![a | b](x) |\n', '![a\n\\| q |\nb](x)\n\nx ![a\n| b](x) \\|\n')],
+    ['[a][] ![a](x) |\n\n[a]: https://x\n', ([first]) => { first.attrs.alt = 'a\n| b' }, pipeLine('[a][] ![a | b](x) |\n\n[a]: https://x\n', '[a][] ![a\n| b](x) \\|\n\n[a]: https://x\n')],
     ['![c\n| d](x) `x\ny` |\n\n| ![a](b) |\n', ([, second]) => { second.attrs.alt = 'a\nb' }, '![c\n| d](x) `x\ny` |\n\n| ![a b](b) |\n'],
     ['[![a](x)][] ![f](y)\n', ([, second]) => { second.attrs.alt = 'a\n\nb' }, '[![a](x)][] ![a\nb](y)\n'],
-    ['![d](x) [x [a]][] |\n', ([first]) => { first.attrs.alt = 'a\n| d' }, '![a | d](x) [x [a]][] |\n'],
+    ['![d](x) [x [a]][] |\n', ([first]) => { first.attrs.alt = 'a\n| d' }, pipeLine('![a | d](x) [x [a]][] |\n', '![a\n| d](x) [x [a]][] \\|\n')],
     ['![a](x) `q |\nb`\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '![a | b](x) `q |\nb`\n'],
     ['![a](x) $`q |\nb`\n', ([first]) => { first.attrs.alt = 'a\n| b' }, '![a | b](x) $`q |\nb`\n'],
     ['![a](x) ![c\n| d](b) `a\nb` | x\n', ([first]) => { first.attrs.alt = 'a\n\nb' }, '![a\nb](x) ![c\n| d](b) `a\nb` | x\n'],
@@ -1115,11 +1128,12 @@ for (const [name, source, edit, expected] of [
             if (node.text === ' foo') editor.view.dispatch(editor.state.tr.delete(pos, pos + 1))
         })
     }, 'a\\ "b" #tag{%%}foo\n'],
+    // carve-js escapes one hyphen or both, depending on its version.
     ['a letter behind a tag, after an underline that ends in an escaped hyphen', '{_a #tag-\\-_} #other foo\n', (editor) => {
         editor.state.doc.descendants((node, pos) => {
             if (node.text === ' foo') editor.view.dispatch(editor.state.tr.delete(pos, pos + 1))
         })
-    }, '{_a #tag-\\-_} #other{%%}foo\n'],
+    }, (out) => assert.ok(engine.treesEqual(engine.parse(out), engine.parse('{_a #tag-\\-_} #other{%%}foo\n')), out)],
     ['underline over text that ends in a tag', 'a #tag\n', all('toggleUnderline'), '{_a #tag{%%}_}\n'],
     ['code behind a formula with attributes', 'a $`x`{.c}  b\n', all('toggleCode'), '`a `$`x`{.c}`  b`\n'],
 
@@ -1172,7 +1186,8 @@ for (const [name, source, edit, expected] of [
     const tree = proseMirrorToTree(editor.getJSON())
     engine.validateTree(tree)
     const out = serializeToCarve(editor.getJSON(), { engine, source })
-    if (expected !== null) assert.strictEqual(out, expected, name)
+    if (typeof expected === 'function') expected(out)
+    else if (expected !== null) assert.strictEqual(out, expected, name)
     editor.destroy()
 }
 
