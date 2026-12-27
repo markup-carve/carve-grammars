@@ -990,7 +990,7 @@ function ignoredAttributes(doc, mapping) {
             if (attribute === 'carve' || value === null || value === undefined) continue;
             // A reference takes its title from the definition. An image gets a new one by leaving it, which needs an address.
             const defined = attribute === 'title' && host === undefined && carveOf(pm).key !== undefined &&
-                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && !pm.attrs.src && !carveOf(pm).src && retitled(pm));
+                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && !(pm.attrs.src ?? carveOf(pm).src) && retitled(pm));
             if (read.includes(attribute) && !defined) continue;
             if (STOCK[pm.type]?.[attribute] === value) continue;
             out.push({ path, type: pm.type, attribute, value });
@@ -2016,14 +2016,17 @@ function saveLeafOf(pm, ctx, ptr) {
         case 'image': {
             const node = { type: 'image', ...treeFields(carve) };
             if (carve.$defined === true) ctx.defined.add(node);
-            // A new address or title makes a reference a direct image. JSON from an older version of the kit has no `$address`.
-            const titled = retitled(pm);
-            if ((pm.attrs?.src && carve.$address !== undefined && pm.attrs.src !== carve.$address) || titled) ctx.readdressed.add(node);
+            // A new address makes a reference a direct image. JSON from an older version of the kit has no `$address`.
+            if (pm.attrs?.src && carve.$address !== undefined && pm.attrs.src !== carve.$address) ctx.readdressed.add(node);
             for (const [attr, key] of [['src', 'src'], ['alt', 'alt'], ['title', 'tooltip']]) {
                 const value = pm.attrs?.[attr];
                 if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : key === 'tooltip' ? oneLineTitle(value) : value;
             }
-            if (titled && node.tooltip === '') delete node.tooltip;
+            // So does a new title, when there is an address to write it with.
+            if (node.src && retitled(pm)) {
+                ctx.readdressed.add(node);
+                if (node.tooltip === '') delete node.tooltip;
+            }
             // Here the alt text is the name of the reference, so another one needs the form that has both.
             if (['collapsed', 'shortcut'].includes(node.refForm) && !namesItself(node)) node.refForm = 'full';
             return withImageSize(node, pm.attrs);

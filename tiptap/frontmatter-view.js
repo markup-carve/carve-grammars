@@ -123,7 +123,7 @@ function takesFields(source, format) {
     return !/^[ \t{[]|^-(?:[ \t]|$)/.test(first);
 }
 
-const FLOW_TOKEN = /[ \t\n]+(?:#[^\n]*)?|"(?:[^"\\]|\\[\s\S])*("|$)|'(?:[^']|'')*('|$)|[[\]{},]|:(?=[\s"'[{])|[&!*][^\s,[\]{}]*|(?:(?!:\s|[ \t]#)[^,[\]{}\n])+|[\s\S]/g;
+const FLOW_TOKEN = /[ \t\n]+(?:#[^\n]*)?|"(?:[^"\\]|\\[\s\S])*("|$)|'(?:[^']|'')*('|$)|[[\]{},]|:(?=[\s"'[{])|\?(?=\s)|[&!*][^\s,[\]{}]*|(?:(?!:\s|[ \t]#)[^,[\]{}\n])+|[\s\S]/g;
 
 /** The end of the quoted text or flow collection a YAML value opens with at `from`, or -1. Its next lines need no indent. */
 function flowEnd(source, from) {
@@ -157,11 +157,11 @@ function fieldRange(source, key, format) {
         }
         return null;
     }
-    const match = new RegExp(`^${name}[ \\t]*:[ \\t]*(.*?)[ \\t]*$`, 'm').exec(source);
+    const match = new RegExp(`^${name}[ \\t]*:[ \\t]*(.*?)([ \\t]*)$`, 'm').exec(source);
     if (!match) return null;
     const lines = [];
     let end = match.index + match[0].length;
-    const close = flowEnd(source, end - match[2].length);
+    const close = flowEnd(source, end - match[3].length - match[2].length);
     const scalar = /^[|>]/.test(match[2]);
     const comment = (line) => !scalar && /^[ \t]*#/.test(line);
     // The items of a list can stand below a key without an indent (behind an anchor, a tag or a comment too).

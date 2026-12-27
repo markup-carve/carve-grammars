@@ -196,9 +196,12 @@ for (const [value, rest, shown] of [
     [' &x [it\'s, "]",\n# ]\nB] # who', '', '&x [it\'s, "]", # ] B] # who'],
     [' {a: "x\\"",\nb: \'}\'}', '', '{a: "x\\"", b: \'}\'}'],
     [' "A\n# B"', '', '"A # B"'],
+    [' [A,  \nB]', '', '[A, B]'],
+    [' {? "a{b": Eve}', '\ntitle: use }', '{? "a{b": Eve}'],
     // One that is never closed takes no other line with it.
     [' [A,', '', '[A,'],
     [' "A', '\nx: "y"', '"A'],
+    [' "A"  ', '\ntitle: 42"', 'A'],
     [' \'A', '', "'A"],
     [' # none', ' # none', ''],
     ['\n# none', '\n# none', ''],

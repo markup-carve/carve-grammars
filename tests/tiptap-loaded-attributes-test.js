@@ -54,7 +54,10 @@ saves('![photo][]\n\n[photo]: old.png\n', image({ title: 'new' }), '![photo](old
 saves(old, image({ title: 'T' }), old)
 saves(old, (editor) => editor.commands.setContent(editor.getHTML()), old)
 // Without a definition there is no address to write.
-assert.deepEqual(saves('![cat][nope]\n', image({ title: 'new' }), '![cat][nope]\n').map(({ attribute, value }) => [attribute, value]), [['title', 'new']])
+for (const src of [null, '']) {
+    const ignored = saves('![cat][nope]\n', image({ src, title: 'new' }), '![cat][nope]\n')
+    assert.deepEqual(ignored.filter(({ attribute }) => attribute === 'title').map(({ value }) => value), ['new'])
+}
 assert.deepEqual(saves('![cat][nope]\n', () => {}, '![cat][nope]\n'), [])
 
 // Text in a fence that was loaded empty ends its line.
