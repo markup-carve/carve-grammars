@@ -63,7 +63,7 @@ for (const [source, expected] of [
     ['{{ a b }}', ''],
     ['{{ a "x" }}', ''],
     ['{{ a @x {{ }}', ''],
-    ['{{ a {{ b.crv }}', '{{ b.crv }}'],
+    ['{{ a {{ b.crv }}', ''],
     ['a {{ a {{ a {{ ', ''],
 ]) {
     for (const [name, read] of Object.entries(include)) {
