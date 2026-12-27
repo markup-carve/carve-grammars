@@ -2678,8 +2678,10 @@
                 // rowspan `^` / colspan `<` markers - must precede `punctuation`
                 // so the surrounding `|` is not consumed first.
                 'table-span': {
-                    pattern: /(\|)[ \t]*[\^<](?=[ \t]*\|)/,
+                    pattern: /(\|)[ \t]*(?:\^|(?<!^[ \t]*\|[ \t]*)<)(?=[ \t]*\|)/,
                     lookbehind: true,
+                    // Matched against the whole row, so `^` is its start.
+                    greedy: true,
                 },
                 'table-alignment': [
                     {
