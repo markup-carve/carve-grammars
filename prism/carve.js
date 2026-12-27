@@ -4355,7 +4355,7 @@ if (Prism?.languages.carve) {
     const INCLUDE_OPTIONS = '(?: *@[A-Za-z_][\\w-]*(?::(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^ \\t}@"\'][^ \\t}@]*))?)*';
     // Lines that open no paragraph: the heading reads on under what stands above them.
     const PASSED_LINE = RegExp('^(?:%%(?!%)(?![ \\t]*#(?:region|endregion)\\b)|(?:#{1,6}|={1,6}) +\\S|:: +\\S|' + ATTRIBUTE_BLOCKS + '+$'
-        + '|\\{\\{ +(?:"(?:[^"\\\\]|\\\\.)+"|“[^”]+”|[^#@} "“][^#@} "“]*)' + INCLUDE_OPTIONS + '(?: *#[\\w-]+' + INCLUDE_OPTIONS + ')? +\\}\\}$)');
+        + '|\\{\\{ +(?:"(?:[^"\\\\]|\\\\.)+"|“[^”]+”|[^#@} "“][^#@} "“]*)' + INCLUDE_OPTIONS + '(?: *#[A-Za-z0-9_][\\w-]*' + INCLUDE_OPTIONS + ')? +\\}\\}$)');
     // Column 0 only (C2-B-081).
     const DEFINITION_LINE = RegExp('^\\uFEFF?(?:\\*\\[[A-Za-z0-9]+\\]: +\\S|\\[(?!\\^)(?=[^\\]]*[^ \\t\\]])(?:[^\\[\\]\\\\]|\\\\.)+\\]: +\\S+(?: (?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'))?(?: ' + ATTRIBUTE_BLOCKS + ')?[ \\t]*$)');
     const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^|\*\[[A-Za-z0-9]+\]:) +\S/;

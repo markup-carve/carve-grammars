@@ -17,7 +17,7 @@ const above = [
     '![a](b)\n^ c\n![d](e)\n^ f', '::: -note', '::: *', "{{ a @cols:'x y' }}", '{key={x}', '{:abcdefghi}', '{{ a @code:"js"#intro }}', '{{ a @cols:A\u00a0B }}', "{{ a @cols:O'Reilly }}", '{{ a.crv }}', '---\na: 1\n---', '%% c', '***',
     // A paragraph is open below these.
     'text', '  text', 'text\n{.a}', '{}', '{_a}', '{key=a|b}', '{:a_}', '[a]: /u  {.c}', '[[]: /u', '{{ a“ }}', ':::"x"', '{=a=}', '{+a+}', '{% c %}', 'text\n^ Caption', '^ Caption', ': d', ':: t\n: d', '- a\n  b', '![a](b)',
-    '{.a} {.b}', '{{ a b }}', '[a]: /u extra text', '  [a]: /u', '  *[HT]: x', 'text\n![a](b)\n^ Caption', '--- some words\n---', ':::|',
+    '{.a} {.b}', '{{ a b }}', '{{ a #-s }}', '[a]: /u extra text', '  [a]: /u', '  *[HT]: x', 'text\n![a](b)\n^ Caption', '--- some words\n---', ':::|',
     '*[A]: x\n  %% note\n  more', '{.a}\n  x', '| a |\n  more', 'text\n:: t', 'text\n[a]: /u', '[^1]: note', '{{ "" }}',
 ];
 let headings = 0;
