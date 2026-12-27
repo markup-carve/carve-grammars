@@ -851,7 +851,7 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     if (given?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const doc = withoutCrLf(given, mappingOf(options.mapping));
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), readdressed: new WeakSet(), loaded: options.loaded, caption: false };
+    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), readdressed: new WeakSet(), retitled: [], loaded: options.loaded, caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -871,7 +871,9 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     const tree = { type: 'document', ...treeFields(carveOf(doc)), astVersion: '3.0', children: freeComments(children, ctx) };
     detachReferences(tree, ctx);
     ctx.from.set(tree, '');
-    return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(given, ctx.mapping) };
+    // A host's mapping can copy or move an image, or give it an address, so a lost title is known by its text.
+    const lostTitles = new Set(ctx.retitled.flatMap((image) => (image.key === undefined ? [] : [image.tooltip])));
+    return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(given, ctx.mapping, lostTitles) };
 }
 
 /** A link or abbreviation whose definition an edit removed keeps its destination or text (C2-A-077, C2-A-079). An image with a new address or title leaves its definition. */
@@ -980,7 +982,7 @@ const READ = {
 const STOCK = { link: { target: '_blank', rel: 'noopener noreferrer nofollow' } };
 
 /** Each attribute of `doc` the save did not read, with the JSON pointer of its node or mark. */
-function ignoredAttributes(doc, mapping) {
+function ignoredAttributes(doc, mapping, lostTitles) {
     const out = [];
     const visit = (pm, path) => {
         const host = /\/marks\/\d+$/.test(path) ? mapping.marks.get(pm.type) : mapping.nodes.get(pm.type);
@@ -990,7 +992,7 @@ function ignoredAttributes(doc, mapping) {
             if (attribute === 'carve' || value === null || value === undefined) continue;
             // A reference takes its title from the definition. An image with a new one leaves it, which needs an address.
             const defined = attribute === 'title' && host === undefined && carveOf(pm).key !== undefined &&
-                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && (pm.attrs.src ?? carveOf(pm).src ?? null) === null && hasNewTitle(pm));
+                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && !(pm.attrs.src ?? carveOf(pm).src) && hasNewTitle(pm) && lostTitles.has(oneLineTitle(String(value))));
             if (read.includes(attribute) && !defined) continue;
             if (STOCK[pm.type]?.[attribute] === value) continue;
             out.push({ path, type: pm.type, attribute, value });
@@ -2024,6 +2026,7 @@ function saveLeafOf(pm, ctx, ptr) {
             }
             // So does a new title, when there is an address to write it with.
             if (hasNewTitle(pm)) {
+                ctx.retitled.push(node);
                 if (node.src) ctx.readdressed.add(node);
                 if (node.tooltip === '') delete node.tooltip;
             }
