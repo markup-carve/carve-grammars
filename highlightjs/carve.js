@@ -1,9 +1,6 @@
 /** Carve 0.2 highlight.js grammar. */
 
-// Whether the line at `start` is an include of its own, not paragraph text. Set by `adaptGrammar`.
-let standaloneInclude;
-
-function adaptGrammar(grammar, hljs) {
+function adaptGrammar(grammar, hljs, shared) {
     let paragraphCacheSource;
     const paragraphCache = new Map();
     const metadataClosers = new Set();
@@ -65,9 +62,11 @@ function adaptGrammar(grammar, hljs) {
     const DEFINITION_LINE = RegExp('^\\uFEFF?(?:\\*\\[[A-Za-z0-9]+\\]: +\\S|\\[(?!\\^)(?=[^\\]]*[^ \\t\\]])(?:[^\\[\\]\\\\]|\\\\.)+\\]: +\\S+(?: (?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'))?(?: ' + ATTRIBUTE_BLOCKS + ')?[ \\t]*$)');
     const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^|\*\[[A-Za-z0-9]+\]:) +\S/;
     const BOUNDARY_LINE = /^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}|^:{3,}(?:$|[-\w]| +\S)/;
+    const BLANKS = /^\uFEFF?[ \t]*|[ \t]+$/g;
     let headingCacheSource;
     const headingCache = new Map();
-    standaloneInclude = (source, start, line) => INCLUDE_LINE.test(line.trim()) && !headingInParagraph(source, start);
+    // An include of its own, not paragraph text.
+    shared.standaloneInclude = (source, start, line) => INCLUDE_LINE.test(line.replace(BLANKS, '')) && !headingInParagraph(source, start);
     function headingInParagraph(source, offset) {
         ensureSource(source);
         if (source !== headingCacheSource) {
@@ -90,7 +89,7 @@ function adaptGrammar(grammar, hljs) {
             end -= /\r?\n$|\r$/.exec(source.slice(Math.max(0, end - 2), end))?.[0].length ?? 0;
             const start = lineStartAt(source, end);
             const raw = source.slice(start, end);
-            const line = raw.trim();
+            const line = raw.replace(BLANKS, '');
             const indented = /^[ \t]/.test(raw);
             if (continuing) {
                 if (!line || !(indented || (CONTINUED_LINE.test(line) && !(commented && line[0] === '*')))) {
@@ -1014,7 +1013,11 @@ function isolateResumeMatchers(mode) {
  * @see https://github.com/markup-carve/carve for the Carve specification
  */
 (function (root, factory) {
-    var carve = function (hljs) { return adaptGrammar(factory()(hljs), hljs); };
+    var carve = function (hljs) {
+        // One object per registration: its lookups cache by document.
+        var shared = {};
+        return adaptGrammar(factory(shared)(hljs), hljs, shared);
+    };
     if (typeof module === 'object' && module.exports) {
         module.exports = carve;
     }
@@ -1025,7 +1028,7 @@ function isolateResumeMatchers(mode) {
             root.hljs.registerLanguage('carve', carve);
         }
     }
-}(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function (shared) {
     'use strict';
     /**
      * @param {object} [hljs] - the highlight.js instance (unused, kept for the
@@ -4345,7 +4348,7 @@ function isolateResumeMatchers(mode) {
         // part holds an unquoted `}` (#434). `end` keeps `|$` as the line bound.
         begin: RegExp(
             // A directive has its line to itself, behind container markers only (C2-B-201).
-            `(?=\\{\\{)(?<=^(?<![^\\r\\n])\\uFEFF?[ \\t]*(?:(?:[>:]|(?:[-*]|[0-9]{1,9}[.)]|(?:[a-z]|[ivxlcdm]{2,9})[.)]|(?:[A-Z]|[IVXLCDM]{2,9})(?:\\)|\\.(?=(?:\\{[^{}\\r\\n]*\\})?  ))|\\.)(?:\\{[^{}\\r\\n]*\\})?|\\[\\^[^\\]\\r\\n]+\\]:)[ \\t]+(?:\\[[^\\]\\r\\n]\\] +)?)*)`
+            `(?=\\{\\{)(?<=^(?<![^\\r\\n])\\uFEFF?[ \\t]*(?:(?:[>:] |(?:[-*]|[0-9]{1,9}[.)]|(?:[a-z]|[ivxlcdm]{2,9})[.)]|(?:[A-Z]|[IVXLCDM]{2,9})(?:\\)|\\.(?=(?:\\{ *[A-Za-z.#:_](?:[^{}"\\x27\\r\\n]|"(?:\\\\.|[^"\\\\\\r\\n])*"|\\x27(?:\\\\.|[^\\x27\\\\\\r\\n])*\\x27)*\\})*  ))|\\.)(?:\\{ *[A-Za-z.#:_](?:[^{}"\\x27\\r\\n]|"(?:\\\\.|[^"\\\\\\r\\n])*"|\\x27(?:\\\\.|[^\\x27\\\\\\r\\n])*\\x27)*\\})* (?:\\[[ !/>?Xx_-]\\] )?|\\[\\^[^\\]\\r\\n]+\\]: )[ \\t]*)*)`
             + `\\{\\{(?= +(?:"(?:\\\\.|[^"\\\\\\n])+"|“[^”\\n]+”|[^#@} \\r\\n"“][^#@} \\r\\n"]*)`
             + `(?: *#[A-Za-z0-9_][\\w-]*)?`
             // EACH OPTION OPENS ON ITS `@` (C2-B-156, C2-B-204), glued or after
@@ -5188,7 +5191,7 @@ function isolateResumeMatchers(mode) {
             for (let line = previousLine(input, at), n = 0; line !== -1 && n < 64; line = previousLine(input, line), n++) {
                 const text = lineAt(input, line);
                 if (commentOnly.test(text)) continue;
-                if (blank.test(text) || boundary.test(text) || standaloneInclude(input, line, text)) {
+                if (blank.test(text) || boundary.test(text) || shared.standaloneInclude(input, line, text)) {
                     // An indented line under a heading, caption or term continues that label (C2-B-234).
                     if (head !== null && /^[ \t]/.test(head) && /^\uFEFF?[ \t]*(?:#{1,6} |={1,6} |\^ |:: )/.test(text)) return null;
                     break;
