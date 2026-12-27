@@ -3,7 +3,7 @@ import { withLinkInsertion } from './link-command.js';
 import { withTableCommands } from './table-commands.js';
 import { htmlText, readCarve } from './one-line.js';
 import { Extension, extensions, InputRule, Mark, Node } from '@tiptap/core';
-import { DOMSerializer } from '@tiptap/pm/model';
+import { DOMSerializer, Fragment } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import StarterKit from '@tiptap/starter-kit';
@@ -194,6 +194,9 @@ function textblockNode(name, treeType, { group = 'block', tag = 'p' } = {}) {
     });
 }
 
+/** Tiptap drops a text of only a line feed (and two spaces) from the HTML it reads, so an attribute has it too. */
+const droppedText = (text) => (/^\n(?:\s\s)?$/.test(text) ? { 'data-carve-value': text } : {});
+
 /** A block that readers do not see. Its text is an attribute, edited in a field (see source-view.js). */
 function sourceNode(name, treeType, label) {
     const className = `carve-${treeType.replace(/_/g, '-')}`;
@@ -209,8 +212,7 @@ function sourceNode(name, treeType, label) {
         // Makes the text the node's `textContent`, as it was while it was content.
         extendNodeSchema: (extension) => (extension.name === name ? { leafText: sourceText } : {}),
         parseHTML: () => [{ tag: `pre[data-carve-type="${treeType}"]`, priority: OWN }],
-        // Tiptap drops a text of only a line feed (and two spaces) from the HTML it reads, so the attribute has it too.
-        renderHTML: ({ HTMLAttributes, node }) => ['pre', { ...HTMLAttributes, ...(/^\n(?:\s\s)?$/.test(sourceText(node)) ? { 'data-carve-value': sourceText(node) } : {}), 'data-carve-type': treeType, class: [className, HTMLAttributes.class].filter(Boolean).join(' ') }, ['code', sourceText(node)]],
+        renderHTML: ({ HTMLAttributes, node }) => ['pre', { ...HTMLAttributes, ...droppedText(sourceText(node)), 'data-carve-type': treeType, class: [className, HTMLAttributes.class].filter(Boolean).join(' ') }, ['code', sourceText(node)]],
         renderText: ({ node }) => sourceText(node),
         addNodeView() {
             return sourceView(className, resolveLabels(this.options.labels)[label], treeType);
@@ -557,6 +559,23 @@ const CarveImage = withoutDestination(Image, 'img', 'src').extend({
     },
 });
 
+const CarveCodeBlock = CodeBlock.extend({
+    parseHTML() {
+        return [
+            {
+                tag: 'pre[data-carve-value]',
+                priority: KIT_TEXT,
+                getAttrs: (element) => (element.textContent === '' && element.getAttribute('data-carve-value') !== '' ? null : false),
+                getContent: (element, schema) => Fragment.from(schema.text(element.getAttribute('data-carve-value'))),
+            },
+            ...(this.parent?.() ?? []),
+        ];
+    },
+    renderHTML({ node, HTMLAttributes }) {
+        return this.parent?.({ node, HTMLAttributes: { ...HTMLAttributes, ...droppedText(node.textContent) } });
+    },
+});
+
 /** `extension` with input rules that leave a title or a term alone: a block typed there would land outside its container. */
 function withBodyInputRules(extension) {
     return extension.extend({
@@ -611,7 +630,7 @@ export const CarveKit = Extension.create({
             }),
             // Carve lets any inline wrap a code span. `starterKit: { code: false }` leaves the mark out.
             ...(options.starterKit?.code === false ? [] : [withPlainPasteRules(Code.extend({ excludes: '' })).configure(typeof options.starterKit?.code === 'object' ? options.starterKit.code ?? {} : {})]),
-            CodeBlock.configure(options.codeBlock),
+            CarveCodeBlock.configure(options.codeBlock),
             withCarveToggle(BulletList, 'toggleBulletList'),
             withCarveToggle(OrderedList, 'toggleOrderedList'),
             ListItem,

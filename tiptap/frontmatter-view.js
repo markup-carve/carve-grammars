@@ -123,6 +123,27 @@ function takesFields(source, format) {
     return !/^[ \t{[]|^-(?:[ \t]|$)/.test(first);
 }
 
+// A plain text goes on over line ends, and a quote in it is text.
+const FLOW_TOKEN = /[ \t\n]+(?:#[^\n]*)?|"(?:[^"\\]|\\[\s\S])*("|$)|'(?:[^']|'')*('|$)|[[\]{},]|:(?=[\s"'[{])|\?(?=\s)|[&!*][^\s,[\]{}]*|(?:(?!:\s|[ \t]#)[^,[\]{}\n]|\n\s*(?![\s#,[\]{}]))+|[\s\S]/g;
+
+/** The end of the quoted text or flow collection a YAML value opens with at `from`, or -1. Its next lines need no indent. */
+function flowEnd(source, from) {
+    const open = /(?:[&!]\S*[ \t]+)*(?=["'[{])/y;
+    open.lastIndex = from;
+    if (!open.test(source)) return -1;
+    FLOW_TOKEN.lastIndex = open.lastIndex;
+    let depth = 0;
+    for (let match = FLOW_TOKEN.exec(source); match !== null; match = FLOW_TOKEN.exec(source)) {
+        if (/^[[{]$/.test(match[0])) depth++;
+        else if (/^[\]}]$/.test(match[0])) depth--;
+        if (depth > 0) continue;
+        // An open quote, or more text behind the end: not a value that YAML reads.
+        if (match[1] === '' || match[2] === '') return -1;
+        return /^[ \t]*(?:$|\n|[ \t]#)/.test(source.slice(FLOW_TOKEN.lastIndex)) ? FLOW_TOKEN.lastIndex : -1;
+    }
+    return -1;
+}
+
 /** The field's `key: value` line and the lines that continue it: indented ones (a block scalar, a folded value) and the items of a list. */
 function fieldRange(source, key, format) {
     const name = `(${[key, JSON.stringify(key), `'${key}'`].map(escapeKey).join('|')})`;
@@ -137,20 +158,23 @@ function fieldRange(source, key, format) {
         }
         return null;
     }
-    const match = new RegExp(`^${name}[ \\t]*:[ \\t]*(.*?)[ \\t]*$`, 'm').exec(source);
+    const match = new RegExp(`^${name}[ \\t]*:[ \\t]*(.*?)([ \\t]*)$`, 'm').exec(source);
     if (!match) return null;
     const lines = [];
     let end = match.index + match[0].length;
+    const close = flowEnd(source, end - match[3].length - match[2].length);
     const scalar = /^[|>]/.test(match[2]);
     const comment = (line) => !scalar && /^[ \t]*#/.test(line);
     // The items of a list can stand below a key without an indent (behind an anchor, a tag or a comment too).
     const item = /^(?:[&!]\S*(?:[ \t]+|$))*(?:#.*)?$/.test(match[2]) ? /^-(?:[ \t]|$)/ : null;
-    for (const [, line] of source.slice(end).matchAll(/\n([^\n]*)/g)) {
-        if (line !== '' && !/^[ \t]/.test(line) && !comment(line) && !item?.test(line)) break;
+    let enclosed = 0;
+    for (const { 1: line, index } of source.slice(end).matchAll(/\n([^\n]*)/g)) {
+        if (end + index < close) enclosed = lines.length + 1;
+        else if (line !== '' && !/^[ \t]/.test(line) && !comment(line) && !item?.test(line)) break;
         lines.push(line);
     }
     // A comment line continues only a block scalar, or stands between the lines of a value.
-    while (lines.length > 0 && (lines.at(-1).trim() === '' || comment(lines.at(-1)))) lines.pop();
+    while (lines.length > enclosed && (lines.at(-1).trim() === '' || comment(lines.at(-1)))) lines.pop();
     for (const line of lines) end += line.length + 1;
     const head = lines.length === 0 || item ? splitComment(match[2]) : { value: match[2], comment: '' };
     // The comments of a list are not its value. In a quoted text such a line can be content.
@@ -202,7 +226,7 @@ export function frontmatterField(source, key, format) {
     const body = range.lines.map((line) => line.slice(indent));
     if (/^\|/.test(range.head)) return body.join('\n');
     if (/^>/.test(range.head)) return body.join(' ');
-    return [range.head, ...body].join(' ').trim();
+    return [range.head, ...body.map((line) => line.trim())].join(' ').trim();
 }
 
 // A YAML plain scalar that reads back as the same string; anything else is written quoted.

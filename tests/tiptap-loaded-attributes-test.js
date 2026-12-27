@@ -46,6 +46,32 @@ saves('![cat][p]\n\n[p]: javascript:x\n', image({ src: 'new.png' }), '![cat](new
 saves('![cat][photo]\n\n[photo]: old.png\n', image({ alt: 'dog' }), '![dog][photo]\n\n[photo]: old.png\n')
 saves('![cat][photo]\n\n[photo]: old.png\n', image({ src: 'old.png' }), '![cat][photo]\n\n[photo]: old.png\n')
 
+// So does a new title, since a reference takes its title from the definition.
+const old = '![cat][photo]\n\n[photo]: old.png "T"\n'
+assert.deepEqual(saves(old, image({ title: 'new' }), '![cat](old.png "new")\n\n[photo]: old.png "T"\n'), [])
+for (const title of ['', null]) saves(old, image({ title }), '![cat](old.png)\n\n[photo]: old.png "T"\n')
+saves('![photo][]\n\n[photo]: old.png\n', image({ title: 'new' }), '![photo](old.png "new")\n\n[photo]: old.png\n')
+saves(old, image({ title: 'T' }), old)
+saves(old, (editor) => editor.commands.setContent(editor.getHTML()), old)
+// Without a definition there is no address to write.
+assert.deepEqual(saves('![cat][nope]\n', image({ title: 'new' }), '![cat][nope]\n').map(({ attribute, value }) => [attribute, value]), [['title', 'new']])
+// With the definition gone too, the image is direct, and the title is written.
+const withoutDefinition = (attrs) => (editor) => {
+    image(attrs)(editor)
+    editor.commands.deleteRange({ from: editor.state.doc.firstChild.nodeSize, to: editor.state.doc.content.size })
+}
+assert.deepEqual(saves('![cat][p]\n\n[p]: javascript:x\n', withoutDefinition({ src: '', title: 'new' }), '![cat]( "new")\n').filter(({ attribute }) => attribute === 'title'), [])
+saves('![cat][p]\n\n[p]: a.png "T"\n', withoutDefinition({ src: '', title: '' }), '![cat]()\n')
+// Only a title that is lost counts, also when a host's mapping saves the image from another place or gives it an address.
+for (const [src, title, expected] of [[null, 'new', ['title']], [null, 'a\r\nb', ['title']], ['x.png', 'new', []]]) {
+    const picture = { type: 'image', attrs: { src: null, alt: 'cat', title, carve: { key: 'nope', namespace: 'link', refForm: 'full', $address: null, $title: '' } } }
+    const json = { type: 'doc', content: [{ type: 'panel', content: [{ type: 'paragraph' }, { type: 'paragraph', content: [picture] }] }] }
+    const saved = { type: 'paragraph', content: [{ ...picture, attrs: { ...picture.attrs, src } }] }
+    const mapping = { nodes: { panel: { toTree: (pm, { blocks }) => ({ type: 'div', children: blocks([saved]) }) } } }
+    assert.deepEqual(proseMirrorToTreeWithOrigins(json, { mapping }).ignored.map(({ attribute }) => attribute), expected)
+}
+assert.deepEqual(saves('![cat][nope]\n', () => {}, '![cat][nope]\n'), [])
+
 // Text in a fence that was loaded empty ends its line.
 saves('```js\n```\n', type('abc'), '```js\nabc\n```\n')
 saves('```js\n```\n', () => {}, '```js\n```\n')
