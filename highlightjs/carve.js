@@ -4679,7 +4679,7 @@ function isolateResumeMatchers(mode) {
     // No operator in a deletion or a braced highlight takes the first character of the closer.
     for (const [mode, d] of [[DELETE, '-'], [FORCED_HIGHLIGHT, '=']]) {
         mode.contains = mode.contains.map((m) => (m.begin instanceof RegExp && !m.end && !m.contains && [undefined, 'literal'].includes(m.className)
-            ? { ...m, begin: new RegExp(`(?:${m.begin.source})(?<!${d}(?=\\}))`, m.begin.flags) } : m));
+            ? { ...m, begin: new RegExp(`(?:${m.begin.source})(?<![^{]${d}(?=\\}))`, m.begin.flags) } : m));
     }
 
     /*

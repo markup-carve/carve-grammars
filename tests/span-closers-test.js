@@ -40,4 +40,8 @@ for (const run of [...runs, '---->=', '<---->=', '-->!=-']) {
 }
 assert.ok(checked > 6000, `${checked} spans`);
 assert.deepEqual(wrong, []);
+// An opener in front of a `}` is not the closer.
+for (const [source, end] of [['{-a {-}x-} b-} tail', 'x-}</span>'], ['{=a {=}x=} b=} tail', 'x=}</span>']]) {
+    assert.ok(hljs.highlight(source, { language: 'carve' }).value.includes(end), source);
+}
 console.log(`Span closers: ${checked} spans end where the engine ends them`);
