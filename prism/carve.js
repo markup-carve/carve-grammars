@@ -282,8 +282,12 @@
         return end;
     };
     var aboveBlockUse = function (source, at) {
-        if (useRuns.source !== source) useRuns = { source: source, verdicts: new Map(), plain: new Set() };
-        var start = Math.max(source.lastIndexOf('\n', at - 1), source.lastIndexOf('\r', at - 1)) + 1;
+        if (useRuns.source !== source) useRuns = { source: source, verdicts: new Map(), plain: new Set(), from: 0, to: 0 };
+        // The last plain line, so a long line of blocks is scanned once.
+        if (at >= useRuns.from && at < useRuns.to) return false;
+        // The CR is looked up in the line only: a search through an LF document runs to its start.
+        var start = at === 0 ? 0 : source.lastIndexOf('\n', at - 1) + 1;
+        start += source.slice(start, at).lastIndexOf('\r') + 1;
         var run = [];
         var refused = false;
         for (;;) {
@@ -294,6 +298,10 @@
             var end = lineFrom(source, start);
             if (useRuns.plain.has(start) || !attributeOnlyLine.test(source.slice(start, end))) {
                 useRuns.plain.add(start);
+                if (run.length === 0) {
+                    useRuns.from = start;
+                    useRuns.to = end;
+                }
                 refused = run.length > 0 && blockUseLine.test(source.slice(start, end));
                 break;
             }
@@ -356,8 +364,17 @@
         // there: `a*{.q}` and `x _a_ b_{.q}` are text (carve-grammars#867). A run
         // crosses soft breaks, so the scan covers the paragraph.
         var bareRunRules = { '*': ['bold', 'bold-italic'], '/': ['italic', 'bold-italic'], '_': ['underline'], '~': ['strike'], '=': ['highlight'] };
+        // The line start before `at`, looked up from the last one asked for.
+        var lastLine = { source: null, at: 0, start: 0 };
+        var lineStartOf = function (source, at) {
+            var from = lastLine.source === source && lastLine.at <= at ? lastLine.at : 0;
+            var lineBreakAt = source.slice(from, at).lastIndexOf('\n');
+            var start = lineBreakAt === -1 ? (from ? lastLine.start : 0) : from + lineBreakAt + 1;
+            lastLine = { source: source, at: at, start: start };
+            return start;
+        };
         var paragraphStart = function (source, at) {
-            var start = source.lastIndexOf('\n', at - 1) + 1;
+            var start = lineStartOf(source, at);
             while (start > 0 && at - start < 8192) {
                 var previous = source.lastIndexOf('\n', start - 2) + 1;
                 if (/^[ \t\r]*$/.test(source.slice(previous, start - 1))) break;
@@ -365,43 +382,44 @@
             }
             return start;
         };
-        var paragraphEnd = function (source, at) {
-            var blank = /\n[ \t\r]*(?:\n|$)/g;
-            blank.lastIndex = at;
-            var found = blank.exec(source);
-            return Math.min(found ? found.index : source.length, at + 8192);
-        };
-        // An escaped opener opens nothing: `x \*a*{.q}` is text.
-        var bareRunEnds = function (source, rule, from, to) {
-            var ends = [];
-            rule.lastIndex = from;
-            for (var run; (run = rule.exec(source)) && run.index < to;) {
-                var opener = run.index + (rule.guarded ? run[1].length : 0);
+        // Adds the ends of the runs of `scan` that start before `to`; a later call goes on from there.
+        var addRunEnds = function (source, scan, to, ends) {
+            while (scan.reached < to) {
+                scan.rule.lastIndex = scan.next;
+                var run = scan.rule.exec(source);
+                if (!run) {
+                    scan.reached = Infinity;
+                    return;
+                }
+                // An escaped opener opens nothing: `x \*a*{.q}` is text.
+                var opener = run.index + (scan.rule.guarded ? run[1].length : 0);
                 var slashes = 0;
                 while (source.charAt(opener - 1 - slashes) === '\\') slashes++;
-                if (slashes % 2) rule.lastIndex = opener + 1;
-                else ends.push(run.index + run[0].length);
+                if (slashes % 2) scan.rule.lastIndex = opener + 1;
+                else ends.add(scan.name + ':' + (run.index + run[0].length));
+                scan.reached = run.index;
+                scan.next = scan.rule.lastIndex;
             }
-            return ends;
         };
-        var runEnds = { source: null, windows: null };
+        var runEnds = { source: null, paragraphs: null };
         var runRules = null;
         var closesBareRun = function (source, at) {
-            if (runEnds.source !== source) runEnds = { source: source, windows: new Map() };
+            if (runEnds.source !== source) runEnds = { source: source, paragraphs: new Map() };
             var from = paragraphStart(source, at);
-            var key = from + ':' + paragraphEnd(source, at);
-            if (!runEnds.windows.has(key)) {
-                runRules = runRules || ['bold', 'bold-italic', 'italic', 'underline', 'strike', 'highlight'].map(function (name) {
-                    var rule = RegExp(inline[name].pattern.source, inline[name].pattern.flags.replace('g', '') + 'g');
-                    rule.guarded = inline[name].lookbehind === true;
-                    return [name, rule];
+            runRules = runRules || ['bold', 'bold-italic', 'italic', 'underline', 'strike', 'highlight'].map(function (name) {
+                var rule = RegExp(inline[name].pattern.source, inline[name].pattern.flags.replace('g', '') + 'g');
+                rule.guarded = inline[name].lookbehind === true;
+                return [name, rule];
+            });
+            if (!runEnds.paragraphs.has(from)) {
+                runEnds.paragraphs.set(from, {
+                    ends: new Set(),
+                    scans: runRules.map(function (entry) { return { name: entry[0], rule: entry[1], next: from, reached: -1 }; }),
                 });
-                runEnds.windows.set(key, new Set([].concat.apply([], runRules.map(function (entry) {
-                    return bareRunEnds(source, entry[1], from, +key.split(':')[1]).map(function (end) { return entry[0] + ':' + end; });
-                }))));
             }
-            var ends = runEnds.windows.get(key);
-            return bareRunRules[source.charAt(at - 1)].some(function (name) { return ends.has(name + ':' + at); });
+            var paragraph = runEnds.paragraphs.get(from);
+            paragraph.scans.forEach(function (scan) { addRunEnds(source, scan, at, paragraph.ends); });
+            return bareRunRules[source.charAt(at - 1)].some(function (name) { return paragraph.ends.has(name + ':' + at); });
         };
         var memo = { source: null, hosts: null };
         // 'span', 'other', or null when the `}` before `at` closes nothing attached.
