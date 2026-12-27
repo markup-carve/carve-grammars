@@ -76,6 +76,7 @@ for (const file of [
     'tests/tiptap-numbered-list-test.js',
     'tests/tiptap-edit-edges-test.js',
     'tests/tiptap-table-header-test.js',
+    'tests/tiptap-table-spans-test.js',
     'tests/tiptap-labels-tables-links-test.js',
     'tests/tiptap-identity-test.js',
     'tests/tiptap-mapping-test.js',
@@ -95,7 +96,6 @@ for (const file of [
     'tests/tiptap-frontmatter-fields-test.js',
     'tests/tiptap-destination-whitespace-test.js',
     'tests/tiptap-crlf-text-test.js',
-    'tests/tiptap-table-spans-test.js',
     'tiptap/tests/editing-rules.test.js',
     'tiptap/tests/random-edits.test.js',
 ]) {
