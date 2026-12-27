@@ -3266,7 +3266,7 @@
         'include-directive': {
             pattern: RegExp(
                 // A directive has its line to itself, behind container markers only (C2-B-201).
-                '(?=\\{\\{)(?<=^(?<![^\\r\\n])\\uFEFF?[ \\t]*(?:(?:[>:] |(?:[-*]|[0-9]{1,9}[.)]|(?:[a-z]|[ivxlcdm]{2,9})[.)]|(?:[A-Z]|[IVXLCDM]{2,9})(?:\\)|\\.(?=(?:\\{ *[A-Za-z.#:_](?:[^{}"\\x27\\r\\n]|"(?:\\\\.|[^"\\\\\\r\\n])*"|\\x27(?:\\\\.|[^\\x27\\\\\\r\\n])*\\x27)*\\})*  ))|\\.)(?:\\{ *[A-Za-z.#:_](?:[^{}"\\x27\\r\\n]|"(?:\\\\.|[^"\\\\\\r\\n])*"|\\x27(?:\\\\.|[^\\x27\\\\\\r\\n])*\\x27)*\\})* (?:\\[[ !/>?Xx_-]\\] )?|\\[\\^[^\\]\\r\\n]+\\]: )[ \\t]*)*)'
+                '(?=\\{\\{)(?<=^(?<![^\\r\\n])\\uFEFF?[ \\t]*(?:(?:[>:] |(?:(?:[-*]|[0-9]{1,9}[.)]|(?:[a-z]|[ivxlcdm]{2,9})[.)]|(?:[A-Z]|[IVXLCDM]{2,9})\\)|\\.)(?:\\{ *(?:[.#][\\w-]+|:(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[A-Za-z][\\w-]*|[A-Za-z_][\\w-]*=(?:"(?:\\\\.|[^"\\\\\\r\\n])*"|\\x27(?:\\\\.|[^\\x27\\\\\\r\\n])*\\x27|[^\\s"\\x27}|\\\\]+))(?: +(?:[.#][\\w-]+|:(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[A-Za-z][\\w-]*|[A-Za-z_][\\w-]*=(?:"(?:\\\\.|[^"\\\\\\r\\n])*"|\\x27(?:\\\\.|[^\\x27\\\\\\r\\n])*\\x27|[^\\s"\\x27}|\\\\]+)))* *\\})*|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?:\\{ *(?:[.#][\\w-]+|:(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[A-Za-z][\\w-]*|[A-Za-z_][\\w-]*=(?:"(?:\\\\.|[^"\\\\\\r\\n])*"|\\x27(?:\\\\.|[^\\x27\\\\\\r\\n])*\\x27|[^\\s"\\x27}|\\\\]+))(?: +(?:[.#][\\w-]+|:(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[A-Za-z][\\w-]*|[A-Za-z_][\\w-]*=(?:"(?:\\\\.|[^"\\\\\\r\\n])*"|\\x27(?:\\\\.|[^\\x27\\\\\\r\\n])*\\x27|[^\\s"\\x27}|\\\\]+)))* *\\})* ) (?:\\[[ !/>?Xx_-]\\] )?|\\[\\^[^\\]\\r\\n]+\\]: )[ \\t]*)*)'
                 + '\\{\\{ +(?:"(?:\\\\.|[^"\\\\\\n])+"|“[^”\\r\\n]+”|[^#@} \\r\\n"“][^#@} \\r\\n"]*)'
                 + '(?: *#[A-Za-z0-9_][\\w-]*)?'
                 // EACH OPTION OPENS ON ITS `@` (C2-B-156, C2-B-204), glued or
@@ -4363,7 +4363,12 @@ if (Prism?.languages.carve) {
     const DEFINITION_LINE = RegExp('^\\uFEFF?(?:\\*\\[[A-Za-z0-9]+\\]: +\\S|\\[(?!\\^)(?=[^\\]]*[^ \\t\\]])(?:[^\\[\\]\\\\]|\\\\.)+\\]: +\\S+(?: (?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'))?(?: ' + ATTRIBUTE_BLOCKS + ')?[ \\t]*$)');
     const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^|\*\[[A-Za-z0-9]+\]:) +\S/;
     const BOUNDARY_LINE = /^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}|^:{3,}(?:$|[-\w]| +\S)/;
-    const BLANKS = /^\uFEFF?[ \t]*|[ \t]+$/g;
+    // Not `trim`: other white space is content. A regular expression for the end would be quadratic.
+    const strip = (line) => {
+        let end = line.length;
+        while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--;
+        return line.slice(0, end).replace(/^\uFEFF?[ \t]*/, '');
+    };
     let headingCacheSource;
     const headingCache = new Map();
     function headingInParagraph(source, offset) {
@@ -4389,7 +4394,7 @@ if (Prism?.languages.carve) {
             end -= /\r?\n$|\r$/.exec(source.slice(Math.max(0, end - 2), end))?.[0].length ?? 0;
             const start = lineStartAt(source, end);
             const raw = source.slice(start, end);
-            const line = raw.replace(BLANKS, '');
+            const line = strip(raw);
             const indented = /^[ \t]/.test(raw);
             if (continuing) {
                 if (!line || !(indented || (CONTINUED_LINE.test(line) && !(commented && line[0] === '*')))) {
@@ -5161,7 +5166,7 @@ if (Prism?.languages.carve) {
             for (let line = previousLine(source, at), n = 0; line !== -1 && n < 64; line = previousLine(source, line), n++) {
                 const text = lineText(source, line);
                 if (commentOnly.test(text)) continue;
-                if (blank.test(text) || boundary.test(text) || (INCLUDE_LINE.test(text.replace(BLANKS, '')) && !headingInParagraph(source, line))) {
+                if (blank.test(text) || boundary.test(text) || (INCLUDE_LINE.test(strip(text)) && !headingInParagraph(source, line))) {
                     // An indented line under a heading, caption or term continues that label (C2-B-234).
                     if (head !== null && /^[ \t]/.test(head) && /^\uFEFF?[ \t]*(?:#{1,6} |={1,6} |\^ |:: )/.test(text)) return null;
                     break;
