@@ -69,6 +69,8 @@ saves('[cat][r]\n\n[r]: url "old"\n', link({ href: 'other' }), '[cat](other "old
 // The HTML of the editor keeps both the title and its removal.
 const cycle = (editor) => editor.commands.setContent(editor.getHTML())
 for (const title of ['old', '001', 'true', 'false', '0']) saves(`[cat](url "${title}")\n`, cycle, `[cat](url "${title}")\n`)
+for (const title of ['001', 'false']) saves('[cat](url "old")\n', (editor) => { link({ title })(editor); cycle(editor) }, `[cat](url "${title}")\n`)
 saves('[cat](url "old")\n', (editor) => { cleared[0](editor); cycle(editor) }, '[cat](url)\n')
+saves('![2024](a.png "007")\n', cycle, '![2024](a.png "007")\n')
 
 console.log('tiptap loaded attributes: ok')
