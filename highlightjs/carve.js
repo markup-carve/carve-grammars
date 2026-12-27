@@ -2866,6 +2866,8 @@ function isolateResumeMatchers(mode) {
             var restAt = at + i + lead.length;
 
             if (fence) {
+                // An item's open fence keeps every line indented past the marker, short of the content column too.
+                if (reached === fence.owner - 1 && frames[fence.owner].kind === 'item' && indent > frames[fence.owner].column) reached = fence.owner;
                 // A fence ends with its frame. A comment fence closes on an
                 // exact-width run anywhere, a lazy one included.
                 var closes = fence.ch === '%'
@@ -3273,12 +3275,16 @@ function isolateResumeMatchers(mode) {
     // is a fence. Trailing whitespace after the info string is not part of it.
     // The opener consumes its indent and fence run only; the info string is
     // checked here and scoped by the block's own modes below.
+    const FENCE_CLOSER = '\\2\\3*[ \\t]*$(?![^\\r\\n])';
     const fenceOpener = (info) =>
         '^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?([ \\t]*)(([`~])\\3{2,})(?=(?: ?' + info + ')?[ \\t]*$(?![^\\r\\n]))'
-        // The closer, required ahead, on a line of its own: at any indent
-        // (C2-B-109), the same character (`\3`) at a length
-        // at least the opener's (`\2`, then any number more of it).
-        + '(?=[\\s\\S]{0,32768}?\\n[ \\t]*\\2\\3*[ \\t]*$(?![^\\r\\n]))';
+        // The closer, required ahead, on a line of its own: the same character (`\3`)
+        // at a length at least the opener's (`\2`, then any number more of it). It
+        // stands at any indent (C2-B-109). An indented opener may sit in an item, so
+        // a closer past it counts only while no line returns to column 0.
+        + '(?:(?<=(?<![^\\r\\n])\\uFEFF?`+)(?=[\\s\\S]{0,32768}?\\n[ \\t]*' + FENCE_CLOSER + ')'
+        + '|(?=[\\s\\S]{0,32768}?\\n(?:\\1|(?!\\1[ \\t])[ ]*)' + FENCE_CLOSER + ')'
+        + '|(?=[^\\n]*(?:\\n(?:[ \\t][^\\n]*|\\r?(?=\\n))){0,1024}?\\n[ \\t]*' + FENCE_CLOSER + '))';
 
     /*
      * THE BODY IS HIGHLIGHTED IN THE LANGUAGE ITS INFO STRING NAMES, when that
@@ -4676,7 +4682,7 @@ function isolateResumeMatchers(mode) {
         const lines = definitionListLines(m.input);
         if (!lines.fenceIndex) lines.fenceIndex = new Map(lines.fences.map((run) => [run.at, run]));
         const run = lines.fenceIndex.get(at);
-        return run && run.depth > 0 && run.quoted === quoted && (quoted || !run.closed) ? run : null;
+        return run && run.depth > 0 && run.quoted === quoted ? run : null;
     };
     const CODE_FENCE_LINE = '(?:`{3,}|~{3,})(?: ?(?:' + CODE_FENCE_INFO + '|' + RAW_FENCE_INFO + '))?[ \\t]*$(?![^\\r\\n])';
     const CONTAINER_FENCE_LINE = '(?:' + CODE_FENCE_LINE + '|%{3,})';
@@ -4686,7 +4692,7 @@ function isolateResumeMatchers(mode) {
         className: 'code',
         begin: RegExp(quoted
             ? '(?=[`~%])(?<=>[ \\t]*)' + line
-            : onMarkerLine ? '(?=[`~])(?<=' + LIST_MARKER_BEFORE_BLOCK + ')' + line
+            : onMarkerLine ? '(?=[`~])(?<=' + LIST_MARKER_BEFORE_BLOCK.replace('[ \\t]*', '(?<!' + PLAIN_LINE_BEFORE_MARKER + ')[ \\t]*') + ')' + line
             : '^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*' + line),
         'on:begin': (m, resp) => {
             const at = m.index + m[0].search(/[`~%]/);

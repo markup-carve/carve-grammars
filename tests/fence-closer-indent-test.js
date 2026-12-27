@@ -26,7 +26,7 @@ const F = '```';
 const indents = ['', ' ', '   ', '    ', '\t'];
 const sources = [];
 for (const info of ['', 'js', '=html']) {
-    for (const open of indents) for (const close of indents) sources.push(`${open}${F}${info}\n*x*\n${close}${F}\n\n# After`);
+    for (const open of indents) for (const close of indents) sources.push(`${open}${F}${info}\n${open}*x*\n${close}${F}\n\n# After`);
     for (const close of ['  ', '   ', '     ']) {
         sources.push(`- ${F}${info}\n  *x*\n${close}${F}\n\n# After`, `- a\n\n  ${F}${info}\n  *x*\n${close}${F}\n\n# After`);
     }
@@ -48,6 +48,17 @@ for (const marker of ['- ', '1. ', '- [ ] ', '- - ']) {
     assert.match(html, /<span class="hljs-code">```js\n +\*x\*<\/span>\n\n<span class="hljs-strong">\*b\*<\/span>/, marker);
 }
 assert.ok(!run(`text\n- ${F}\n  *x*`).includes('hljs-code'));
+
+// A closer past the opener belongs to its own container.
+for (const source of [`- a\n\n  ${F}\n  x\n\n# After\n\n    ${F}\n    *b*\n    ${F}`, `- ${F}js\n  *x*\n\t${F}\n\n# After`]) {
+    assert.ok(parse(source).children.some((block) => block.type === 'heading'), source);
+    assert.ok(run(source).includes('<span class="hljs-section"># After</span>'), source);
+    assert.ok(!run(source).includes('hljs-strong'), source);
+    const prism = Prism.highlight(source, Prism.languages.carve, 'carve');
+    assert.ok(prism.includes('token title') && !prism.includes('token strong'), source);
+}
+// Under paragraph text the marker line opens no fence, so its run is a code span.
+assert.ok(!run(`text\n- ${F}js\n*x*${F}`).includes('hljs-strong'));
 
 // A body past the closer lookahead keeps its language.
 const long = run(`${F}js\n${'console.log("hi");\n'.repeat(2000)}${F}\n\n# After`);

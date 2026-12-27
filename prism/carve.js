@@ -1338,6 +1338,8 @@
             var restAt = at + i + lead.length;
 
             if (fence) {
+                // An item's open fence keeps every line indented past the marker, short of the content column too.
+                if (reached === fence.owner - 1 && frames[fence.owner].kind === 'item' && indent > frames[fence.owner].column) reached = fence.owner;
                 // A fence ends with its frame. A comment fence closes on an
                 // exact-width run anywhere, a lazy one included.
                 var closes = fence.ch === '%'
@@ -2333,18 +2335,23 @@
             //   SAME CHARACTER, group 3. `\1` already gave that, since it
             //   repeats the opener's own run.
             //
-            //   AT LEAST AS LONG, `\1\2*`. PART 9 §2 is `len(close) >=
+            //   AT LEAST AS LONG, `\2\3*`. PART 9 §2 is `len(close) >=
             //   len(open)`, and the engine agrees: `~~~` closed by `~~~~` is
             //   ONE code block. On an exact-width `\1` the fence stayed
             //   unmatched and `*b*` under it coloured as bold - a payload the
             //   engine keeps verbatim, scoped as markup.
             //
-            //   AT ANY INDENT (C2-B-109).
+            //   AT ANY INDENT (C2-B-109). An indented opener may sit in an item, so a
+            //   closer past it counts only while no line returns to column 0.
             //
             // The width rule is the code fence's and not the colon fence's,
             // which wants an exact length (§12) - the same distinction
             // `fencedVerbatim` states next to highlight.js's copy of this rule.
-            pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*((`|~)\2{2,})[ \t]*[^\r\n]{0,512}(?:\r\n?|\n)[\s\S]*?^(?<![^\r\n])[ \t]*\1\2*[ \t]*$(?![^\r\n])/m,
+            pattern: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?([ \\t]*)((`|~)\\3{2,})[ \\t]*[^\\r\\n]{0,512}(?:'
+                + '(?<=(?<![^\\r\\n])\\uFEFF?`[^\\r\\n]*)(?:\\r\\n?|\\n)[\\s\\S]*?^(?<![^\\r\\n])[ \\t]*'
+                + '|(?:(?:\\r\\n?|\\n)(?:[ \\t][^\\r\\n]*)?)*?(?:\\r\\n?|\\n)[ \\t]*(?=\\2\\3*[ \\t]*$(?![^\\r\\n]))'
+                + '|(?:\\r\\n?|\\n)[\\s\\S]*?^(?<![^\\r\\n])(?:\\1|(?!\\1[ \\t])[ ]*)'
+                + ')\\2\\3*[ \\t]*$(?![^\\r\\n])', 'm'),
             greedy: true,
             inside: {
                 // An info string's quoted title and bracketed label, on the
