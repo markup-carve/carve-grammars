@@ -76,6 +76,7 @@ for (const file of [
     'tests/tiptap-numbered-list-test.js',
     'tests/tiptap-edit-edges-test.js',
     'tests/tiptap-table-header-test.js',
+    'tests/tiptap-table-spans-test.js',
     'tests/tiptap-labels-tables-links-test.js',
     'tests/tiptap-identity-test.js',
     'tests/tiptap-mapping-test.js',
