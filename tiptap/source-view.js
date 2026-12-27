@@ -154,6 +154,17 @@ export const CarveFieldFocus = Extension.create({
                 }
                 return quietFocus(this.editor, tr);
             },
+            // Tells the node views about a switch between read-only and editable, also one without an `update` event.
+            view: () => {
+                let { isEditable } = this.editor;
+                return {
+                    update: () => {
+                        if (isEditable === this.editor.isEditable) return;
+                        ({ isEditable } = this.editor);
+                        this.editor.emit('carveEditable');
+                    },
+                };
+            },
             props: { handleDOMEvents: { keydown: read, beforeinput: read, compositionstart: read, paste: read, cut: read, copy: read } },
         })];
     },

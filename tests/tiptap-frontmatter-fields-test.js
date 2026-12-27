@@ -185,18 +185,19 @@ check(() => {
 })
 
 // A list below its key without an indent, and comments between its items, belong to the value.
-for (const [value, rest] of [
-    ['\n- A\n- B', ''],
-    [' # who\n- A\n# and\n- B', '\n# next'],
-    [' &x\n- A', ''],
-    ['\n  - A\n  # and\n  - B', ''],
-    ['\n# none', null],
+for (const [value, rest, shown] of [
+    ['\n- A\n- B', '', '- A - B'],
+    [' # who\n- A\n# and\n- B', '\n# next', '- A - B'],
+    [' &x\n- A', '', '&x - A'],
+    ['\n  - A\n  # and\n  - B', '', '- A - B'],
+    [' # none', ' # none', ''],
+    ['\n# none', '\n# none', ''],
 ]) {
     check(() => {
-        const view = mount(undefined, `---\nauthor:${value}${rest ?? ''}\nlang: en\n---\n`)
-        if (rest !== null) assert.notEqual(view.control('author').value, '')
+        const view = mount(undefined, `---\nauthor:${value}${value === rest ? '' : rest}\nlang: en\n---\n`)
+        assert.equal(view.control('author').value, shown)
         change(view.control('author'), 'Eve')
-        assert.equal(view.carve(), `---\nauthor: Eve${rest ?? value}\nlang: en\n---\n`)
+        assert.equal(view.carve(), `---\nauthor: Eve${rest}\nlang: en\n---\n`)
         assert.equal(view.control('lang').value, 'en')
     })
 }
@@ -215,7 +216,7 @@ check(() => {
     const view = mount()
     view.editor.setEditable(false)
     assert.equal(view.control('title').disabled, true)
-    view.editor.setEditable(true)
+    view.editor.setEditable(true, false)
     assert.equal(view.control('title').disabled, false)
 })
 

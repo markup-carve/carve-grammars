@@ -311,8 +311,8 @@ doc.destroy()
 // The bar follows a switch between read-only and editable, and keeps the shown panel.
 doc = mount(TABS)
 press(doc.all('.carve-tabset-tab')[1])
-for (const editable of [false, true]) {
-    doc.editor.setEditable(editable)
+for (const [editable, update] of [[false, true], [true, false], [false, false], [true, true]]) {
+    doc.editor.setEditable(editable, update)
     assert.equal(doc.all('.carve-tabset-controls').length, editable ? 1 : 0)
     assert.equal(doc.all('.carve-tabset-tab')[1].getAttribute('aria-selected'), 'true')
 }

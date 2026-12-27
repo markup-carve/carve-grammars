@@ -152,12 +152,13 @@ function fieldRange(source, key, format) {
     // A comment line continues only a block scalar, or stands between the lines of a value.
     while (lines.length > 0 && (lines.at(-1).trim() === '' || comment(lines.at(-1)))) lines.pop();
     for (const line of lines) end += line.length + 1;
-    const head = lines.length === 0 ? splitComment(match[2]) : { value: match[2], comment: '' };
-    return { name: match[1], start: match.index, end, head: head.value, comment: head.comment, lines };
+    const head = scalar ? { value: match[2] } : splitComment(match[2]);
+    return { name: match[1], start: match.index, end, head: head.value, comment: lines.length === 0 ? head.comment ?? '' : '', lines: lines.filter((line) => !comment(line)) };
 }
 
 /** A one-line value and the ` # comment` after it, which YAML and TOML both read as a comment. */
 function splitComment(head) {
+    if (head.startsWith('#')) return { value: '', comment: ` ${head}` };
     let from = 0;
     if (head.startsWith('"')) {
         const close = /^"(?:[^"\\]|\\.)*"/.exec(head);
@@ -317,13 +318,7 @@ export function frontmatterView(fields, labels) {
             });
         }
         render();
-        let editable = editor.isEditable;
-        const sync = () => {
-            if (editable === editor.isEditable) return;
-            editable = editor.isEditable;
-            render();
-        };
-        editor.on('update', sync);
+        editor.on('carveEditable', render);
         return {
             dom,
             update: (updated) => {
@@ -336,7 +331,7 @@ export function frontmatterView(fields, labels) {
             stopEvent: (event) => controlEvent(text.field, event) || controlEvent(chrome, event),
             ignoreMutation: () => true,
             destroy: () => {
-                editor.off('update', sync);
+                editor.off('carveEditable', render);
                 text.destroy();
             },
         };
