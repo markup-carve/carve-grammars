@@ -14,7 +14,7 @@ const compact = await textmateLineTokenizer(resolve('textmate/carve.compact.tmLa
 
 function prismHeading(source) {
     const html = Prism.highlight(source, Prism.languages.carve, 'carve');
-    return /class="token (?:heading|title-on-marker-line)[^"]*"[^>]*>[^<]*<span[^>]*>[#=]<\/span>[^<]*No blank/.test(html);
+    return /class="token (?:heading|title|title-on-marker-line)[^"]*"[^>]*>[^<]*<span[^>]*>[#=]<\/span>[^<]*No blank/.test(html);
 }
 function highlightHeading(source) {
     return /<span class="hljs-section">[#=] No blank<\/span>/.test(hljs.highlight(source, { language: 'carve' }).value);

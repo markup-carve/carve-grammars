@@ -16,7 +16,8 @@ const above = [
     '[a]: /u', '*[HT]: x', '{{ a.crv }}', '---\na: 1\n---', '%% c', '***',
     // A paragraph is open below these.
     'text', '  text', 'text\n{.a}', '{}', '{=a=}', '{+a+}', '{% c %}', 'text\n^ Caption', '^ Caption', ': d', ':: t\n: d', '- a\n  b', '![a](b)',
-    '{.a}\n  x', '| a |\n  more', 'text\n:: t', 'text\n[a]: /u', '[^1]: note', '{{ "" }}',
+    '{.a} {.b}', '{{ a b }}', '[a]: /u extra text', '  [a]: /u', '  *[HT]: x', 'text\n![a](b)\n^ Caption', '--- some words\n---', ':::|',
+    '*[A]: x\n  %% note\n  more', '{.a}\n  x', '| a |\n  more', 'text\n:: t', 'text\n[a]: /u', '[^1]: note', '{{ "" }}',
 ];
 let headings = 0;
 for (const lines of above) {
@@ -30,6 +31,7 @@ for (const lines of above) {
         const expected = types.length > 0;
         headings += expected;
         assert.equal(run(source).includes(`hljs-section">${mark} Head`), expected, `highlight.js: ${JSON.stringify(source)}`);
+        assert.equal(run(source.replaceAll('\n', '\r\n')), run(source).replaceAll('\n', '\r\n'), `CRLF: ${JSON.stringify(source)}`);
         const prism = Prism.highlight(source, Prism.languages.carve, 'carve').replace(/<[^>]*punctuation[^>]*>([#=])<\/span>/g, '$1');
         assert.equal(new RegExp(`token title[^>]*>${mark} Head`).test(prism), expected, `Prism: ${JSON.stringify(source)}`);
     }
@@ -39,7 +41,7 @@ assert.equal(headings, 48);
 for (const source of ['text\na. first', 'This is a test.\nA.  Einstein', 'text\nii. x']) {
     assert.ok(!run(source).includes('hljs-bullet'), source);
 }
-for (const source of ['a. first', '- a\nb. x', '# T\na. first']) assert.ok(run(source).includes('hljs-bullet'), source);
+for (const source of ['a. first', '- a\nb. x', '# T\na. first', '= T\na. first', '{{ a.crv }}\na. first']) assert.ok(run(source).includes('hljs-bullet'), source);
 for (const source of ['a. one\nb. two', 'a. one\n  more\nb. two', 'i. one\nii. two\n\niii. x']) {
     assert.ok(!/^(?:[a-z]+\.)/m.test(run(source)), source);
 }

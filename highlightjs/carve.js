@@ -15,62 +15,106 @@ function adaptGrammar(grammar, hljs) {
         const start = source.lastIndexOf('\n', end - 1) + 1;
         return start + source.slice(start, end).lastIndexOf('\r') + 1;
     }
-    // Lines that open no paragraph of their own: the line below reads on under what stands above.
-    // A comment, a heading, a block attribute, a term, a definition and an include (C2-B-091).
-    const PASSED_LINE = /^(?:%%(?!%)(?![ \t]*#(?:region|endregion)\b)|(?:#{1,6}|={1,6}) +\S|\{ *(?:[.:A-Za-z]|#[^\s#}]).*\}$|:: +\S|\{\{ +(?!"")\S.* \}\}$|\[(?!\^)[^\]]+\]: +\S|\*\[[A-Za-z0-9]+\]: +\S)/;
-    const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^|\*\[[A-Za-z0-9]+\]:) +\S/;
-    const BOUNDARY_LINE = /^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}|^:{3,}/;
-    const CAPTIONED_LINE = /^\|.*\||^!\[.*\)$|^`{3,}$/;
     function inParagraph(source, offset) {
         ensureSource(source);
         let end = offset;
         const visited = [];
         let result = false;
-        // Indented lines below continue a heading, term, caption or abbreviation, or are paragraph text.
-        let continuing = false;
         while (end > 0) {
-            if (!continuing && paragraphCache.has(end)) {
+            if (paragraphCache.has(end)) {
                 result = paragraphCache.get(end);
                 break;
             }
-            const position = end;
+            visited.push(end);
             if (source[end - 1] === '\n') {
                 end--;
                 if (source[end - 1] === '\r') end--;
             } else if (source[end - 1] === '\r') end--;
             const start = lineStartAt(source, end);
             const line = source.slice(start, end).trim();
-            const indented = start < end && /[ \t]/.test(source[start]);
+            if (!line) break;
+            if (/^%%(?!%)(?![ \t]*#(?:region|endregion)\b)/.test(line)
+                || /^(?:#{1,6}|={1,6}) +\S/.test(line)) {
+                end = start;
+                continue;
+            }
+            result = !/^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}/.test(line)
+                && !metadataClosers.has(start);
+            break;
+        }
+        for (const position of visited) paragraphCache.set(position, result);
+        return result;
+    }
+    // Whether a heading line at `offset` would continue a paragraph (C2-B-091). Definitions ask
+    // `inParagraph` instead, which also refuses them below a div fence.
+    const ATTRIBUTE_PART = '(?:[.#][\\w-]+|:[\\w-]*|[A-Za-z_][\\w-]*(?:=(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^\\s"\'{}|\\\\]+))?)';
+    const ATTRIBUTE_BLOCKS = '(?:\\{ *' + ATTRIBUTE_PART + '(?: +' + ATTRIBUTE_PART + ')* *\\})';
+    // Lines that open no paragraph: the heading reads on under what stands above them.
+    const PASSED_LINE = RegExp('^(?:%%(?!%)(?![ \\t]*#(?:region|endregion)\\b)|(?:#{1,6}|={1,6}) +\\S|:: +\\S|' + ATTRIBUTE_BLOCKS + '+$'
+        + '|\\{\\{ +(?:"(?:[^"\\\\]|\\\\.)+"|“[^”]+”|[^#@} "“][^#@} "]*)(?: *#[\\w-]+)?(?: *@(?:"[^"]*"|[^ @}"])+)* +\\}\\}$)');
+    // Column 0 only (C2-B-081).
+    const DEFINITION_LINE = RegExp('^\\uFEFF?(?:\\*\\[[A-Za-z0-9]+\\]: +\\S|\\[(?!\\^)[^\\]]+\\]: +\\S+(?: +(?:"[^"]*"|\'[^\']*\'))?' + ATTRIBUTE_BLOCKS + '*[ \\t]*$)');
+    const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^) +\S/;
+    const BOUNDARY_LINE = /^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}|^:{3,}(?:$| *[\w"[{]| +[|\\/>])/;
+    let headingCacheSource;
+    const headingCache = new Map();
+    function headingInParagraph(source, offset) {
+        if (source !== headingCacheSource) {
+            headingCacheSource = source;
+            headingCache.clear();
+        }
+        let end = offset;
+        const visited = [];
+        let result = false;
+        // Indented lines below continue a heading, term or caption, or are paragraph text.
+        let continuing = false;
+        while (end > 0) {
+            if (!continuing && headingCache.has(end)) {
+                result = headingCache.get(end);
+                break;
+            }
+            const position = end;
+            end -= /\r?\n$|\r$/.exec(source.slice(Math.max(0, end - 2), end))?.[0].length ?? 0;
+            const start = lineStartAt(source, end);
+            const raw = source.slice(start, end);
+            const line = raw.trim();
+            const indented = /^[ \t]/.test(raw);
             if (continuing) {
                 if (!line || !(indented || CONTINUED_LINE.test(line))) {
                     result = true;
                     break;
                 }
-                if (indented && paragraphCache.has(position)) {
-                    result = paragraphCache.get(position);
+                if (indented && headingCache.has(position)) {
+                    result = headingCache.get(position);
                     break;
                 }
             }
             visited.push(position);
             if (!line) break;
             if (!indented) continuing = false;
-            if (!continuing && PASSED_LINE.test(line)) {
+            if (!continuing && (PASSED_LINE.test(line) || DEFINITION_LINE.test(raw))) {
                 end = start;
                 continue;
             }
-            if (indented && !BOUNDARY_LINE.test(line)) {
+            if (BOUNDARY_LINE.test(line) || metadataClosers.has(start)) break;
+            if (indented) {
                 continuing = true;
                 end = start;
-                if (end === 0) result = true;
+                result = end === 0;
                 continue;
             }
-            const caption = line.startsWith('^ ') && start > 0
-                && CAPTIONED_LINE.test(source.slice(lineStartAt(source, start - 1), start).trim());
-            result = !caption && !BOUNDARY_LINE.test(line) && !metadataClosers.has(start);
+            result = !(line.startsWith('^ ') && captionHost(source, start));
             break;
         }
-        for (const position of visited) paragraphCache.set(position, result);
+        for (const position of visited) headingCache.set(position, result);
         return result;
+    }
+    // A caption belongs to a table, a code block or an image that is a paragraph of its own.
+    function captionHost(source, offset) {
+        const end = offset - (/\r?\n$|\r$/.exec(source.slice(Math.max(0, offset - 2), offset))?.[0].length ?? 0);
+        const start = lineStartAt(source, end);
+        const line = source.slice(start, end).trim();
+        return /^\|.*\||^`{3,}$/.test(line) || (/^!\[.*\)$/.test(line) && !headingInParagraph(source, start));
     }
     const visited = new WeakSet();
     const excluded = (mode) => {
@@ -143,7 +187,7 @@ function adaptGrammar(grammar, hljs) {
     hashHeading['on:begin'] = (match, response) => {
         markerLineHeading(match, response);
         if (match.index > 0 && !/[\r\n]/.test(match.input[match.index - 1])) return;
-        match.rule.scope = inParagraph(match.input, match.index) ? undefined : 'section';
+        match.rule.scope = headingInParagraph(match.input, match.index) ? undefined : 'section';
     };
     const horizontalRule = grammar.contains.find(mode => mode?.begin?.source?.includes('-{3,}|\\*{3,}|_{3,}'));
     grammar.contains = grammar.contains.filter(mode => mode !== horizontalRule);
@@ -2577,7 +2621,7 @@ function isolateResumeMatchers(mode) {
     };
     const markerColumn = (input, index) => columnOf(/^\uFEFF?([ \t]*)/.exec(lineAt(input, lineStartBefore(input, index + 1)))[1]);
     // A line after which a new block starts: it ends any paragraph above.
-    const BLOCK_BOUNDARY_LINE = /^\uFEFF?(?:[ \t]*(?:#{1,6}(?: |$)|`{3,}|~{3,}|:{3,}|%{3,}|(?:-{3,}|\*{3,}|_{3,})[ \t]*$|\|.*\|(?:\{[^{}]*\})?[ \t]*$|\{[^{}]*\}[ \t]*$|%%|\[\^?[^\]]+\]:(?: |$)|\*\[[A-Za-z0-9]+\]:|:: )|\+[ \t]*$)/;
+    const BLOCK_BOUNDARY_LINE = /^\uFEFF?(?:[ \t]*(?:#{1,6}(?: |$)|={1,6} +\S|\{\{ .* \}\}[ \t]*$|`{3,}|~{3,}|:{3,}|%{3,}|(?:-{3,}|\*{3,}|_{3,})[ \t]*$|\|.*\|(?:\{[^{}]*\})?[ \t]*$|\{[^{}]*\}[ \t]*$|%%|\[\^?[^\]]+\]:(?: |$)|\*\[[A-Za-z0-9]+\]:|:: )|\+[ \t]*$)/;
     const LIST_ITEM_LINE = /^\uFEFF?[ \t]*(?:[-*]|\d{1,9}[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\)|\.(?= {2}|\{[^}\r\n]{0,4096}\} {2}))|(?:[a-z]|[ivxlcdm]{2,})\.(?= )|\.(?! [ \t]*\. |\{[^}\r\n]{0,4096}\}[ \t]+\. ))(?: +[^ \t]|\{)/;
     const lineKind = (line) => {
         if (/^\uFEFF?[ \t]*$/.test(line)) return 'blank';
