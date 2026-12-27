@@ -65,6 +65,15 @@ const withoutDefinition = (attrs) => (editor) => {
 }
 assert.deepEqual(saves('![cat][p]\n\n[p]: javascript:x\n', withoutDefinition({ src: '', title: 'new' }), '![cat]( "new")\n').filter(({ attribute }) => attribute === 'title'), [])
 saves('![cat][p]\n\n[p]: a.png "T"\n', withoutDefinition({ src: '', title: '' }), '![cat]()\n')
+// Also from content that a host's mapping saves in parts.
+{
+    const picture = { type: 'image', attrs: { src: null, alt: 'cat', title: 'new', carve: { key: 'nope', namespace: 'link', refForm: 'full', $address: null, $title: '' } } }
+    const paragraph = (content) => ({ type: 'paragraph', content: [content] })
+    const json = { type: 'doc', content: [{ type: 'panel', content: [paragraph({ type: 'text', text: 'Head' }), paragraph(picture)] }] }
+    const panel = { toTree: (pm, { blocks }) => ({ type: 'div', children: blocks(pm.content.slice(1)) }) }
+    const { ignored } = proseMirrorToTreeWithOrigins(json, { mapping: { nodes: { panel } } })
+    assert.deepEqual(ignored.map(({ path, attribute }) => [path, attribute]), [['/content/0/content/1/content/0', 'title']])
+}
 assert.deepEqual(saves('![cat][nope]\n', () => {}, '![cat][nope]\n'), [])
 
 // Text in a fence that was loaded empty ends its line.

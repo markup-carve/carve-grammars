@@ -851,7 +851,7 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     if (given?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const doc = withoutCrLf(given, mappingOf(options.mapping));
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), readdressed: new WeakSet(), retitled: new Map(), loaded: options.loaded, caption: false };
+    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), readdressed: new WeakSet(), retitled: new WeakMap(), loaded: options.loaded, caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -990,7 +990,7 @@ function ignoredAttributes(doc, { mapping, retitled }) {
             if (attribute === 'carve' || value === null || value === undefined) continue;
             // A reference takes its title from the definition. An image with a new one leaves it, unless it has no address.
             const defined = attribute === 'title' && host === undefined && carveOf(pm).key !== undefined &&
-                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && retitled.get(path)?.key !== undefined);
+                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && retitled.get(pm.attrs)?.key !== undefined);
             if (read.includes(attribute) && !defined) continue;
             if (STOCK[pm.type]?.[attribute] === value) continue;
             out.push({ path, type: pm.type, attribute, value });
@@ -2024,7 +2024,8 @@ function saveLeafOf(pm, ctx, ptr) {
             }
             // So does a new title, when there is an address to write it with.
             if (hasNewTitle(pm)) {
-                ctx.retitled.set(ptr, node);
+                // By its attributes: a host's mapping can save content from another place.
+                ctx.retitled.set(pm.attrs, node);
                 if (node.src) ctx.readdressed.add(node);
                 if (node.tooltip === '') delete node.tooltip;
             }
