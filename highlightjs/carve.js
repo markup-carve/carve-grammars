@@ -4072,18 +4072,28 @@ function isolateResumeMatchers(mode) {
     // block), so nothing claims it: its text keeps the inline modes.
 
     // Table rows: | cell | cell |
+    // What may stand behind the closing pipe of a row (C2-B-166, C2-B-167). Where the row has a
+    // backtick, one in the comment could close code that holds the pipe.
+    const ROW_ATTRS = '(?: ?' + OPENER_ATTR_RUN.split('[^').join('[^`') + ')?';
+    const ROW_COMMENT = ROW_ATTRS + /[ \t]+%%(?![^|\r\n]*\|)(?:[^`\r\n]*|(?<!`[^\r\n]*)[^\r\n]*)/.source;
+    const ROW_END = '(?:(?:' + /[ \t]*\{[^}\n]*\}/.source + '|' + ROW_ATTRS + ')[ \\t]*|' + ROW_COMMENT + ')$(?![^\\r\\n])';
+    // In a cell, where an unescaped pipe ends the cell before its attributes are read (C2-B-169).
+    const CELL_ATTR_ITEM = STRICT_ATTR_ITEM.split('\\\\\\n]').join('\\\\\\n|]');
+    const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;
+    const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
     const tableRow = (header) => ({
         begin: header
             ? [
-                /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/,
+                // The adapted grammar replaces the last part, so the closing pipe is asserted here.
+                new RegExp(ROW_START + '(?=\\|=' + ROW_REST + ')'),
                 /\|/,
                 /=/,
-                /(?:[<~>][\^~v]?|\?[\^~v])?(?= |\{)(?=(?:\\.|[^\\\n])*\|(?:[ \t]*\{[^}\n]*\})?[ \t]*$(?![^\r\n]))/,
+                /(?:[<~>][\^~v]?|\?[\^~v])?(?= |\{)/,
             ]
-            : /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*\|(?=(?:\\.|[^\\\n])*\|(?:[ \t]*\{[^}\n]*\})?[ \t]*$(?![^\r\n]))/,
+            : new RegExp(ROW_START + '\\|(?=' + ROW_REST + ')'),
         beginScope: header ? { 2: 'table-boundary', 3: 'table-header', 4: 'table-alignment' } : 'table-boundary',
-        end: [/\||(?=\n(?![ \t]*\+(?:\\.|[^\\\n])*\|[ \t]*$(?![^\r\n])))/, /(?:[ \t]*\{[^}\n]*\})?/, /[ \t]*$(?![^\r\n])/],
-        endScope: { 1: 'table-boundary', 2: 'meta' },
+        end: [/\||(?=\n(?![ \t]*\+(?:\\.|[^\\\n])*\|[ \t]*$(?![^\r\n])))/, new RegExp('(?:' + ROW_ATTRS + '(?=[ \\t]+%%|[ \\t]*$(?![^\\r\\n]))|[ \\t]*\\{[^}\\n]*\\})?'), /(?:[ \t]+(?=%%))?/, /(?:(?<=[ \t])%%[^|\r\n]*)?/, /[ \t]*$(?![^\r\n])/],
+        endScope: { 1: 'table-boundary', 2: 'meta', 4: 'comment' },
         contains: [
             TABLE_INLINE_CODE,
             ESCAPE,
@@ -4101,14 +4111,14 @@ function isolateResumeMatchers(mode) {
                 beginScope: { 1: 'table-boundary', 2: 'table-header', 3: 'table-alignment' },
             },
             { begin: [/\|/, /=(?= |\{)/], beginScope: { 1: 'table-boundary', 2: 'table-header' } },
-            // Braced cell alignment leads the cell's attribute block (carve#5091 D3).
+            // Braced cell alignment leads the cell's attribute block (C2-B-182).
             {
-                begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~][\^~v]?|\?[\^~v])/, /(?=(?:[ \t]+(?::[\w-]*|[.#]?[\w-]+(?:=(?:"(?:\\.|[^"\\\n]){0,256}"|'(?:\\.|[^'\\\n]){0,256}'|[^\s"'{}|\\]{1,256}))?))*[ \t]*\})/],
+                begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~](?:[\^~v]|(?![\^~v]))|\?[\^~v])/, new RegExp('(?=(?:' + /(?:[ \t]+(?::[\w-]*|[.#]?[\w-]+(?:=(?:"(?:\\.|[^"\\\n]){0,256}"|'(?:\\.|[^'\\\n]){0,256}'|[^\s"'{}|\\]{1,256}))?))*/.source + '|[ \\t]*' + CELL_ATTR_ITEM + '(?:[ \\t]+' + CELL_ATTR_ITEM + ')*)[ \\t]*\\})')],
                 beginScope: { 2: 'table-alignment' },
             },
             { className: 'table-span', begin: /(?<=\|)[ \t]*[<^](?=[ \t]*\|)/ },
             { className: 'table-alignment', begin: /(?<=\|)(?:[<~>](?:[\^~v])?|\?[\^~v])(?= |\{)/ },
-            { className: 'table-boundary', begin: /\|(?!(?:[ \t]*\{[^}\n]*\})?[ \t]*$(?![^\r\n]))(?=[^\n]*\|(?:[ \t]*\{[^}\n]*\})?[ \t]*$(?![^\r\n]))/ },
+            { className: 'table-boundary', begin: new RegExp('\\|(?!' + ROW_END + ')(?=[^\\n]*\\|' + ROW_END + ')') },
         ],
         relevance: 2,
     });
@@ -4123,7 +4133,7 @@ function isolateResumeMatchers(mode) {
     // Any other `^ ` line is paragraph text.
     // A paragraph that is one image, on an item's marker line or not.
     const SOLE_IMAGE = /^\uFEFF?[ \t]*(?:(?:[-*]|\d{1,9}[.)]) +)?!\[[\s\S]*\](?:\([^()]*(?:\([^()]*\)[^()]*)*\)|\[[^\]]*\])(?:\{[^{}]*\})?[ \t]*$/;
-    const TABLE_LINE = /^\uFEFF?[ \t]*(?:\||\+).*\|(?:\{[^{}]*\})?[ \t]*$/;
+    const TABLE_LINE = new RegExp(/^\uFEFF?[ \t]*/.source + '(?:' + /\|(?:\\.|[^\\\n])*\|/.source + '(?:(?:' + /\{[^{}]*\}/.source + '|' + ROW_ATTRS + ')[ \\t]*|' + ROW_COMMENT + ')$|' + /\+(?:\\.|[^\\\n])*\|(?:\{[^{}]*\})?[ \t]*$/.source + ')');
     const DISPLAY_MATH_LINE = /^\uFEFF?[ \t]*\$\$(`+)(?:(?!\1).)+\1[ \t]*$/;
     const BARE_CODE_FENCE_LINE = /^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]*$/;
     const QUOTE_LINE = /^\uFEFF?[ \t]*>(?: |$)/;
