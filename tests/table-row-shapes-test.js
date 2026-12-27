@@ -74,7 +74,7 @@ for (const [source, expected] of [
     ['| a | {.r} %% n', [pipe, pipe, comment('%% n')]],
     ['| a | {.r}', [pipe, pipe]],
     ['|= a |= b | %% n', [pipe, pipe, pipe, comment('%% n')]],
-    ['| a %% h | b | %% n', [pipe, comment('%% h'), pipe, pipe, comment('%% n')]],
+    ['| a | {.r k="v"} %% n', [pipe, pipe, comment('%% n')]],
     // The parts of the block follow the mark with or without a space.
     ['|{>.c} a |', [pipe, align('>'), pipe]],
     ['|{>^.c} a |', [pipe, align('>^'), pipe]],
@@ -91,6 +91,10 @@ for (const [source, expected] of [
     ['|{>v=1} a |', [pipe, pipe]],
     ['|{>#i.c} a |', [pipe, pipe]],
     ['|{.a}{>} a |', [pipe, pipe]],
+    ['|{>123} a |', [pipe, pipe]],
+    ['|{>.c=1} a |', [pipe, pipe]],
+    // A pipe in a quoted value ends the cell.
+    ['|{>k="x|y"} b |', [pipe, pipe, pipe]],
 ]) {
     assert.notEqual(cells(source).length, 0, source);
     assert.equal(cells(source).filter((cell) => cell.align ?? cell.valign).length, expected.filter(([kind]) => kind === 'align').length, source);
@@ -98,17 +102,28 @@ for (const [source, expected] of [
 }
 
 // Without a closing pipe that separates, the line is text.
-for (const source of ['|= abc', '|= a | b', '|=', '| a | b \\|', '|= a \\|', '| a |%% x', '| a | b | %% note | x', '| a']) {
+for (const source of ['|= abc', '|= a | b', '|=', '| a | b \\|', '|= a \\|', '| a |%% x', '| a | b | %% note | x', '| a |  {.c} %% n', '| a | {*b*} %% n', '| a']) {
     assert.deepEqual(cells(source), [], source);
     for (const [name, read] of Object.entries(engines)) assert.deepEqual(read(source).filter(([kind]) => kind !== 'comment'), [], `${name}: ${source}`);
 }
 // An escaped backslash escapes no pipe.
 for (const [name, read] of Object.entries(engines)) assert.deepEqual(read('| a \\\\|'), [pipe, pipe], name);
 
+// Code that opens in the row and closes in the comment holds the pipe. TextMate reads line by line and takes it for a row.
+assert.deepEqual(cells('| `a | %% hi`'), []);
+for (const name of ['Prism', 'highlight.js']) assert.deepEqual(engines[name]('| `a | %% hi`').filter(([kind]) => kind !== 'comment'), [], name);
+
+// A `+` line continues a row with a comment, and no text line. A comment behind the `+` line itself makes it text.
+const plus = (source) => Prism.tokenize(source, Prism.languages.carve).some((token) => /plus|continuation|table-/.test(`${token.type} ${token.alias}`));
+for (const [source, continued] of [['| a | {.r} %% n\n+ b |', true], ['| a | %% n\n+ b |', true], ['| a \\| %% n\n+ b |', false]]) {
+    assert.equal(cells(source).length, continued ? 1 : 0, source);
+    assert.equal(plus(source), continued, source);
+}
+
 // The comment stays its own token, so a table of such rows costs Prism no pass per row.
 const time = (rows) => {
     const { user } = process.cpuUsage();
-    Prism.tokenize('| a | b | %% n\n'.repeat(rows), Prism.languages.carve);
+    Prism.tokenize('| a | b | %% n\n| a %% h | b | %% n\n'.repeat(rows / 2), Prism.languages.carve);
     return process.cpuUsage().user - user;
 };
 time(500);
