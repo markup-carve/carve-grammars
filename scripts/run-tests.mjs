@@ -59,6 +59,7 @@ for (const file of [
     'tests/prism-attribute-time-test.js',
     'tests/shiki-blank-lines-test.js',
     'tests/package-exports-test.js',
+    'tests/types-test.js',
     'tests/fence-languages-test.js',
     'tests/diff-test.js',
     'tests/line-options-test.js',

@@ -19,15 +19,27 @@ function shownRules(from, to) {
         `.carve-${kind}[data-active-child="${from + at}"] > .carve-${kind}-panels > :nth-child(${from + at + 1}) { display: block; }`)).join('\n');
 }
 
-// Per document: the style tag and how many child indexes its rules cover. It grows when a panel past them is shown.
+// Per document: the style tag, how many child indexes its rules cover, and the editors that need it. It grows when a panel
+// past them is shown, and goes with its last editor, since a later one can have `injectCSS: false`.
 const styles = new WeakMap();
 
 function injectStyle(editor, child) {
     if (editor.options.injectCSS === false) return;
     let style = styles.get(document);
     if (style === undefined) {
-        style = { tag: createStyleTag(`${BASE_STYLE}\n${shownRules(0, 16)}`, editor.options.injectNonce, 'carve-panels'), covered: 16 };
+        style = { tag: createStyleTag(`${BASE_STYLE}\n${shownRules(0, 16)}`, editor.options.injectNonce, 'carve-panels'), covered: 16, editors: new Set() };
         styles.set(document, style);
+    }
+    if (!style.editors.has(editor)) {
+        const { editors, tag } = style;
+        const page = document;
+        editors.add(editor);
+        editor.on('destroy', () => {
+            editors.delete(editor);
+            if (editors.size > 0) return;
+            tag.remove();
+            styles.delete(page);
+        });
     }
     if (child < style.covered) return;
     const covered = Math.max(child + 1, style.covered * 2);

@@ -1,0 +1,31 @@
+// The documented TypeScript usage passes strict checking against the supported engine.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import ts from 'typescript';
+
+const example = /```js\n(const \{ tree, pointers \}[\s\S]*?)```/.exec(readFileSync('docs/tiptap.md', 'utf8'))?.[1];
+assert.ok(example, 'docs/tiptap.md has the example for the pointers');
+const source = `
+import type { Editor } from '@tiptap/core'
+import * as carve from '@markup-carve/carve'
+import { carveMarkdown, diffCodeTransformer } from '@markup-carve/carve-grammars'
+import { carveGrammar } from '@markup-carve/carve-grammars/shiki'
+import { proseMirrorPointer, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve } from '@markup-carve/carve-grammars/tiptap'
+declare const editor: Editor
+export const markdown = { ...carveMarkdown({ languages: [carveGrammar] }) }
+markdown.codeTransformers.push(diffCodeTransformer())
+carve.write(proseMirrorToTree(editor.getJSON()))
+serializeToCarve(editor.getJSON(), { engine: carve, source: 'x' })
+${example}`;
+
+const options = { strict: true, noEmit: true, module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ESNext, types: [] };
+const file = resolve('tests/usage.ts');
+const host = ts.createCompilerHost(options);
+const { getSourceFile, fileExists } = host;
+host.fileExists = (name) => name === file || fileExists(name);
+host.getSourceFile = (name, ...rest) => (name === file ? ts.createSourceFile(name, source, options.target) : getSourceFile(name, ...rest));
+const found = ts.getPreEmitDiagnostics(ts.createProgram([file], options, host)).map(({ messageText }) => ts.flattenDiagnosticMessageText(messageText, '\n'));
+assert.deepEqual(found, []);
+
+console.log('✓ The documented TypeScript usage type-checks');
