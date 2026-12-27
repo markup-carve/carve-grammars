@@ -184,4 +184,57 @@ check(() => {
     assert.equal(document.activeElement, view.control('summary'), 'expanding focuses the first configured field')
 })
 
+// A list below its key without an indent, and comments between its items, belong to the value.
+for (const [value, rest, shown] of [
+    ['\n- A\n- B', '', '- A - B'],
+    [' # who\n- A\n# and\n- B', '\n# next', '- A - B'],
+    [' &x\n- A', '', '&x - A'],
+    ['\n  - A\n  # and\n  - B', '', '- A - B'],
+    [' # none', ' # none', ''],
+    ['\n# none', '\n# none', ''],
+    [' |', ' # keep', '|'],
+    [' "First\n  #1 pick\n  last"', '', '"First #1 pick last"'],
+    [' ["A #1",\n  "B"]', '', '["A #1", "B"]'],
+]) {
+    check(() => {
+        const view = mount(undefined, `---\nauthor:${value}${value === rest ? '' : rest}\nlang: en\n---\n`)
+        assert.equal(view.control('author').value, shown)
+        change(view.control('author'), 'Eve')
+        assert.equal(view.carve(), `---\nauthor: Eve${rest}\nlang: en\n---\n`)
+        assert.equal(view.control('lang').value, 'en')
+    })
+}
+
+// The single extensions follow a switch too.
+{
+    const { CarveFrontmatter } = await import('@markup-carve/carve-grammars/tiptap')
+    const { default: StarterKit } = await import('@tiptap/starter-kit')
+    const element = document.createElement('div')
+    const editor = new Editor({ element, extensions: [StarterKit, CarveFrontmatter], content: { type: 'doc', content: [{ type: 'carveFrontmatter', attrs: { value: 'title: T\n' } }, { type: 'paragraph' }] } })
+    const title = element.querySelector('[name="title"]')
+    for (const editable of [false, true]) {
+        editor.setEditable(editable)
+        assert.equal(title.disabled, !editable)
+    }
+    editor.destroy()
+}
+
+// No line can be added to a flow mapping, an indented mapping or a list, so the fields are off.
+for (const source of ['{author: Alice, lang: en}', '# c\n\n{author: Alice}', '  author: Alice', '- author: Alice']) {
+    check(() => {
+        const view = mount(undefined, `---\n${source}\n---\n`)
+        assert.equal(view.control('author').disabled, true, source)
+        change(view.control('author'), 'Eve')
+        assert.equal(view.carve(), `---\n${source}\n---\n`)
+    })
+}
+
+check(() => {
+    const view = mount()
+    view.editor.setEditable(false)
+    assert.equal(view.control('title').disabled, true)
+    view.editor.setEditable(true, false)
+    assert.equal(view.control('title').disabled, false)
+})
+
 console.log('✓ Frontmatter quick fields read and write the frontmatter source')

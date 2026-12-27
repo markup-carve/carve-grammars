@@ -115,7 +115,15 @@ function tomlStatements(source) {
     return { statements, table: -1 };
 }
 
-/** The field's `key: value` line and the indented lines that continue it (a block scalar, a folded value). */
+/** Whether the fields can write to the source. A YAML flow mapping, an indented mapping or a list has no place for a `key: value` line. */
+function takesFields(source, format) {
+    if (format === 'json') return parseJson(source) !== null;
+    if (format === 'toml') return true;
+    const first = source.split('\n').find((line) => line.trim() !== '' && !/^[ \t]*#/.test(line)) ?? '';
+    return !/^[ \t{[]|^-(?:[ \t]|$)/.test(first);
+}
+
+/** The field's `key: value` line and the lines that continue it: indented ones (a block scalar, a folded value) and the items of a list. */
 function fieldRange(source, key, format) {
     const name = `(${[key, JSON.stringify(key), `'${key}'`].map(escapeKey).join('|')})`;
     if (format === 'toml') {
@@ -133,20 +141,25 @@ function fieldRange(source, key, format) {
     if (!match) return null;
     const lines = [];
     let end = match.index + match[0].length;
-    for (const continued of source.slice(end).matchAll(/\n([^\n]*)/g)) {
-        // A comment line continues only a block scalar.
-        if (!/^[ \t]/.test(continued[1]) && continued[1] !== '') break;
-        if (/^[ \t]*#/.test(continued[1]) && !/^[|>]/.test(match[2])) break;
-        lines.push(continued[1]);
+    const scalar = /^[|>]/.test(match[2]);
+    const comment = (line) => !scalar && /^[ \t]*#/.test(line);
+    // The items of a list can stand below a key without an indent (behind an anchor, a tag or a comment too).
+    const item = /^(?:[&!]\S*(?:[ \t]+|$))*(?:#.*)?$/.test(match[2]) ? /^-(?:[ \t]|$)/ : null;
+    for (const [, line] of source.slice(end).matchAll(/\n([^\n]*)/g)) {
+        if (line !== '' && !/^[ \t]/.test(line) && !comment(line) && !item?.test(line)) break;
+        lines.push(line);
     }
-    while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
+    // A comment line continues only a block scalar, or stands between the lines of a value.
+    while (lines.length > 0 && (lines.at(-1).trim() === '' || comment(lines.at(-1)))) lines.pop();
     for (const line of lines) end += line.length + 1;
-    const { value, comment } = lines.length === 0 ? splitComment(match[2]) : { value: match[2], comment: '' };
-    return { name: match[1], start: match.index, end, head: value, comment, lines };
+    const head = lines.length === 0 || item ? splitComment(match[2]) : { value: match[2], comment: '' };
+    // The comments of a list are not its value. In a quoted text such a line can be content.
+    return { name: match[1], start: match.index, end, head: head.value, comment: lines.length === 0 ? head.comment : '', lines: item ? lines.filter((line) => !comment(line)) : lines };
 }
 
 /** A one-line value and the ` # comment` after it, which YAML and TOML both read as a comment. */
 function splitComment(head) {
+    if (head.startsWith('#')) return { value: '', comment: ` ${head}` };
     let from = 0;
     if (head.startsWith('"')) {
         const close = /^"(?:[^"\\]|\\.)*"/.exec(head);
@@ -202,7 +215,8 @@ function yamlScalar(value) {
 
 /** `source` with `key` set to `value`, or removed when `value` is empty. Other lines stay as written. */
 export function setFrontmatterField(source, key, value, format) {
-    if (format === 'json') return parseJson(source) === null ? source : setJsonField(source, key, value);
+    if (!takesFields(source, format)) return source;
+    if (format === 'json') return setJsonField(source, key, value);
     const range = fieldRange(source, key, format);
     const name = range?.name ?? key;
     const line = format === 'toml' ? `${name} = ${JSON.stringify(value)}` : `${name}: ${yamlScalar(value)}`;
@@ -280,7 +294,7 @@ export function frontmatterView(fields, labels) {
             const title = frontmatterField(source, 'title', format()) || labels.untitled;
             const lang = frontmatterField(source, 'lang', format());
             toggle.textContent = `${labels.frontmatter} · ${title}${lang ? ` · ${lang}` : ''}`;
-            const editable = editor.isEditable && (format() !== 'json' || parseJson(source) !== null);
+            const editable = editor.isEditable && takesFields(source, format());
             for (const [key, input] of inputs) {
                 if (input !== document.activeElement) input.value = frontmatterField(source, key, format());
                 input.disabled = !editable;
@@ -305,6 +319,14 @@ export function frontmatterView(fields, labels) {
             });
         }
         render();
+        let shown = editor.isEditable;
+        const sync = () => {
+            if (shown === editor.isEditable) return;
+            shown = editor.isEditable;
+            render();
+        };
+        // `carveEditable` comes from the kit, also for a switch without an `update` event.
+        for (const event of ['update', 'carveEditable']) editor.on(event, sync);
         return {
             dom,
             update: (updated) => {
@@ -316,7 +338,10 @@ export function frontmatterView(fields, labels) {
             },
             stopEvent: (event) => controlEvent(text.field, event) || controlEvent(chrome, event),
             ignoreMutation: () => true,
-            destroy: text.destroy,
+            destroy: () => {
+                for (const event of ['update', 'carveEditable']) editor.off(event, sync);
+                text.destroy();
+            },
         };
     };
 }
