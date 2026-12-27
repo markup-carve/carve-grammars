@@ -1709,10 +1709,12 @@
                 if (run.quoted && run.ch !== '%') start = text.indexOf('>', line);
                 else if (/^[ \t]*$/.test(text.slice(line, start))) start = line;
                 if (start < this.lastIndex) continue;
-                var match = [text.slice(start, run.end)];
+                // Never between a CR and its LF.
+                var end = text.slice(run.end - 1, run.end + 1) === '\r\n' ? run.end - 1 : run.end;
+                var match = [text.slice(start, end)];
                 match.index = start;
                 match.input = text;
-                this.lastIndex = run.end;
+                this.lastIndex = end;
                 return match;
             }
             this.lastIndex = 0;
@@ -2316,7 +2318,7 @@
                     + '((`|~)\\4{2,})[ \\t]*[^\\r\\n]{0,512}(?:\\r\\n?|\\n)'
                     + '(?:[ \\t]*(?:\\r\\n?|\\n)|\\2[ ]{' + form[1]
                     + '}[ \\t]*[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n?|\\n))*?'
-                    + '\\2[ ]{' + form[1] + '}[ \\t]*\\3\\4*[ \\t]*\\r?$(?![^\\r\\n])', 'm'),
+                    + '\\2[ ]{' + form[1] + '}[ \\t]*\\3\\4*[ \\t]*$(?![^\\r\\n])', 'm'),
                 lookbehind: true,
                 greedy: true,
                 alias: 'code-block',
@@ -2357,12 +2359,12 @@
                 // An info string's quoted title and bracketed label, on the
                 // opener line only.
                 'csv-body': {
-                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[cC][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n?|\n))[\s\S]*(?=(?:\r\n?|\n)[^\r\n]*$)/,
+                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[cC][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n?|\n))[\s\S]*(?!(?<=\r)\n)(?=(?:\r\n?|\n)[^\r\n]*$)/,
                     lookbehind: true,
                     inside: csvBody,
                 },
                 'tsv-body': {
-                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[tT][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n?|\n))[\s\S]*(?=(?:\r\n?|\n)[^\r\n]*$)/,
+                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[tT][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n?|\n))[\s\S]*(?!(?<=\r)\n)(?=(?:\r\n?|\n)[^\r\n]*$)/,
                     lookbehind: true,
                     inside: tsvBody,
                 },
@@ -2496,9 +2498,9 @@
         'line-block': {
             pattern: RegExp(
                 '^(?<![^\\r\\n])' + notParagraphContinuation + '((?:(?<![\\s\\S])\\uFEFF)?' + listMarkerBeforeBlock + '(?=:))(:{3,}) +\\|[^\\r\\n]*$(?![^\\r\\n])'
-                + '(?:(?:\\r\\n?|\\n)(?![ \\t]*\\2[ \\t]*$(?![^\\r\\n]))(?:[ \\t][^\\r\\n]*)?(?![^\\r\\n]))*(?:(?:\\r\\n?|\\n)[ \\t]+\\2[ \\t]*$(?![^\\r\\n]))?'
+                + '(?:(?:\\r\\n|\\n|\\r(?!\\n))(?![ \\t]*\\2[ \\t]*$(?![^\\r\\n]))(?:[ \\t][^\\r\\n]*)?(?![^\\r\\n]))*(?:(?:\\r\\n|\\n|\\r(?!\\n))[ \\t]+\\2[ \\t]*$(?![^\\r\\n]))?'
                 + '|^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*(:{3,}) +\\|[^\\r\\n]*$(?![^\\r\\n])'
-                + '(?:(?:\\r\\n?|\\n)(?![ \\t]*\\3[ \\t]*$(?![^\\r\\n]))[^\\r\\n]*)*(?:(?:\\r\\n?|\\n)[ \\t]*\\3[ \\t]*$(?![^\\r\\n]))?',
+                + '(?:(?:\\r\\n|\\n|\\r(?!\\n))(?![ \\t]*\\3[ \\t]*$(?![^\\r\\n]))[^\\r\\n]*)*(?:(?:\\r\\n|\\n|\\r(?!\\n))[ \\t]*\\3[ \\t]*$(?![^\\r\\n]))?',
                 'm',
             ),
             lookbehind: true,
@@ -4303,6 +4305,11 @@ const Prism = globalThis.Prism;
 if (Prism?.languages.carve) {
     let paragraphCacheSource;
     const paragraphCache = new Map();
+    // The CR is looked up in the line only: a search through an LF document runs to its start.
+    function lineStartAt(source, end) {
+        const start = source.lastIndexOf('\n', end - 1) + 1;
+        return start + source.slice(start, end).lastIndexOf('\r') + 1;
+    }
     function inParagraph(source, offset) {
         if (source !== paragraphCacheSource) {
             paragraphCacheSource = source;
@@ -4321,7 +4328,7 @@ if (Prism?.languages.carve) {
                 end--;
                 if (source[end - 1] === '\r') end--;
             } else if (source[end - 1] === '\r') end--;
-            const start = Math.max(source.lastIndexOf('\n', end - 1), source.lastIndexOf('\r', end - 1)) + 1;
+            const start = lineStartAt(source, end);
             const line = source.slice(start, end).trim();
             if (!line) break;
             if (/^%%(?!%)(?![ \t]*#(?:region|endregion)\b)/.test(line)
@@ -4333,6 +4340,91 @@ if (Prism?.languages.carve) {
             break;
         }
         for (const position of visited) paragraphCache.set(position, result);
+        return result;
+    }
+    let metadataCloser = -1;
+    function lineAbove(source, offset) {
+        const end = offset - (/\r?\n$|\r$/.exec(source.slice(Math.max(0, offset - 2), offset))?.[0].length ?? 0);
+        const start = lineStartAt(source, end);
+        return [source.slice(start, end).trim(), start];
+    }
+    // Whether a heading line at `offset` would continue a paragraph (C2-B-091). Definitions ask
+    // `inParagraph` instead, which also refuses them below a div fence.
+    const ATTRIBUTE_PART = '(?:[.#][\\w-]+|:(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[A-Za-z][\\w-]*|[A-Za-z_][\\w-]*=(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^\\s"\'}|\\\\]+))';
+    const ATTRIBUTE_BLOCKS = '(?:\\{ *' + ATTRIBUTE_PART + '(?: +' + ATTRIBUTE_PART + ')* *\\})';
+    const INCLUDE_OPTIONS = '(?: *@[A-Za-z_][\\w-]*(?::(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^ \\t}@"\'][^ \\t}@]*))?)*';
+    // Lines that open no paragraph: the heading reads on under what stands above them.
+    const PASSED_LINE = RegExp('^(?:%%(?!%)(?![ \\t]*#(?:region|endregion)\\b)|(?:#{1,6}|={1,6}) +\\S|:: +\\S|' + ATTRIBUTE_BLOCKS + '+$'
+        + '|\\{\\{ +(?:"(?:[^"\\\\]|\\\\.)+"|“[^”]+”|[^#@} "“][^#@} "“]*)' + INCLUDE_OPTIONS + '(?: *#[A-Za-z0-9_][\\w-]*' + INCLUDE_OPTIONS + ')? +\\}\\}$)');
+    // Column 0 only (C2-B-081).
+    const DEFINITION_LINE = RegExp('^\\uFEFF?(?:\\*\\[[A-Za-z0-9]+\\]: +\\S|\\[(?!\\^)(?=[^\\]]*[^ \\t\\]])(?:[^\\[\\]\\\\]|\\\\.)+\\]: +\\S+(?: (?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'))?(?: ' + ATTRIBUTE_BLOCKS + ')?[ \\t]*$)');
+    const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^|\*\[[A-Za-z0-9]+\]:) +\S/;
+    const BOUNDARY_LINE = /^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}|^:{3,}(?:$|[-\w]| +\S)/;
+    let headingCacheSource;
+    const headingCache = new Map();
+    function headingInParagraph(source, offset) {
+        if (source !== headingCacheSource) {
+            headingCacheSource = source;
+            headingCache.clear();
+            const metadata = /^\uFEFF?--- ?[A-Za-z0-9]*[ \t]*\r?\n(?:[^]*?\n)??(?=---[ \t]*(?:\r?\n|$))/.exec(source);
+            metadataCloser = metadata ? metadata[0].length : -1;
+        }
+        let end = offset;
+        const visited = [];
+        let result = false;
+        // Indented lines below continue a heading, term, caption or abbreviation, or are paragraph text.
+        let continuing = false;
+        // A comment ends an abbreviation (C2-B-084).
+        let commented = false;
+        while (end > 0) {
+            if (!continuing && headingCache.has(end)) {
+                result = headingCache.get(end);
+                break;
+            }
+            const position = end;
+            end -= /\r?\n$|\r$/.exec(source.slice(Math.max(0, end - 2), end))?.[0].length ?? 0;
+            const start = lineStartAt(source, end);
+            const raw = source.slice(start, end);
+            const line = raw.trim();
+            const indented = /^[ \t]/.test(raw);
+            if (continuing) {
+                if (!line || !(indented || (CONTINUED_LINE.test(line) && !(commented && line[0] === '*')))) {
+                    result = true;
+                    break;
+                }
+                if (indented && headingCache.has(position)) {
+                    result = headingCache.get(position);
+                    break;
+                }
+            }
+            visited.push(position);
+            if (!line) break;
+            if (!indented) continuing = false;
+            if (!continuing && (PASSED_LINE.test(line) || DEFINITION_LINE.test(raw))) {
+                end = start;
+                continue;
+            }
+            if (BOUNDARY_LINE.test(line) || start === metadataCloser) break;
+            if (indented) {
+                commented = continuing && (commented || line.startsWith('%%'));
+                continuing = true;
+                end = start;
+                result = end === 0;
+                continue;
+            }
+            if (line.startsWith('^ ')) {
+                const [host, hostStart] = lineAbove(source, start);
+                if (/^\|.*\||^`{3,}$/.test(host)) break;
+                // An image holds a caption where it opens a paragraph of its own.
+                if (/^!\[.*\)$/.test(host)) {
+                    end = hostStart;
+                    continue;
+                }
+            }
+            result = true;
+            break;
+        }
+        for (const position of visited) headingCache.set(position, result);
         return result;
     }
     const grammar = Prism.util.clone(Prism.languages.carve);
@@ -4448,7 +4540,7 @@ if (Prism?.languages.carve) {
         const unterminated = grammar.comment.find((rule) => rule.pattern.source === '^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*%{3,}[^\\r\\n]*$(?![^\\r\\n])');
         // A run under a marker line that opened one closes that comment instead.
         unterminated.pattern = RegExp('^(?<![^\\r\\n])(?=\\uFEFF?%%%)(?<!^(?<![^\\r\\n])[ \\t]*(?:[-*+]|[0-9]+[.)]|:|\\[\\^[^\\]\\r\\n]+\\]:|(?:> ?)+)[ \\t]+%{3,}[ \\t]*(?:\\r\\n?|\\n))(?:(?<![\\s\\S])\\uFEFF)?(%{3,})(?!%)[^\\r\\n]*'
-            + '(?![\\s\\S]*?(?:\\r\\n?|\\n)[ \\t]*\\1%*[ \\t]*$(?![^\\r\\n]))(?:(?:\\r\\n?|\\n)(?![ \\t]*:{3,}[ \\t]*$)[^\\r\\n]*)*'
+            + '(?![\\s\\S]*?(?:\\r\\n?|\\n)[ \\t]*\\1%*[ \\t]*$(?![^\\r\\n]))(?:(?:\\r\\n|\\n|\\r(?!\\n))(?![ \\t]*:{3,}[ \\t]*$)[^\\r\\n]*)*'
             + '|' + unterminated.pattern.source, 'm');
     }
 
@@ -4474,7 +4566,7 @@ if (Prism?.languages.carve) {
         titleScan.lastIndex = 0;
         let match;
         while ((match = titleScan.exec(source))) {
-            if (inParagraph(source, match.index)) continue;
+            if (headingInParagraph(source, match.index)) continue;
             const marker = columnOf(/^﻿?([ \t]*)/.exec(match[0])[1]);
             let end = match.index + match[0].length;
             let line;
@@ -4736,7 +4828,7 @@ if (Prism?.languages.carve) {
             run.push(start);
             if (start === 0) break;
             const end = source[start - 1] === '\n' && source[start - 2] === '\r' ? start - 2 : start - 1;
-            const previous = Math.max(source.lastIndexOf('\n', end - 1), source.lastIndexOf('\r', end - 1)) + 1;
+            const previous = lineStartAt(source, end);
             const line = source.slice(previous, end);
             if (!above.test(line)) {
                 if (above === snippetDefinitionLines && attributeLine.test(line)) allowed = false;
