@@ -1342,7 +1342,7 @@
                 // exact-width run anywhere, a lazy one included.
                 var closes = fence.ch === '%'
                     ? /^%{3,}/.test(rest) && /^%+/.exec(rest)[0].length === fence.len
-                    : reached === fence.owner && indent <= fence.indent && /^(`{3,}|~{3,})[ \t]*$/.test(rest)
+                    : reached === fence.owner && /^(`{3,}|~{3,})[ \t]*$/.test(rest)
                         && rest.charAt(0) === fence.ch && /^[`~]+/.exec(rest)[0].length >= fence.len;
                 if (reached >= fence.owner || closes) {
                     if (!blank) fence.run.end = end;
@@ -1377,7 +1377,7 @@
             }
             // A `%%%` comment span ends the paragraph and leaves every frame open.
             if (/^%{3,}/.test(rest)) {
-                fence = { owner: reached, indent: indent, ch: '%', len: /^%+/.exec(rest)[0].length };
+                fence = { owner: reached, ch: '%', len: /^%+/.exec(rest)[0].length };
                 fence.run = { at: restAt, end: end, ch: '%', closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: reached };
                 result.fences.push(fence.run);
                 para = -1;
@@ -1528,7 +1528,7 @@
                 if (fenceOpen) {
                     // A `%%%` comment span is invisible to the list around it.
                     if (fenceOpen[1].charAt(0) !== '%') endList(owner);
-                    fence = { owner: depth, indent: indent, ch: fenceOpen[1].charAt(0), len: fenceOpen[1].length };
+                    fence = { owner: depth, ch: fenceOpen[1].charAt(0), len: fenceOpen[1].length };
                     fence.run = { at: restAt, end: end, ch: fence.ch, closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: depth };
                     var shiftedFrame = false;
                     for (var sf = 0; sf <= depth; sf++) if (frames[sf].shift !== undefined) shiftedFrame = true;
@@ -2314,7 +2314,7 @@
                     + '((`|~)\\4{2,})[ \\t]*[^\\r\\n]{0,512}(?:\\r\\n?|\\n)'
                     + '(?:[ \\t]*(?:\\r\\n?|\\n)|\\2[ ]{' + form[1]
                     + '}[ \\t]*[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n?|\\n))*?'
-                    + '\\2[ ]{' + form[1] + '}\\3\\4*[ \\t]*\\r?$(?![^\\r\\n])', 'm'),
+                    + '\\2[ ]{' + form[1] + '}[ \\t]*\\3\\4*[ \\t]*\\r?$(?![^\\r\\n])', 'm'),
                 lookbehind: true,
                 greedy: true,
                 alias: 'code-block',
@@ -2333,23 +2333,18 @@
             //   SAME CHARACTER, group 3. `\1` already gave that, since it
             //   repeats the opener's own run.
             //
-            //   AT LEAST AS LONG, `\2\3*`. PART 9 §2 is `len(close) >=
+            //   AT LEAST AS LONG, `\1\2*`. PART 9 §2 is `len(close) >=
             //   len(open)`, and the engine agrees: `~~~` closed by `~~~~` is
             //   ONE code block. On an exact-width `\1` the fence stayed
             //   unmatched and `*b*` under it coloured as bold - a payload the
             //   engine keeps verbatim, scoped as markup.
             //
-            //   AT OR LEFT OF THE OPENER'S COLUMN: its own indent, or spaces not
-            //   past it (a tab may reach past the opener's column). A run indented
-            //   past the opener is CONTENT, which is what lets a fence hold a fence as
-            //   sample text - the shape every document describing Carve in
-            //   Carve is made of. With `[ \t]*` the block ended at the
-            //   indented run and everything after it went live.
+            //   AT ANY INDENT (C2-B-109).
             //
             // The width rule is the code fence's and not the colon fence's,
             // which wants an exact length (§12) - the same distinction
             // `fencedVerbatim` states next to highlight.js's copy of this rule.
-            pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?([ \t]*)((`|~)\3{2,})[ \t]*[^\r\n]{0,512}(?:\r\n?|\n)[\s\S]*?^(?<![^\r\n])(?:\1|(?!\1[ \t])[ ]*)\2\3*[ \t]*$(?![^\r\n])/m,
+            pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*((`|~)\2{2,})[ \t]*[^\r\n]{0,512}(?:\r\n?|\n)[\s\S]*?^(?<![^\r\n])[ \t]*\1\2*[ \t]*$(?![^\r\n])/m,
             greedy: true,
             inside: {
                 // An info string's quoted title and bracketed label, on the

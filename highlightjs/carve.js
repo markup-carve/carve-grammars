@@ -2870,7 +2870,7 @@ function isolateResumeMatchers(mode) {
                 // exact-width run anywhere, a lazy one included.
                 var closes = fence.ch === '%'
                     ? /^%{3,}/.test(rest) && /^%+/.exec(rest)[0].length === fence.len
-                    : reached === fence.owner && indent <= fence.indent && /^(`{3,}|~{3,})[ \t]*$/.test(rest)
+                    : reached === fence.owner && /^(`{3,}|~{3,})[ \t]*$/.test(rest)
                         && rest.charAt(0) === fence.ch && /^[`~]+/.exec(rest)[0].length >= fence.len;
                 if (reached >= fence.owner || closes) {
                     if (!blank) fence.run.end = end;
@@ -2905,7 +2905,7 @@ function isolateResumeMatchers(mode) {
             }
             // A `%%%` comment span ends the paragraph and leaves every frame open.
             if (/^%{3,}/.test(rest)) {
-                fence = { owner: reached, indent: indent, ch: '%', len: /^%+/.exec(rest)[0].length };
+                fence = { owner: reached, ch: '%', len: /^%+/.exec(rest)[0].length };
                 fence.run = { at: restAt, end: end, ch: '%', closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: reached };
                 result.fences.push(fence.run);
                 para = -1;
@@ -3056,7 +3056,7 @@ function isolateResumeMatchers(mode) {
                 if (fenceOpen) {
                     // A `%%%` comment span is invisible to the list around it.
                     if (fenceOpen[1].charAt(0) !== '%') endList(owner);
-                    fence = { owner: depth, indent: indent, ch: fenceOpen[1].charAt(0), len: fenceOpen[1].length };
+                    fence = { owner: depth, ch: fenceOpen[1].charAt(0), len: fenceOpen[1].length };
                     fence.run = { at: restAt, end: end, ch: fence.ch, closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: depth };
                     var shiftedFrame = false;
                     for (var sf = 0; sf <= depth; sf++) if (frames[sf].shift !== undefined) shiftedFrame = true;
@@ -3275,10 +3275,10 @@ function isolateResumeMatchers(mode) {
     // checked here and scoped by the block's own modes below.
     const fenceOpener = (info) =>
         '^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?([ \\t]*)(([`~])\\3{2,})(?=(?: ?' + info + ')?[ \\t]*$(?![^\\r\\n]))'
-        // The closer, required ahead, on a line of its own: at or left of the
-        // opener's indent (`\1`), then the same character (`\3`) at a length
+        // The closer, required ahead, on a line of its own: at any indent
+        // (C2-B-109), the same character (`\3`) at a length
         // at least the opener's (`\2`, then any number more of it).
-        + '(?=[\\s\\S]{0,32768}?\\n(?:\\1|(?!\\1[ \\t])[ ]*)\\2\\3*[ \\t]*$(?![^\\r\\n]))';
+        + '(?=[\\s\\S]{0,32768}?\\n[ \\t]*\\2\\3*[ \\t]*$(?![^\\r\\n]))';
 
     /*
      * THE BODY IS HIGHLIGHTED IN THE LANGUAGE ITS INFO STRING NAMES, when that
@@ -3356,11 +3356,9 @@ function isolateResumeMatchers(mode) {
     const codeFence = (m) => docState(CODE_FENCES, m);
     const closesFence = (m) => {
         const open = codeFence(m);
-        // A closer at or left of a plain opener's column closes it; a marker-line
-        // opener knows its item, so its closer sits at the item's content column.
-        const column = m[1] === open.indent
-            || (!open.exact && !m[1].includes('\t') && !(m[1].startsWith(open.indent) && m[1].length > open.indent.length));
-        return column && m[2][0] === open.run[0] && m[2].length >= open.run.length;
+        // Any indent closes a plain fence; a marker-line opener knows its item,
+        // so its closer sits at the item's content column or past it.
+        return (!open.exact || m[1].startsWith(open.indent)) && m[2][0] === open.run[0] && m[2].length >= open.run.length;
     };
     // The opener line a body reads its language off, in a lookbehind checked
     // only at that line's end. Words match case-insensitively.
@@ -3417,21 +3415,6 @@ function isolateResumeMatchers(mode) {
         // engine calls it - a backtick fence is not closed by a run of three
         // backticks and a tilde.
         end: /^(?<![^\r\n])([ \t]*)(`{3,}|~{3,})[ \t]*$(?![^\r\n])/,
-        // THE CLOSER SITS AT OR LEFT OF THE OPENER'S COLUMN, and a run indented
-        // past it is payload. That is what lets a fence hold a fence as sample text -
-        // the shape every document describing Carve in Carve is made of:
-        //
-        //     ```
-        //       ```
-        //     *still code*
-        //     ```
-        //
-        // is ONE code block whose content is the indented run and the line under
-        // it (measured; PART 9 §2, COLUMN-EXACT DELIMITERS). Compared to the
-        // opener's indent rather than anchored at column 0, because a fence
-        // inside a list item is legitimately indented and this grammar has no
-        // container model to tell the two apart - see the note in the module
-        // docblock.
         'on:end': (m, resp) => {
             if (!closesFence(m)) resp.ignoreMatch();
         },
@@ -3466,7 +3449,7 @@ function isolateResumeMatchers(mode) {
             + '(?=(?: ?' + info + ')?[ \\t]*\\r?$(?![^\\r\\n]))'
             + '(?=[^\\n]*(?:\\n[ \\t]*\\r?(?![^\\n])|\\n\\1[ ]{' + width
             + '}[ \\t]*[^ \\t\\r\\n][^\\r\\n]*\\r?)*?\\n\\1[ ]{' + width
-            + '}\\2\\3*[ \\t]*\\r?$(?![^\\r\\n]))'),
+            + '}[ \\t]*\\2\\3*[ \\t]*\\r?$(?![^\\r\\n]))'),
         'on:begin': (m) => {
             Object.assign(codeFence(m), { indent: m[1] + ' '.repeat(width), run: m[2], exact: true });
         },
@@ -3587,15 +3570,14 @@ function isolateResumeMatchers(mode) {
         returnEnd: true,
         'on:end': (m, resp) => {
             const open = codeFence(m);
-            if (m[1] !== open.indent || m[2][0] !== open.run[0] || m[2].length < open.run.length) resp.ignoreMatch();
+            if (m[2][0] !== open.run[0] || m[2].length < open.run.length) resp.ignoreMatch();
         },
         // Left in place by `returnEnd`, the closer is taken here, so it cannot open a fence.
         starts: {
             endScope: 'keyword',
             end: /[ \t]*(?:`{3,}|~{3,})[ \t]*$(?![^\r\n])/,
         },
-        // The info line takes the closed fence's scopes; the body stays inert and leaves the closer to `starts`.
-        contains: [...FENCE_INFO, { begin: /(?=\n)/, endsWithParent: true, returnEnd: true, contains: [] }],
+        contains: [...FENCE_INFO, ...FENCE_BODIES],
         relevance: 0,
     };
 
@@ -4700,16 +4682,17 @@ function isolateResumeMatchers(mode) {
     const CONTAINER_FENCE_LINE = '(?:' + CODE_FENCE_LINE + '|%{3,})';
     // A fence the walk did not report keeps its line, scoped as the line-only
     // rules would scope it (no `on:begin` veto, see hljs-block-context-test).
-    const containerFence = (quoted, line) => ({
+    const containerFence = (quoted, line, onMarkerLine = false) => ({
         className: 'code',
         begin: RegExp(quoted
             ? '(?=[`~%])(?<=>[ \\t]*)' + line
+            : onMarkerLine ? '(?=[`~])(?<=' + LIST_MARKER_BEFORE_BLOCK + ')' + line
             : '^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*' + line),
         'on:begin': (m, resp) => {
             const at = m.index + m[0].search(/[`~%]/);
             const run = containerFenceRun(m, at, quoted);
             const comment = m.input.charAt(at) === '%';
-            m.rule.scope = run ? (comment ? 'comment' : 'code') : (comment ? 'comment' : quoted ? undefined : 'keyword');
+            m.rule.scope = run ? (comment ? 'comment' : 'code') : (comment ? 'comment' : quoted || onMarkerLine ? undefined : 'keyword');
             resp.data.fenceEnd = run ? run.end : -1;
         },
         // The line break is left to the quote, which ends there.
@@ -4721,6 +4704,7 @@ function isolateResumeMatchers(mode) {
         relevance: 0,
     });
     const CONTAINER_FENCE = containerFence(false, CODE_FENCE_LINE);
+    const CONTAINER_FENCE_ON_MARKER_LINE = containerFence(false, CODE_FENCE_LINE, true);
     // After BLOCK_COMMENT, which takes a closed comment fence first.
     const CONTAINER_COMMENT_FENCE = containerFence(false, '%{3,}');
     BLOCKQUOTE.contains.splice(BLOCKQUOTE.contains.indexOf(UNTERMINATED_BLOCK_COMMENT), 0, containerFence(true, CONTAINER_FENCE_LINE));
@@ -4851,6 +4835,7 @@ function isolateResumeMatchers(mode) {
         ...CODE_BLOCK_ON_MARKER_LINE,
         ...RAW_BLOCK_ON_MARKER_LINE,
         UNCLOSED_CODE_BLOCK,  // an unpaired fence at column 0: to the end of the document
+        CONTAINER_FENCE_ON_MARKER_LINE,
         CONTAINER_FENCE,   // an unclosed fence in a container: to the end of it
         LONE_CODE_FENCE,   // a fence line neither of those paired: the line only
         LEAF_EXTENSION,

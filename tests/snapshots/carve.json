@@ -404,15 +404,23 @@
   "U-049": {
     "prism": [
       [
-        "code-block-unclosed>punctuation",
+        "code-block>punctuation",
         "```"
       ],
       [
-        "code-block-unclosed",
-        "\ncode\n   ```\nafter\n"
+        "code-block",
+        "\ncode\n   "
+      ],
+      [
+        "code-block>punctuation",
+        "```"
+      ],
+      [
+        "text",
+        "\nafter\n"
       ]
     ],
-    "highlightjs": "<span class=\"hljs-code\"><span class=\"hljs-keyword\">```</span>\ncode\n   ```\nafter\n</span>",
+    "highlightjs": "<span class=\"hljs-code\"><span class=\"hljs-keyword\">```</span>\ncode\n<span class=\"hljs-keyword\">   ```</span></span>\nafter\n",
     "textmate": [
       [
         "source.carve markup.fenced_code.block.carve punctuation.definition.fenced.carve",
@@ -431,7 +439,7 @@
         "\n"
       ],
       [
-        "source.carve markup.fenced_code.block.carve markup.raw.code.carve",
+        "source.carve markup.fenced_code.block.carve punctuation.definition.fenced.carve",
         "   ```"
       ],
       [
@@ -439,7 +447,7 @@
         "\n"
       ],
       [
-        "source.carve markup.fenced_code.block.carve markup.raw.code.carve",
+        "source.carve",
         "after"
       ],
       [
@@ -447,7 +455,7 @@
         "\n"
       ],
       [
-        "source.carve markup.fenced_code.block.carve markup.raw.code.carve",
+        "source.carve",
         ""
       ]
     ]
