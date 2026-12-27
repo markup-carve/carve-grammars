@@ -364,8 +364,17 @@
         // there: `a*{.q}` and `x _a_ b_{.q}` are text (carve-grammars#867). A run
         // crosses soft breaks, so the scan covers the paragraph.
         var bareRunRules = { '*': ['bold', 'bold-italic'], '/': ['italic', 'bold-italic'], '_': ['underline'], '~': ['strike'], '=': ['highlight'] };
+        // The line start before `at`, looked up from the last one asked for.
+        var lastLine = { source: null, at: 0, start: 0 };
+        var lineStartOf = function (source, at) {
+            var from = lastLine.source === source && lastLine.at <= at ? lastLine.at : 0;
+            var lineBreakAt = source.slice(from, at).lastIndexOf('\n');
+            var start = lineBreakAt === -1 ? (from ? lastLine.start : 0) : from + lineBreakAt + 1;
+            lastLine = { source: source, at: at, start: start };
+            return start;
+        };
         var paragraphStart = function (source, at) {
-            var start = source.lastIndexOf('\n', at - 1) + 1;
+            var start = lineStartOf(source, at);
             while (start > 0 && at - start < 8192) {
                 var previous = source.lastIndexOf('\n', start - 2) + 1;
                 if (/^[ \t\r]*$/.test(source.slice(previous, start - 1))) break;
@@ -373,7 +382,6 @@
             }
             return start;
         };
-        // An escaped opener opens nothing: `x \*a*{.q}` is text.
         // Adds the ends of the runs of `scan` that start before `to`; a later call goes on from there.
         var addRunEnds = function (source, scan, to, ends) {
             while (scan.reached < to) {
@@ -383,6 +391,7 @@
                     scan.reached = Infinity;
                     return;
                 }
+                // An escaped opener opens nothing: `x \*a*{.q}` is text.
                 var opener = run.index + (scan.rule.guarded ? run[1].length : 0);
                 var slashes = 0;
                 while (source.charAt(opener - 1 - slashes) === '\\') slashes++;

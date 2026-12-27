@@ -1478,20 +1478,23 @@ function isolateResumeMatchers(mode) {
     // A block glued to a bare delimiter needs a run of that kind to close there:
     // `a*{.q}` and `x _a_ b_{.q}` are text (carve-grammars#867). A run crosses
     // soft breaks, so the scan covers the paragraph.
+    // The line start before `at`, looked up from the last one asked for.
+    let lastLine = { source: null, at: 0, start: 0 };
+    const lineStartOf = (source, at) => {
+        const from = lastLine.source === source && lastLine.at <= at ? lastLine.at : 0;
+        const lineBreakAt = source.slice(from, at).lastIndexOf('\n');
+        const start = lineBreakAt === -1 ? (from ? lastLine.start : 0) : from + lineBreakAt + 1;
+        lastLine = { source, at, start };
+        return start;
+    };
     const paragraphStart = (source, at) => {
-        let start = source.lastIndexOf('\n', at - 1) + 1;
+        let start = lineStartOf(source, at);
         while (start > 0 && at - start < 8192) {
             const previous = source.lastIndexOf('\n', start - 2) + 1;
             if (/^[ \t\r]*$/.test(source.slice(previous, start - 1))) break;
             start = previous;
         }
         return start;
-    };
-    const paragraphEnd = (source, at) => {
-        const blank = /\n[ \t\r]*(?:\n|$)/g;
-        blank.lastIndex = at;
-        const found = blank.exec(source);
-        return Math.min(found ? found.index : source.length, at + 8192);
     };
     // The run scan cannot pass a line break into a blank line, and covers at
     // most 4096 steps of up to two characters, so a closer past either needs
@@ -1528,27 +1531,31 @@ function isolateResumeMatchers(mode) {
         rule.bareRunAhead.lastIndex = at;
         return rule.bareRunAhead.test(source);
     };
-    let runEnds = { source: null, windows: null };
+    let runEnds = { source: null, paragraphs: null };
     const closesBareRun = (source, at) => {
-        if (runEnds.source !== source) runEnds = { source, windows: new Map() };
+        if (runEnds.source !== source) runEnds = { source, paragraphs: new Map() };
         const from = paragraphStart(source, at);
-        const to = paragraphEnd(source, at);
-        const key = from + ':' + to;
-        if (!runEnds.windows.has(key)) {
-            const found = new Set();
-            for (const [d, rule] of BARE_RUNS) {
-                rule.lastIndex = from;
-                for (let run; (run = rule.exec(source)) && run.index < to;) {
-                    // An escaped opener opens nothing: `x \*a*{.q}` is text.
-                    let slashes = 0;
-                    while (source[run.index - 1 - slashes] === '\\') slashes++;
-                    if (slashes % 2) rule.lastIndex = run.index + 1;
-                    else found.add(d + (run.index + run[0].length));
-                }
-            }
-            runEnds.windows.set(key, found);
+        if (!runEnds.paragraphs.has(from)) {
+            runEnds.paragraphs.set(from, { ends: new Set(), scans: [...BARE_RUNS].map(([d, rule]) => ({ d, rule, next: from, reached: -1 })) });
         }
-        return runEnds.windows.get(key).has(source[at - 1] + at);
+        const { ends, scans } = runEnds.paragraphs.get(from);
+        // Each scan goes on from the last run it read, up to the first one that starts at `at` or later.
+        for (const scan of scans) while (scan.reached < at) {
+            scan.rule.lastIndex = scan.next;
+            const run = scan.rule.exec(source);
+            if (!run) {
+                scan.reached = Infinity;
+                break;
+            }
+            // An escaped opener opens nothing: `x \*a*{.q}` is text.
+            let slashes = 0;
+            while (source[run.index - 1 - slashes] === '\\') slashes++;
+            if (slashes % 2) scan.rule.lastIndex = run.index + 1;
+            else ends.add(scan.d + (run.index + run[0].length));
+            scan.reached = run.index;
+            scan.next = scan.rule.lastIndex;
+        }
+        return ends.has(source[at - 1] + at);
     };
     const findAttributeHost = (source, at) => {
         // The `=` of a header cell marker (`|={.c}`) is no delimiter.
@@ -1569,12 +1576,17 @@ function isolateResumeMatchers(mode) {
     let useRunInput = null;
     let useRunVerdicts = null;
     let plainLines = null;
+    // The last plain line, so a long line of blocks is scanned once.
+    let plainFrom = 0;
+    let plainTo = 0;
     const aboveBlockUse = (source, at) => {
         if (source !== useRunInput) {
             useRunInput = source;
             useRunVerdicts = new Map();
             plainLines = new Set();
+            plainFrom = plainTo = 0;
         }
+        if (at >= plainFrom && at < plainTo) return false;
         const run = [];
         let start = lineStartBefore(source, at);
         let refused = false;
@@ -1585,6 +1597,10 @@ function isolateResumeMatchers(mode) {
             }
             if (plainLines.has(start) || !ATTRIBUTE_ONLY_LINE.test(lineAt(source, start))) {
                 plainLines.add(start);
+                if (run.length === 0) {
+                    plainFrom = start;
+                    plainTo = lineEndFrom(source, start);
+                }
                 refused = run.length > 0 && BLOCK_USE_LINE.test(lineAt(source, start));
                 break;
             }
