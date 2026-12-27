@@ -1,4 +1,4 @@
-import type { ShikiTransformer, ThemeRegistrationRaw } from '@shikijs/types'
+import type { ShikiTransformer, ThemeRegistrationAny, ThemeRegistrationRaw } from '@shikijs/types'
 
 /** One token-color rule, as Shiki and TextMate themes spell it. */
 export interface CarveThemeRule {
@@ -36,7 +36,7 @@ export const carveLightExtras: CarveThemeRule[]
 export const carveDarkExtras: CarveThemeRule[]
 
 /** A copy of `theme` with `extras` appended to its token colors. */
-export function extendTheme<T extends ThemeRegistrationRaw>(theme: T, extras: CarveThemeRule[]): T
+export function extendTheme<T extends ThemeRegistrationAny>(theme: T, extras: CarveThemeRule[]): T
 
 /** GitHub light, extended with the Carve rules. */
 export const carveLightTheme: ThemeRegistrationRaw

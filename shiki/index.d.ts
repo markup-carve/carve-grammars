@@ -21,18 +21,18 @@ export const carveGrammar: LanguageRegistration
 export const carveCsvGrammar: LanguageRegistration
 export const carveTsvGrammar: LanguageRegistration
 
-export interface CarveMarkdownOptions {
+export interface CarveMarkdownOptions<L extends LanguageInput = LanguageInput> {
     /** Base light theme. Default: github-light. */
     light?: ThemeRegistrationAny
     /** Base dark theme. Default: github-dark. */
     dark?: ThemeRegistrationAny
     /** More grammars to register. */
-    languages?: LanguageInput[]
+    languages?: L[]
 }
 
 /** What the `markdown` option of a VitePress config needs: `markdown: { ...carveMarkdown() }`. */
-export function carveMarkdown(options?: CarveMarkdownOptions): {
-    languages: LanguageInput[]
+export function carveMarkdown<L extends LanguageInput = LanguageRegistration>(options?: CarveMarkdownOptions<L>): {
+    languages: (LanguageRegistration | L)[]
     theme: { light: ThemeRegistrationAny, dark: ThemeRegistrationAny }
     codeTransformers: ShikiTransformer[]
 }

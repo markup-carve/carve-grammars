@@ -9,7 +9,7 @@ assert.ok(example, 'docs/tiptap.md has the example for the pointers');
 const source = `
 import type { Editor } from '@tiptap/core'
 import * as carve from '@markup-carve/carve'
-import { carveMarkdown, diffCodeTransformer } from '@markup-carve/carve-grammars'
+import { carveMarkdown, diffCodeTransformer, extendTheme } from '@markup-carve/carve-grammars'
 import light from '@shikijs/themes/github-light'
 import javascript from '@shikijs/langs/javascript'
 import { carveGrammar } from '@markup-carve/carve-grammars/shiki'
@@ -17,6 +17,9 @@ import { proseMirrorPointer, proseMirrorToTree, proseMirrorToTreeWithOrigins, se
 declare const editor: Editor
 export const markdown = { ...carveMarkdown({ light, languages: [carveGrammar, javascript] }) }
 markdown.codeTransformers.push(diffCodeTransformer())
+export const names = carveMarkdown().languages.map(({ name }) => name)
+extendTheme(carveMarkdown().theme.light, [])
+extendTheme(light, [])
 carve.write(proseMirrorToTree(editor.getJSON()))
 serializeToCarve(editor.getJSON(), { engine: carve, source: 'x' })
 ${example}`;
