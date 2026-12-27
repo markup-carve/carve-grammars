@@ -623,14 +623,15 @@ function loadTable(node, state) {
         if (!(section.children ?? []).some((row) => row.type !== 'comment')) entry.$empty = true;
     }
     const explicit = state.lines && explicitHeader(node, state.lines);
-    if (rows.length === 0 || rows.some((row) => row.content.length === 0)) {
+    const widths = gridWidths(rows.map((row) => row.content.map((cell) => [cell.attrs.colspan ?? 1, cell.attrs.rowspan ?? 1])));
+    const width = Math.max(...widths);
+    // A row without cells of its own stands under row spans.
+    if (rows.length === 0 || rows.some((row, index) => row.content.length === 0 && (!hasMarks || widths[index] === 0))) {
         const atom = blockAtom(node, state);
         if (explicit) atom.attrs.carve.$explicitHeader = true;
         return atom;
     }
     // ProseMirror tables are rectangular: short rows get marked padding cells, which the way back drops while empty.
-    const widths = gridWidths(rows.map((row) => row.content.map((cell) => [cell.attrs.colspan ?? 1, cell.attrs.rowspan ?? 1])));
-    const width = Math.max(...widths);
     for (const [index, row] of rows.entries()) {
         for (let column = widths[index]; column < width; column++) {
             row.content.push({ type: 'tableCell', attrs: { carve: { $pad: true } }, content: [{ ...PLACEHOLDER }] });
@@ -703,7 +704,8 @@ function gridWidths(rows) {
             }
             column += colspan;
         }
-        const width = Math.max(column, taken.length);
+        // Without the columns whose row spans ended above.
+        const width = Math.max(column, taken.lastIndexOf(true) + 1);
         for (let index = 0; index < below.length; index++) below[index] = Math.max(0, (below[index] ?? 0) - 1);
         return width;
     });
@@ -1615,14 +1617,17 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
     let cut = [];
     let width = 0;
     let precedingUnchanged = sameRows;
+    const ends = [];
+    for (let index = placed.length - 1; index >= 0; index--) {
+        ends[index] = placed[index + 1]?.section === placed[index].section ? ends[index + 1] : index + 1;
+    }
     for (const [index, row] of placed.entries()) {
         const unchanged = spanGeometryUnchanged(row);
         const preserve = precedingUnchanged && unchanged;
         const rowBare = bare || preserve;
         precedingUnchanged &&= unchanged;
         if (index > 0 && placed[index - 1].section !== row.section) below = [];
-        const groupLeft = placed.slice(index).findIndex((later) => later.section !== row.section);
-        const left = groupLeft < 0 ? placed.length - index : groupLeft;
+        const left = ends[index] - index;
         const cells = [];
         let column = 0;
         const header = row.cells.length > 0 && row.cells.every((cell) => cell.type === 'tableHeader');
