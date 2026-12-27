@@ -27,7 +27,8 @@
                 aliases: [name.toLowerCase()],
                 contains: [
                     {
-                        begin: /(?<![\s\S])(?=[\s\S])/,
+                        // A fence body starts at the opener's line end.
+                        begin: /(?<![\s\S])(?:\r?\n)?(?=[\s\S])/,
                         end: /$/,
                         contains: [indent, quoted, punctuation, {
                             scope: 'attr',
