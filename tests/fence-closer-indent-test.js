@@ -57,6 +57,14 @@ for (const source of [`- a\n\n  ${F}\n  x\n\n# After\n\n    ${F}\n    *b*\n    $
     const prism = Prism.highlight(source, Prism.languages.carve, 'carve');
     assert.ok(prism.includes('token title') && !prism.includes('token strong'), source);
 }
+// Each CRLF is read one way, so a body without its closer costs no backtracking.
+{
+    const source = `  ${F}\n${'  x\n'.repeat(60)}\n# After\n\n    ${F}\n    y\n    ${F}`.replaceAll('\n', '\r\n');
+    const start = process.cpuUsage();
+    Prism.tokenize(source, Prism.languages.carve);
+    run(source);
+    assert.ok(process.cpuUsage(start).user < 2e6, 'CRLF fence body');
+}
 // Under paragraph text the marker line opens no fence, so its run is a code span.
 assert.ok(!run(`text\n- ${F}js\n*x*${F}`).includes('hljs-strong'));
 
