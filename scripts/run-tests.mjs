@@ -54,6 +54,7 @@ for (const file of [
     'tests/braced-operator-followups-test.js',
     'tests/braced-deletion-final-test.js',
     'tests/smart-typography-arrows-test.js',
+    'tests/table-row-shapes-test.js',
     'tests/closed-inline-time-test.js',
     'tests/prism-attribute-time-test.js',
     'tests/shiki-blank-lines-test.js',

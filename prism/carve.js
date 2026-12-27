@@ -1993,7 +1993,7 @@
     var plusRowSeparator = '[ \\t]*\\|(?:[ \\t]*:?-+:?[ \\t]*\\|)+[ \\t\\r]*(?:\\r\\n?|\\n)';
     // Group 1 is empty for a row at column 0, group 2 the indent of a row inside a
     // list item or description; the rule spells the indent as `\1\2`.
-    var plusRowLine = '\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?[ \\t\\r]*(?:\\r\\n?|\\n)';
+    var plusRowLine = '\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+%%[^|\\r\\n]*|[ \\t\\r]*)(?:\\r\\n?|\\n)';
     var plusRowAbove = '(?<=(?<![^\\r\\n])(?!' + plusRowSeparator + '(?<=\\|[ \\t\\r]*(?:\\r\\n?|\\n)[^\\r\\n]*(?:\\r\\n?|\\n)))'
         + '(?:()' + plusRowLine
         + '|(?<=(?<![^\\r\\n])[ \\t]*(?:' + plusListMarker + '|:)[ \\t]+[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n?|\\n)'
@@ -2650,8 +2650,10 @@
 
         // Table rows: | a | b |   (plus header `|=`, caption `^`, span markers)
         'table': {
-            // A row ends at its closing pipe, or at a row attribute block behind it.
-            pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*\|[^\r\n]*\|(?:[ \t]*\{[^{}\r\n]*\})?[ \t]*$(?![^\r\n])/m,
+            // A row ends at its closing pipe, which no backslash escapes. A row attribute block and a
+            // line comment may stand behind it (C2-B-166, C2-B-167). The comment is left out of the match, since
+            // taking its token back costs Prism a new pass for each row. Behind a comment in a cell it has no token.
+            pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*\|[^\\\r\n]*(?:\\.[^\\\r\n]*)*\|(?:[ \t]*\{[^{}\r\n]*\})?(?:[ \t]*$(?![^\r\n])|(?=[ \t]+%%[^|\r\n]*$(?![^\r\n]))(?:(?<=[ \t]%%[^\r\n]*)[ \t]+%%[^|\r\n]*)?)/m,
             greedy: true,
             inside: Object.assign({
                 // A row attribute block may stand a space after the closing pipe.
@@ -2680,9 +2682,9 @@
                     inside: { 'table-boundary': /^\|/ },
                 },
                 'table-boundary': /\|/,
-                // Braced cell alignment leads the cell's attribute block: `|={>} a |`, `|{> .num} 1 |` (carve#5091 D3).
+                // Braced cell alignment leads the cell's attribute block, whose first part may be glued to it: `|={>} a |`, `|{>.num}1 |` (C2-B-182).
                 'attributes': [{
-                    pattern: new RegExp('(?<=(?<!\\\\)(?:\\\\\\\\)*\\|=?)\\{(?:[<>~][\\^~v]?|\\?[\\^~v])(?:[ \\t]+' + attrItem + ')*[ \\t]*\\}(?= )'),
+                    pattern: new RegExp('(?<=(?<!\\\\)(?:\\\\\\\\)*\\|=?)\\{(?:[<>~](?:[\\^~v]|(?![\\^~v]))|\\?[\\^~v])(?:[ \\t]*' + attrItem + '(?:[ \\t]+' + attrItem + ')*)?[ \\t]*\\}'),
                     greedy: true,
                     alias: 'attr-value',
                     inside: Object.assign({
@@ -4016,7 +4018,7 @@
         };
         quoteLine.inside = Object.assign(head, {
             'table': {
-                pattern: /(^ )\|[^\r\n]*\|(?:\{[^{}\r\n]*\})?[ \t]*$(?![^\r\n])/m,
+                pattern: /(^ )\|[^\\\r\n]*(?:\\.[^\\\r\n]*)*\|(?:\{[^{}\r\n]*\})?(?:[ \t]+%%[^|\r\n]*|[ \t]*)$(?![^\r\n])/m,
                 lookbehind: true,
                 inside: Prism.languages.carve.table.inside,
             },

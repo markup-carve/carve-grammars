@@ -4075,15 +4075,16 @@ function isolateResumeMatchers(mode) {
     const tableRow = (header) => ({
         begin: header
             ? [
-                /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/,
+                // The adapted grammar replaces the last part, so the closing pipe is asserted here.
+                /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*(?=\|=(?:\\.|[^\\\n])*\|(?:[ \t]*\{[^}\n]*\})?(?:[ \t]+%%[^|\r\n]*|[ \t]*)$(?![^\r\n]))/,
                 /\|/,
                 /=/,
-                /(?:[<~>][\^~v]?|\?[\^~v])?(?= |\{)(?=(?:\\.|[^\\\n])*\|(?:[ \t]*\{[^}\n]*\})?[ \t]*$(?![^\r\n]))/,
+                /(?:[<~>][\^~v]?|\?[\^~v])?(?= |\{)/,
             ]
-            : /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*\|(?=(?:\\.|[^\\\n])*\|(?:[ \t]*\{[^}\n]*\})?[ \t]*$(?![^\r\n]))/,
+            : /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*\|(?=(?:\\.|[^\\\n])*\|(?:[ \t]*\{[^}\n]*\})?(?:[ \t]+%%[^|\r\n]*|[ \t]*)$(?![^\r\n]))/,
         beginScope: header ? { 2: 'table-boundary', 3: 'table-header', 4: 'table-alignment' } : 'table-boundary',
-        end: [/\||(?=\n(?![ \t]*\+(?:\\.|[^\\\n])*\|[ \t]*$(?![^\r\n])))/, /(?:[ \t]*\{[^}\n]*\})?/, /[ \t]*$(?![^\r\n])/],
-        endScope: { 1: 'table-boundary', 2: 'meta' },
+        end: [/\||(?=\n(?![ \t]*\+(?:\\.|[^\\\n])*\|[ \t]*$(?![^\r\n])))/, /(?:[ \t]*\{[^}\n]*\})?/, /(?:[ \t]+(?=%%))?/, /(?:(?<=[ \t])%%[^|\r\n]*)?/, /[ \t]*$(?![^\r\n])/],
+        endScope: { 1: 'table-boundary', 2: 'meta', 4: 'comment' },
         contains: [
             TABLE_INLINE_CODE,
             ESCAPE,
@@ -4101,14 +4102,14 @@ function isolateResumeMatchers(mode) {
                 beginScope: { 1: 'table-boundary', 2: 'table-header', 3: 'table-alignment' },
             },
             { begin: [/\|/, /=(?= |\{)/], beginScope: { 1: 'table-boundary', 2: 'table-header' } },
-            // Braced cell alignment leads the cell's attribute block (carve#5091 D3).
+            // Braced cell alignment leads the cell's attribute block (C2-B-182).
             {
-                begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~][\^~v]?|\?[\^~v])/, /(?=(?:[ \t]+(?::[\w-]*|[.#]?[\w-]+(?:=(?:"(?:\\.|[^"\\\n]){0,256}"|'(?:\\.|[^'\\\n]){0,256}'|[^\s"'{}|\\]{1,256}))?))*[ \t]*\})/],
+                begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~](?:[\^~v]|(?![\^~v]))|\?[\^~v])/, /(?=(?:[ \t]*(?::[\w-]*|[.#]?[\w-]+(?:=(?:"(?:\\.|[^"\\\n]){0,256}"|'(?:\\.|[^'\\\n]){0,256}'|[^\s"'{}|\\]{1,256}))?)(?:[ \t]+(?::[\w-]*|[.#]?[\w-]+(?:=(?:"(?:\\.|[^"\\\n]){0,256}"|'(?:\\.|[^'\\\n]){0,256}'|[^\s"'{}|\\]{1,256}))?))*)?[ \t]*\})/],
                 beginScope: { 2: 'table-alignment' },
             },
             { className: 'table-span', begin: /(?<=\|)[ \t]*[<^](?=[ \t]*\|)/ },
             { className: 'table-alignment', begin: /(?<=\|)(?:[<~>](?:[\^~v])?|\?[\^~v])(?= |\{)/ },
-            { className: 'table-boundary', begin: /\|(?!(?:[ \t]*\{[^}\n]*\})?[ \t]*$(?![^\r\n]))(?=[^\n]*\|(?:[ \t]*\{[^}\n]*\})?[ \t]*$(?![^\r\n]))/ },
+            { className: 'table-boundary', begin: /\|(?!(?:[ \t]*\{[^}\n]*\})?(?:[ \t]+%%[^|\r\n]*|[ \t]*)$(?![^\r\n]))(?=[^\n]*\|(?:[ \t]*\{[^}\n]*\})?(?:[ \t]+%%[^|\r\n]*|[ \t]*)$(?![^\r\n]))/ },
         ],
         relevance: 2,
     });
@@ -4123,7 +4124,7 @@ function isolateResumeMatchers(mode) {
     // Any other `^ ` line is paragraph text.
     // A paragraph that is one image, on an item's marker line or not.
     const SOLE_IMAGE = /^\uFEFF?[ \t]*(?:(?:[-*]|\d{1,9}[.)]) +)?!\[[\s\S]*\](?:\([^()]*(?:\([^()]*\)[^()]*)*\)|\[[^\]]*\])(?:\{[^{}]*\})?[ \t]*$/;
-    const TABLE_LINE = /^\uFEFF?[ \t]*(?:\||\+).*\|(?:\{[^{}]*\})?[ \t]*$/;
+    const TABLE_LINE = /^\uFEFF?[ \t]*(?:\||\+)(?:\\.|[^\\])*\|(?:[ \t]*\{[^{}]*\})?(?:[ \t]+%%[^|]*|[ \t]*)$/;
     const DISPLAY_MATH_LINE = /^\uFEFF?[ \t]*\$\$(`+)(?:(?!\1).)+\1[ \t]*$/;
     const BARE_CODE_FENCE_LINE = /^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]*$/;
     const QUOTE_LINE = /^\uFEFF?[ \t]*>(?: |$)/;
