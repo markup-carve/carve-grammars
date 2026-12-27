@@ -31,6 +31,7 @@ for (const file of [
     'tests/prism-crlf-token-ends-test.js',
     'tests/hljs-unclosed-opener-time-test.js',
     'tests/hljs-crlf-run-time-test.js',
+    'tests/first-column-span-mark-test.js',
     'tests/hljs-csv-header-test.js',
     'tests/hljs-line-lookup-time-test.js',
     'tests/heading-after-block-test.js',
