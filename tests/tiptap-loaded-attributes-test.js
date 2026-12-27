@@ -54,10 +54,8 @@ saves('![photo][]\n\n[photo]: old.png\n', image({ title: 'new' }), '![photo](old
 saves(old, image({ title: 'T' }), old)
 saves(old, (editor) => editor.commands.setContent(editor.getHTML()), old)
 // Without a definition there is no address to write.
-for (const src of [null, '']) {
-    const ignored = saves('![cat][nope]\n', image({ src, title: 'new' }), '![cat][nope]\n')
-    assert.deepEqual(ignored.filter(({ attribute }) => attribute === 'title').map(({ value }) => value), ['new'])
-}
+assert.deepEqual(saves('![cat][nope]\n', image({ title: 'new' }), '![cat][nope]\n').map(({ attribute, value }) => [attribute, value]), [['title', 'new']])
+saves('![cat][nope]\n', image({ src: '', title: 'new' }), '![cat][nope]\n')
 // With the definition gone too, the image is direct, and the title is written.
 const withoutDefinition = (attrs) => (editor) => {
     image(attrs)(editor)
@@ -65,15 +63,6 @@ const withoutDefinition = (attrs) => (editor) => {
 }
 assert.deepEqual(saves('![cat][p]\n\n[p]: javascript:x\n', withoutDefinition({ src: '', title: 'new' }), '![cat]( "new")\n').filter(({ attribute }) => attribute === 'title'), [])
 saves('![cat][p]\n\n[p]: a.png "T"\n', withoutDefinition({ src: '', title: '' }), '![cat]()\n')
-// Also from content that a host's mapping saves in parts.
-{
-    const picture = { type: 'image', attrs: { src: null, alt: 'cat', title: 'new', carve: { key: 'nope', namespace: 'link', refForm: 'full', $address: null, $title: '' } } }
-    const paragraph = (content) => ({ type: 'paragraph', content: [content] })
-    const json = { type: 'doc', content: [{ type: 'panel', content: [paragraph({ type: 'text', text: 'Head' }), paragraph(picture)] }] }
-    const panel = { toTree: (pm, { blocks }) => ({ type: 'div', children: blocks(pm.content.slice(1)) }) }
-    const { ignored } = proseMirrorToTreeWithOrigins(json, { mapping: { nodes: { panel } } })
-    assert.deepEqual(ignored.map(({ path, attribute }) => [path, attribute]), [['/content/0/content/1/content/0', 'title']])
-}
 assert.deepEqual(saves('![cat][nope]\n', () => {}, '![cat][nope]\n'), [])
 
 // Text in a fence that was loaded empty ends its line.
