@@ -20,8 +20,8 @@ for (const name of ['carve', 'carve.compact']) {
 }
 for (const [source, spans] of [
     ['| < | b |', 0], ['  | < | b |', 0], ['|<|<|', 1], ['| a | < |', 1], ['| a | < | < |', 2],
-    ['| a | b |\n| ^ | < |', 2], ['| a | b |\n| < | ^ |', 1], ['| a | < | {.r}', 1], ['\ufeff| < | b |', 0], ['      | < | b |', 0], ['|a\\| < |b|', 0], ['|a\\| ^ |b|', 0], ['|a\\\\| < |b|', 1],
+    ['| a | b |\n| ^ | < |', 2], ['| a | b |\n| < | ^ |', 1], ['| a | < | {.r}', 1], ['\ufeff| < | b |', 0], ['      | < | b |', 0], ['|a\\| < |b|', 0], ['|a\\| ^ |b|', 0], ['|a\\\\| < |b|', 1], ['|a\\\\\\\\| < |b|', 1], ['|a\\\\\\\\| ^ |b|', 1],
 ]) {
     for (const [name, found] of Object.entries(engines)) assert.equal(found(source), spans, `${name}: ${JSON.stringify(source)}`);
 }
-console.log('First column span marks: 13 shapes');
+console.log('First column span marks: 15 shapes');
