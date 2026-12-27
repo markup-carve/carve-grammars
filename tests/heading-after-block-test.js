@@ -14,7 +14,7 @@ const above = [
     '{#a}', '{.a}', '{key=value}', '{ .a }', '{#a}\n{.b}', '# T\n{.a}', '| a |\n{.a}', '| a |\n^ Caption', '| a |\n^ Caption\n  more',
     '![a](b)\n^ Caption', ':: term', ':: term\n  more', ':: a\n:: b', '::: note', '::: note\nx\n:::', 'text\n:::', '# T\n  more', '= T\n  more',
     '[a]: /u', '[a]: /u {.c}', '[a]: /u "T \\" x" {.c}', '*[HT]: x', '*[HT]: Hyper\n  Text',
-    '![a](b)\n^ c\n![d](e)\n^ f', '::: -note', '::: *', "{{ a @cols:'x y' }}", '{key={x}', '{:abcdefghi}', '{{ a @code:"js"#intro }}', '{{ a @cols:A\u00a0B }}', "{{ a @cols:O'Reilly }}", '{{ a.crv }}', '---\na: 1\n---', '%% c', '***',
+    '![a](b)\n^ c\n![d](e)\n^ f', '::: -note', '::: *', "{{ a @cols:'x y' }}", '{key={x}', '{k=a\u00a0b}', '{:abcdefghi}', '{{ a @code:"js"#intro }}', '{{ a @cols:A\u00a0B }}', "{{ a @cols:O'Reilly }}", '{{ a.crv }}', '---\na: 1\n---', '%% c', '***',
     // A paragraph is open below these.
     'text', '  text', 'text\n{.a}', '{}', '{_a}', '{key=a|b}', '{:a_}', '[a]: /u  {.c}', '[[]: /u', '{{ a“ }}', ':::"x"', '{=a=}', '{+a+}', '{% c %}', 'text\n^ Caption', '^ Caption', ': d', ':: t\n: d', '- a\n  b', '![a](b)',
     '{.a} {.b}', '{{ a b }}', '{{ a #-s }}', '[a]: /u extra text', '  [a]: /u', '  *[HT]: x', 'text\n![a](b)\n^ Caption', '--- some words\n---', ':::|',
@@ -37,7 +37,7 @@ for (const lines of above) {
         assert.equal(new RegExp(`token title[^>]*>${mark} Head`).test(prism), expected, `Prism: ${JSON.stringify(source)}`);
     }
 }
-assert.equal(headings, 72);
+assert.equal(headings, 74);
 
 // The walk is a loop, and nothing of one document reaches the next.
 const images = `${'![a](b)\n^ c\n'.repeat(5000)}# Head`;
