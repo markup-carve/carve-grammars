@@ -1728,7 +1728,8 @@ function withLinkTitle(node, mark) {
     const title = mark.attrs?.title;
     if (mark.type !== 'link' || node.key !== undefined || title === undefined || title === node.tooltip) return node;
     if (typeof title === 'string' && title !== '') node.tooltip = oneLineTitle(title);
-    else if (mark.attrs.carve?.$titled === true) delete node.tooltip;
+    // HTML read by Tiptap 3 gives a title like `001` as a number.
+    else if ((title === '' || title === null) && mark.attrs.carve?.$titled === true) delete node.tooltip;
     return node;
 }
 
