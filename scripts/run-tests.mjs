@@ -35,6 +35,7 @@ for (const file of [
     'tests/hljs-line-lookup-time-test.js',
     'tests/heading-after-block-test.js',
     'tests/include-and-definition-shapes-test.js',
+    'tests/include-lines-test.js',
     'tests/include-and-definition-time-test.js',
     'tests/prism-definition-run-time-test.js',
     'tests/definition-under-list-item-test.js',

@@ -3265,7 +3265,9 @@
 
         'include-directive': {
             pattern: RegExp(
-                notEscaped + '\\{\\{ +(?:"(?:\\\\.|[^"\\\\\\n])*"|[^#@} \\r\\n"][^#@} \\r\\n"]*)'
+                // A directive has its line to itself, behind container markers only (C2-B-201).
+                '(?=\\{\\{)(?<=^(?<![^\\r\\n])\\uFEFF?[ \\t]*(?:(?:[>:]|(?:[-*]|[0-9]{1,9}[.)]|(?:[a-z]|[ivxlcdm]{2,9})[.)]|(?:[A-Z]|[IVXLCDM]{2,9})(?:\\)|\\.(?=(?:\\{[^{}\\r\\n]*\\})?  ))|\\.)(?:\\{[^{}\\r\\n]*\\})?|\\[\\^[^\\]\\r\\n]+\\]:)[ \\t]+(?:\\[[^\\]\\r\\n]\\] +)?)*)'
+                + '\\{\\{ +(?:"(?:\\\\.|[^"\\\\\\n])+"|“[^”\\r\\n]+”|[^#@} \\r\\n"“][^#@} \\r\\n"]*)'
                 + '(?: *#[A-Za-z0-9_][\\w-]*)?'
                 // EACH OPTION OPENS ON ITS `@` (C2-B-156, C2-B-204), glued or
                 // after spaces, and an unquoted value holds no `@`, so the
@@ -3273,7 +3275,8 @@
                 // scan: on a line of unclosed `{{`, each opener reads one word
                 // rather than the rest of the line (#988).
                 + '(?: *@' + includePart + '+)*'
-                + ' +\\}\\}',
+                + ' +\\}\\}(?=[ \\t]*\\r?$(?![^\\r\\n]))',
+                'm',
             ),
             greedy: true,
             alias: 'important',
@@ -3288,7 +3291,7 @@
             // painted everything between as directive (carve-grammars#409).
             inside: {
                 'include-section': {
-                    pattern: /(^(?<![^\r\n])\{\{[ \t]+(?:"(?:\\.|[^"\\\n])*"|[^#@}\s"][^#@}\s]*)[ \t]*)#[A-Za-z0-9_][\w-]*/,
+                    pattern: /(^(?<![^\r\n])\{\{[ \t]+(?:"(?:\\.|[^"\\\n])*"|“[^”\n]+”|[^#@}\s"][^#@}\s]*)[ \t]*)#[A-Za-z0-9_][\w-]*/,
                     lookbehind: true,
                     alias: 'symbol',
                 },
@@ -3298,7 +3301,7 @@
                 // `{{` it needs to anchor on, and a rule loose enough to match
                 // without it would claim any leftover run.
                 'include-path': {
-                    pattern: /(\{\{[ \t]+)(?:"(?:\\.|[^"\\\r\n])*"|[^#@}\s"][^#@}\s]*)/,
+                    pattern: /(\{\{[ \t]+)(?:"(?:\\.|[^"\\\r\n])*"|“[^”\r\n]+”|[^#@}\s"][^#@}\s]*)/,
                     lookbehind: true,
                     alias: 'url',
                 },
@@ -4353,9 +4356,9 @@ if (Prism?.languages.carve) {
     const ATTRIBUTE_PART = '(?:[.#][\\w-]+|:(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[A-Za-z][\\w-]*|[A-Za-z_][\\w-]*=(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^\\s"\'}|\\\\]+))';
     const ATTRIBUTE_BLOCKS = '(?:\\{ *' + ATTRIBUTE_PART + '(?: +' + ATTRIBUTE_PART + ')* *\\})';
     const INCLUDE_OPTIONS = '(?: *@[A-Za-z_][\\w-]*(?::(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^ \\t}@"\'][^ \\t}@]*))?)*';
+    const INCLUDE_LINE = RegExp('^\\{\\{ +(?:"(?:[^"\\\\]|\\\\.)+"|“[^”]+”|[^#@} "“][^#@} "“]*)' + INCLUDE_OPTIONS + '(?: *#[A-Za-z0-9_][\\w-]*' + INCLUDE_OPTIONS + ')? +\\}\\}$');
     // Lines that open no paragraph: the heading reads on under what stands above them.
-    const PASSED_LINE = RegExp('^(?:%%(?!%)(?![ \\t]*#(?:region|endregion)\\b)|(?:#{1,6}|={1,6}) +\\S|:: +\\S|' + ATTRIBUTE_BLOCKS + '+$'
-        + '|\\{\\{ +(?:"(?:[^"\\\\]|\\\\.)+"|“[^”]+”|[^#@} "“][^#@} "“]*)' + INCLUDE_OPTIONS + '(?: *#[A-Za-z0-9_][\\w-]*' + INCLUDE_OPTIONS + ')? +\\}\\}$)');
+    const PASSED_LINE = RegExp('^(?:%%(?!%)(?![ \\t]*#(?:region|endregion)\\b)|(?:#{1,6}|={1,6}) +\\S|:: +\\S|' + ATTRIBUTE_BLOCKS + '+$|' + INCLUDE_LINE.source.slice(1) + ')');
     // Column 0 only (C2-B-081).
     const DEFINITION_LINE = RegExp('^\\uFEFF?(?:\\*\\[[A-Za-z0-9]+\\]: +\\S|\\[(?!\\^)(?=[^\\]]*[^ \\t\\]])(?:[^\\[\\]\\\\]|\\\\.)+\\]: +\\S+(?: (?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'))?(?: ' + ATTRIBUTE_BLOCKS + ')?[ \\t]*$)');
     const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^|\*\[[A-Za-z0-9]+\]:) +\S/;
@@ -5157,7 +5160,7 @@ if (Prism?.languages.carve) {
             for (let line = previousLine(source, at), n = 0; line !== -1 && n < 64; line = previousLine(source, line), n++) {
                 const text = lineText(source, line);
                 if (commentOnly.test(text)) continue;
-                if (blank.test(text) || boundary.test(text)) {
+                if (blank.test(text) || boundary.test(text) || (INCLUDE_LINE.test(text.trim()) && !headingInParagraph(source, line))) {
                     // An indented line under a heading, caption or term continues that label (C2-B-234).
                     if (head !== null && /^[ \t]/.test(head) && /^\uFEFF?[ \t]*(?:#{1,6} |={1,6} |\^ |:: )/.test(text)) return null;
                     break;

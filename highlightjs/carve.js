@@ -1,5 +1,8 @@
 /** Carve 0.2 highlight.js grammar. */
 
+// Whether the line at `start` is an include of its own, not paragraph text. Set by `adaptGrammar`.
+let standaloneInclude;
+
 function adaptGrammar(grammar, hljs) {
     let paragraphCacheSource;
     const paragraphCache = new Map();
@@ -55,15 +58,16 @@ function adaptGrammar(grammar, hljs) {
     const ATTRIBUTE_PART = '(?:[.#][\\w-]+|:(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[A-Za-z][\\w-]*|[A-Za-z_][\\w-]*=(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^\\s"\'}|\\\\]+))';
     const ATTRIBUTE_BLOCKS = '(?:\\{ *' + ATTRIBUTE_PART + '(?: +' + ATTRIBUTE_PART + ')* *\\})';
     const INCLUDE_OPTIONS = '(?: *@[A-Za-z_][\\w-]*(?::(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^ \\t}@"\'][^ \\t}@]*))?)*';
+    const INCLUDE_LINE = RegExp('^\\{\\{ +(?:"(?:[^"\\\\]|\\\\.)+"|“[^”]+”|[^#@} "“][^#@} "“]*)' + INCLUDE_OPTIONS + '(?: *#[A-Za-z0-9_][\\w-]*' + INCLUDE_OPTIONS + ')? +\\}\\}$');
     // Lines that open no paragraph: the heading reads on under what stands above them.
-    const PASSED_LINE = RegExp('^(?:%%(?!%)(?![ \\t]*#(?:region|endregion)\\b)|(?:#{1,6}|={1,6}) +\\S|:: +\\S|' + ATTRIBUTE_BLOCKS + '+$'
-        + '|\\{\\{ +(?:"(?:[^"\\\\]|\\\\.)+"|“[^”]+”|[^#@} "“][^#@} "“]*)' + INCLUDE_OPTIONS + '(?: *#[A-Za-z0-9_][\\w-]*' + INCLUDE_OPTIONS + ')? +\\}\\}$)');
+    const PASSED_LINE = RegExp('^(?:%%(?!%)(?![ \\t]*#(?:region|endregion)\\b)|(?:#{1,6}|={1,6}) +\\S|:: +\\S|' + ATTRIBUTE_BLOCKS + '+$|' + INCLUDE_LINE.source.slice(1) + ')');
     // Column 0 only (C2-B-081).
     const DEFINITION_LINE = RegExp('^\\uFEFF?(?:\\*\\[[A-Za-z0-9]+\\]: +\\S|\\[(?!\\^)(?=[^\\]]*[^ \\t\\]])(?:[^\\[\\]\\\\]|\\\\.)+\\]: +\\S+(?: (?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'))?(?: ' + ATTRIBUTE_BLOCKS + ')?[ \\t]*$)');
     const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^|\*\[[A-Za-z0-9]+\]:) +\S/;
     const BOUNDARY_LINE = /^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}|^:{3,}(?:$|[-\w]| +\S)/;
     let headingCacheSource;
     const headingCache = new Map();
+    standaloneInclude = (source, start, line) => INCLUDE_LINE.test(line.trim()) && !headingInParagraph(source, start);
     function headingInParagraph(source, offset) {
         ensureSource(source);
         if (source !== headingCacheSource) {
@@ -4340,13 +4344,16 @@ function isolateResumeMatchers(mode) {
         // The lookahead is Prism's outer pattern, so a path is required and no
         // part holds an unquoted `}` (#434). `end` keeps `|$` as the line bound.
         begin: RegExp(
-            `\\{\\{(?= +(?:"(?:\\\\.|[^"\\\\\\n])*"|[^#@} \\r\\n"][^#@} \\r\\n"]*)`
+            // A directive has its line to itself, behind container markers only (C2-B-201).
+            `(?=\\{\\{)(?<=^(?<![^\\r\\n])\\uFEFF?[ \\t]*(?:(?:[>:]|(?:[-*]|[0-9]{1,9}[.)]|(?:[a-z]|[ivxlcdm]{2,9})[.)]|(?:[A-Z]|[IVXLCDM]{2,9})(?:\\)|\\.(?=(?:\\{[^{}\\r\\n]*\\})?  ))|\\.)(?:\\{[^{}\\r\\n]*\\})?|\\[\\^[^\\]\\r\\n]+\\]:)[ \\t]+(?:\\[[^\\]\\r\\n]\\] +)?)*)`
+            + `\\{\\{(?= +(?:"(?:\\\\.|[^"\\\\\\n])+"|“[^”\\n]+”|[^#@} \\r\\n"“][^#@} \\r\\n"]*)`
             + `(?: *#[A-Za-z0-9_][\\w-]*)?`
             // EACH OPTION OPENS ON ITS `@` (C2-B-156, C2-B-204), glued or after
             // spaces, and an unquoted value holds no `@`, so the runs split one
             // way only. A word that is no option ends the scan: on a line of
             // unclosed `{{`, each opener reads one word, not the line (#988).
-            + `(?: *@${INCLUDE_PART_UNIT}+)* +\\}\\})`,
+            + `(?: *@${INCLUDE_PART_UNIT}+)* +\\}\\}(?=[ \\t]*\\r?$(?![^\\r\\n])))`,
+            'm',
         ),
         end: /\}\}|$(?![^\r\n])/,
         relevance: 10,
@@ -4358,7 +4365,7 @@ function isolateResumeMatchers(mode) {
         contains: [
             {
                 className: 'string',
-                begin: /(?=[^#@} \r\n])(?<=\{\{ +)(?:"(?:\\.|[^"\\\n])*"|[^#@} \r\n"][^#@} \r\n]*)/,
+                begin: /(?=[^#@} \r\n])(?<=\{\{ +)(?:"(?:\\.|[^"\\\n])*"|“[^”\n]+”|[^#@} \r\n"][^#@} \r\n]*)/,
             },
             {
                 className: 'symbol',
@@ -5181,7 +5188,7 @@ function isolateResumeMatchers(mode) {
             for (let line = previousLine(input, at), n = 0; line !== -1 && n < 64; line = previousLine(input, line), n++) {
                 const text = lineAt(input, line);
                 if (commentOnly.test(text)) continue;
-                if (blank.test(text) || boundary.test(text)) {
+                if (blank.test(text) || boundary.test(text) || standaloneInclude(input, line, text)) {
                     // An indented line under a heading, caption or term continues that label (C2-B-234).
                     if (head !== null && /^[ \t]/.test(head) && /^\uFEFF?[ \t]*(?:#{1,6} |={1,6} |\^ |:: )/.test(text)) return null;
                     break;
