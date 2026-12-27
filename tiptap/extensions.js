@@ -209,7 +209,8 @@ function sourceNode(name, treeType, label) {
         // Makes the text the node's `textContent`, as it was while it was content.
         extendNodeSchema: (extension) => (extension.name === name ? { leafText: sourceText } : {}),
         parseHTML: () => [{ tag: `pre[data-carve-type="${treeType}"]`, priority: OWN }],
-        renderHTML: ({ HTMLAttributes, node }) => ['pre', { ...HTMLAttributes, 'data-carve-type': treeType, class: [className, HTMLAttributes.class].filter(Boolean).join(' ') }, ['code', sourceText(node)]],
+        // Tiptap drops a text of only a line feed (and two spaces) from the HTML it reads, so the attribute has it too.
+        renderHTML: ({ HTMLAttributes, node }) => ['pre', { ...HTMLAttributes, ...(/^\n(?:\s\s)?$/.test(sourceText(node)) ? { 'data-carve-value': sourceText(node) } : {}), 'data-carve-type': treeType, class: [className, HTMLAttributes.class].filter(Boolean).join(' ') }, ['code', sourceText(node)]],
         renderText: ({ node }) => sourceText(node),
         addNodeView() {
             return sourceView(className, resolveLabels(this.options.labels)[label], treeType);

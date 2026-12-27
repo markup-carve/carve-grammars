@@ -376,6 +376,14 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
 
     renderTabs();
     setActive(0);
+    let wasEditable = editor.isEditable;
+    const sync = () => {
+        if (wasEditable === editor.isEditable) return;
+        wasEditable = editor.isEditable;
+        renderTabs();
+        setActive(activeIndex());
+    };
+    editor.on('update', sync);
 
     return {
         dom,
@@ -391,5 +399,6 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
             setActive(previous);
             return true;
         },
+        destroy: () => editor.off('update', sync),
     };
 }

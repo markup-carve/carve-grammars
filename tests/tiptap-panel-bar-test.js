@@ -308,4 +308,14 @@ doc = mount('::: tabs\nOne\n\nTwo\n:::\n')
 }
 doc.destroy()
 
+// The bar follows a switch between read-only and editable, and keeps the shown panel.
+doc = mount(TABS)
+press(doc.all('.carve-tabset-tab')[1])
+for (const editable of [false, true]) {
+    doc.editor.setEditable(editable)
+    assert.equal(doc.all('.carve-tabset-controls').length, editable ? 1 : 0)
+    assert.equal(doc.all('.carve-tabset-tab')[1].getAttribute('aria-selected'), 'true')
+}
+doc.destroy()
+
 console.log('✓ Tab sets and code groups have an editing bar')

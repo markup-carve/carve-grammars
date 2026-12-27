@@ -184,4 +184,39 @@ check(() => {
     assert.equal(document.activeElement, view.control('summary'), 'expanding focuses the first configured field')
 })
 
+// A list below its key without an indent, and comments between its items, belong to the value.
+for (const [value, rest] of [
+    ['\n- A\n- B', ''],
+    [' # who\n- A\n# and\n- B', '\n# next'],
+    [' &x\n- A', ''],
+    ['\n  - A\n  # and\n  - B', ''],
+    ['\n# none', null],
+]) {
+    check(() => {
+        const view = mount(undefined, `---\nauthor:${value}${rest ?? ''}\nlang: en\n---\n`)
+        if (rest !== null) assert.notEqual(view.control('author').value, '')
+        change(view.control('author'), 'Eve')
+        assert.equal(view.carve(), `---\nauthor: Eve${rest ?? value}\nlang: en\n---\n`)
+        assert.equal(view.control('lang').value, 'en')
+    })
+}
+
+// No line can be added to a flow mapping, an indented mapping or a list, so the fields are off.
+for (const source of ['{author: Alice, lang: en}', '# c\n\n{author: Alice}', '  author: Alice', '- author: Alice']) {
+    check(() => {
+        const view = mount(undefined, `---\n${source}\n---\n`)
+        assert.equal(view.control('author').disabled, true, source)
+        change(view.control('author'), 'Eve')
+        assert.equal(view.carve(), `---\n${source}\n---\n`)
+    })
+}
+
+check(() => {
+    const view = mount()
+    view.editor.setEditable(false)
+    assert.equal(view.control('title').disabled, true)
+    view.editor.setEditable(true)
+    assert.equal(view.control('title').disabled, false)
+})
+
 console.log('✓ Frontmatter quick fields read and write the frontmatter source')
