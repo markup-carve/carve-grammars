@@ -37,6 +37,10 @@ for (const [path, file] of Object.entries(files)) {
     assert.ok(require.resolve(name + path).endsWith(file), `${path} resolves to ${file}`)
 }
 
+// `require` gives the language factories too.
+assert.equal(require(`${name}/highlightjs/carve.js`)(require('highlight.js/lib/core')).name, 'Carve')
+assert.deepStrictEqual(Object.keys(require(`${name}/highlightjs/delimited.js`)), ['csv', 'tsv'])
+
 const table = (await import(`${name}/fence-languages.json`, { with: { type: 'json' } })).default
 assert.deepStrictEqual(table.languages[0].textmate, ['source.carve'], 'the Carve row names the 0.2 grammar scope')
 

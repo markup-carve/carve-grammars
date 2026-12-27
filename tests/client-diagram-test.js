@@ -4,6 +4,7 @@
  * imported and no network is touched. Verifies block selection, the produced
  * SVG figure, idempotency, error handling and the lazy single-load behaviour.
  */
+import { registerHooks } from 'node:module';
 import { Window } from 'happy-dom';
 
 const win = new Window({ url: 'http://localhost/' });
@@ -129,6 +130,28 @@ console.log('carve-grammars client diagram renderers:');
 
     const second = await renderD2Diagrams(el, { load });
     ok('d2 is idempotent + loaded once', second === 0 && loads === 1, `loads=${loads}`);
+}
+
+// --- the default loaders, with stubs in place of the packages --------------
+{
+    const stubs = {
+        '@viz-js/viz': `globalThis.vizLoads = 0; export const instance = async () => {
+            if (++globalThis.vizLoads === 1) throw new Error('offline');
+            return { renderString: () => '<svg/>' };
+        };`,
+        '@terrastruct/d2': `globalThis.d2Loads = 0; export class D2 {
+            constructor() { globalThis.d2Loads++; }
+            async compile() { return {}; }
+            async render() { return '<svg/>'; }
+        }`,
+    };
+    registerHooks({
+        resolve: (specifier, context, next) => (stubs[specifier] ? { url: `data:text/javascript,${encodeURIComponent(stubs[specifier])}`, shortCircuit: true } : next(specifier, context)),
+    });
+    const many = (cls) => container([1, 2, 3, 4].map((n) => [cls, `a${n} -> b`]));
+    ok('graphviz: a failed load fails its blocks', await renderGraphvizDiagrams(many('graphviz')) === 0 && globalThis.vizLoads === 1);
+    ok('graphviz: the next call loads again, once for all blocks', await renderGraphvizDiagrams(many('graphviz')) === 4 && globalThis.vizLoads === 2, `loads=${globalThis.vizLoads}`);
+    ok('d2: loaded once for all blocks', await renderD2Diagrams(many('d2')) === 4 && globalThis.d2Loads === 1, `loads=${globalThis.d2Loads}`);
 }
 
 // --- guards ---------------------------------------------------------------

@@ -19,6 +19,7 @@ import { renderBlocks } from './render-blocks.js';
  */
 export const GRAPHVIZ_CLASSES = ['graphviz', 'dot'];
 
+// The promise, so that blocks rendered at the same time share it.
 let vizInstance = null;
 
 /**
@@ -47,11 +48,11 @@ export async function renderGraphvizDiagrams(container, options = {}) {
     }, { flag: 'graphviz', onError: options.onError });
 }
 
-async function defaultLoad() {
-    if (!vizInstance) {
-        const { instance } = await import('@viz-js/viz');
-        vizInstance = await instance();
-    }
+function defaultLoad() {
+    vizInstance ??= import('@viz-js/viz').then(({ instance }) => instance()).catch((error) => {
+        vizInstance = null;
+        throw error;
+    });
 
     return vizInstance;
 }

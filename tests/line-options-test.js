@@ -59,3 +59,13 @@ assert.match(output, /data-line-number="43"/)
 assert.match(output, /class="line highlighted-line" data-line-number="44"/)
 
 console.log('code line options test passed')
+
+// The line feed that ends the last code line starts no line of its own.
+{
+  const options = { classes: ['line-numbers'], keyValues: [['data-highlight', '2-3']] }
+  for (const transformers of [[], [{ preprocess(code, context) { context.carveBlankLines = [2]; return code + ' ' } }]]) {
+    const html = shiki.codeToHtml('a\nb\n', { lang: 'js', theme: 'github-dark', transformers: [...transformers, lineOptionsTransformer(options)] })
+    assert.deepEqual([...html.matchAll(/data-line-number="(\d+)"/g)].map((match) => match[1]), ['1', '2'])
+    assert.equal(html.match(/highlighted-line/g).length, 1)
+  }
+}
