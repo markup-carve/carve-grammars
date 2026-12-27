@@ -2775,7 +2775,16 @@
           }
         },
         {
-          "match": "(?<=\\|)\\s*(\\^)\\s*(?=\\|)",
+          "comment": "C2-B-172: a `<` in the first column joins nothing and is text.",
+          "match": "\\G(\\|)\\s*<(?=\\s*\\|)",
+          "captures": {
+            "1": {
+              "name": "punctuation.separator.table.carve"
+            }
+          }
+        },
+        {
+          "match": "(?<=^\\||[^\\\\]\\||[^\\\\]\\\\\\\\\\|)\\s*(\\^)\\s*(?=\\|)",
           "captures": {
             "1": {
               "name": "keyword.operator.table.rowspan.carve"
@@ -2783,7 +2792,7 @@
           }
         },
         {
-          "match": "(?<=\\|)(?<!^\\||^\\s\\||^\\s{2}\\||^\\s{3}\\|)\\s*(<)\\s*(?=\\|)",
+          "match": "(?<=^\\||[^\\\\]\\||[^\\\\]\\\\\\\\\\|)\\s*(<)\\s*(?=\\|)",
           "captures": {
             "1": {
               "name": "keyword.operator.table.colspan.carve"

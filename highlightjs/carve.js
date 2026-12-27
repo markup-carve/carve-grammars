@@ -4218,7 +4218,7 @@ function isolateResumeMatchers(mode) {
                 begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~](?:[\^~v]|(?![\^~v]))|\?[\^~v])/, new RegExp('(?=(?:' + /(?:[ \t]+(?::[\w-]*|[.#]?[\w-]+(?:=(?:"(?:\\.|[^"\\\n]){0,256}"|'(?:\\.|[^'\\\n]){0,256}'|[^\s"'{}|\\]{1,256}))?))*/.source + '|[ \\t]*' + CELL_ATTR_ITEM + '(?:[ \\t]+' + CELL_ATTR_ITEM + ')*)[ \\t]*\\})')],
                 beginScope: { 2: 'table-alignment' },
             },
-            { className: 'table-span', begin: /(?<=\|)[ \t]*(?:\^|(?<!^(?<![^\r\n])[ \t]*\|[ \t]*)<)(?=[ \t]*\|)/ },
+            { className: 'table-span', begin: /(?<=(?<!\\)(?:\\\\)*\|)[ \t]*(?:\^|(?<!^(?<![^\r\n])\uFEFF?[ \t]*\|[ \t]*)<)(?=[ \t]*\|)/ },
             { className: 'table-alignment', begin: /(?<=\|)(?:[<~>](?:[\^~v])?|\?[\^~v])(?= |\{)/ },
             { className: 'table-boundary', begin: new RegExp('\\|(?!' + ROW_END + ')(?=[^\\n]*\\|' + ROW_END + ')') },
         ],

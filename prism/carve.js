@@ -2678,7 +2678,7 @@
                 // rowspan `^` / colspan `<` markers - must precede `punctuation`
                 // so the surrounding `|` is not consumed first.
                 'table-span': {
-                    pattern: /(\|)[ \t]*(?:\^|(?<!^[ \t]*\|[ \t]*)<)(?=[ \t]*\|)/,
+                    pattern: /((?<!\\)(?:\\\\)*\|)[ \t]*(?:\^|(?<!^\uFEFF?[ \t]*\|[ \t]*)<)(?=[ \t]*\|)/,
                     lookbehind: true,
                     // Matched against the whole row, so `^` is its start.
                     greedy: true,
