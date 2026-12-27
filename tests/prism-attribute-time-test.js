@@ -37,3 +37,17 @@ for (const [name, shape] of [
     assert.ok(ratio < 3, `${name}: tokenization took ${ratio.toFixed(2)} times a linear baseline`);
     console.log(`Prism ${name}: ${ratio.toFixed(2)} times linear baseline`);
 }
+
+// Many blocks on one line: neither the line nor the runs before a block are read again for it.
+let runs = 0;
+// The grammar caches verdicts by source, so each run gets its own.
+const repeated = (unit, count) => cpuMs(`${unit.repeat(count)}${runs++}`);
+for (const unit of ['{{ $v }}{.c}{#d} ', '*a*{.c}{#d} ']) {
+    repeated(unit, 1000);
+    let ratio = Infinity;
+    for (let retry = 0; retry < 3 && ratio >= 2; retry++) {
+        const short = Math.min(repeated(unit, 1000), repeated(unit, 1000), repeated(unit, 1000));
+        ratio = Math.min(repeated(unit, 4000), repeated(unit, 4000)) / (4 * short);
+    }
+    assert.ok(ratio < 2, `${JSON.stringify(unit)} took ${ratio.toFixed(2)} times a linear baseline`);
+}
