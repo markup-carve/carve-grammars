@@ -1,0 +1,26 @@
+// C2-B-010: no Prism token ends between a CR and its LF. A browser shows such a CR as a line of its own.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import Prism from 'prismjs';
+
+globalThis.Prism = Prism;
+await import('../prism/carve.js');
+
+const inputs = new Set();
+const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    for (const key of ['input', 'source']) if (typeof node[key] === 'string') inputs.add(node[key]);
+    Object.values(node).forEach(walk);
+};
+for (const file of ['clause-cases', 'examples']) {
+    walk(JSON.parse(readFileSync(new URL(`../spec/spec/0.2/conformance/${file}.json`, import.meta.url), 'utf8')));
+}
+let checked = 0;
+for (const source of inputs) {
+    if (!source.includes('\n') || source.includes('\r')) continue;
+    const html = Prism.highlight(source.replaceAll('\n', '\r\n'), Prism.languages.carve, 'carve');
+    assert.ok(!/\r(?!\n)/.test(html), JSON.stringify(source));
+    checked++;
+}
+assert.ok(checked > 2000, `${checked} inputs`);
+console.log(`Prism CRLF line ends: whole in ${checked} inputs`);

@@ -28,6 +28,7 @@ for (const file of [
     'tests/hljs-resume-index-test.js',
     'tests/hljs-crlf-lazy-line-test.js',
     'tests/hljs-crlf-line-ends-test.js',
+    'tests/prism-crlf-token-ends-test.js',
     'tests/hljs-unclosed-opener-time-test.js',
     'tests/hljs-crlf-run-time-test.js',
     'tests/hljs-csv-header-test.js',

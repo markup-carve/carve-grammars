@@ -1709,10 +1709,12 @@
                 if (run.quoted && run.ch !== '%') start = text.indexOf('>', line);
                 else if (/^[ \t]*$/.test(text.slice(line, start))) start = line;
                 if (start < this.lastIndex) continue;
-                var match = [text.slice(start, run.end)];
+                // Never between a CR and its LF.
+                var end = text.slice(run.end - 1, run.end + 1) === '\r\n' ? run.end - 1 : run.end;
+                var match = [text.slice(start, end)];
                 match.index = start;
                 match.input = text;
-                this.lastIndex = run.end;
+                this.lastIndex = end;
                 return match;
             }
             this.lastIndex = 0;
@@ -2316,7 +2318,7 @@
                     + '((`|~)\\4{2,})[ \\t]*[^\\r\\n]{0,512}(?:\\r\\n?|\\n)'
                     + '(?:[ \\t]*(?:\\r\\n?|\\n)|\\2[ ]{' + form[1]
                     + '}[ \\t]*[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n?|\\n))*?'
-                    + '\\2[ ]{' + form[1] + '}[ \\t]*\\3\\4*[ \\t]*\\r?$(?![^\\r\\n])', 'm'),
+                    + '\\2[ ]{' + form[1] + '}[ \\t]*\\3\\4*[ \\t]*$(?![^\\r\\n])', 'm'),
                 lookbehind: true,
                 greedy: true,
                 alias: 'code-block',
@@ -2357,12 +2359,12 @@
                 // An info string's quoted title and bracketed label, on the
                 // opener line only.
                 'csv-body': {
-                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[cC][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n?|\n))[\s\S]*(?=(?:\r\n?|\n)[^\r\n]*$)/,
+                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[cC][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n?|\n))[\s\S]*(?!(?<=\r)\n)(?=(?:\r\n?|\n)[^\r\n]*$)/,
                     lookbehind: true,
                     inside: csvBody,
                 },
                 'tsv-body': {
-                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[tT][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n?|\n))[\s\S]*(?=(?:\r\n?|\n)[^\r\n]*$)/,
+                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[tT][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n?|\n))[\s\S]*(?!(?<=\r)\n)(?=(?:\r\n?|\n)[^\r\n]*$)/,
                     lookbehind: true,
                     inside: tsvBody,
                 },
@@ -2496,9 +2498,9 @@
         'line-block': {
             pattern: RegExp(
                 '^(?<![^\\r\\n])' + notParagraphContinuation + '((?:(?<![\\s\\S])\\uFEFF)?' + listMarkerBeforeBlock + '(?=:))(:{3,}) +\\|[^\\r\\n]*$(?![^\\r\\n])'
-                + '(?:(?:\\r\\n?|\\n)(?![ \\t]*\\2[ \\t]*$(?![^\\r\\n]))(?:[ \\t][^\\r\\n]*)?(?![^\\r\\n]))*(?:(?:\\r\\n?|\\n)[ \\t]+\\2[ \\t]*$(?![^\\r\\n]))?'
+                + '(?:(?:\\r\\n|\\n|\\r(?!\\n))(?![ \\t]*\\2[ \\t]*$(?![^\\r\\n]))(?:[ \\t][^\\r\\n]*)?(?![^\\r\\n]))*(?:(?:\\r\\n|\\n|\\r(?!\\n))[ \\t]+\\2[ \\t]*$(?![^\\r\\n]))?'
                 + '|^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*(:{3,}) +\\|[^\\r\\n]*$(?![^\\r\\n])'
-                + '(?:(?:\\r\\n?|\\n)(?![ \\t]*\\3[ \\t]*$(?![^\\r\\n]))[^\\r\\n]*)*(?:(?:\\r\\n?|\\n)[ \\t]*\\3[ \\t]*$(?![^\\r\\n]))?',
+                + '(?:(?:\\r\\n|\\n|\\r(?!\\n))(?![ \\t]*\\3[ \\t]*$(?![^\\r\\n]))[^\\r\\n]*)*(?:(?:\\r\\n|\\n|\\r(?!\\n))[ \\t]*\\3[ \\t]*$(?![^\\r\\n]))?',
                 'm',
             ),
             lookbehind: true,
@@ -4538,7 +4540,7 @@ if (Prism?.languages.carve) {
         const unterminated = grammar.comment.find((rule) => rule.pattern.source === '^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*%{3,}[^\\r\\n]*$(?![^\\r\\n])');
         // A run under a marker line that opened one closes that comment instead.
         unterminated.pattern = RegExp('^(?<![^\\r\\n])(?=\\uFEFF?%%%)(?<!^(?<![^\\r\\n])[ \\t]*(?:[-*+]|[0-9]+[.)]|:|\\[\\^[^\\]\\r\\n]+\\]:|(?:> ?)+)[ \\t]+%{3,}[ \\t]*(?:\\r\\n?|\\n))(?:(?<![\\s\\S])\\uFEFF)?(%{3,})(?!%)[^\\r\\n]*'
-            + '(?![\\s\\S]*?(?:\\r\\n?|\\n)[ \\t]*\\1%*[ \\t]*$(?![^\\r\\n]))(?:(?:\\r\\n?|\\n)(?![ \\t]*:{3,}[ \\t]*$)[^\\r\\n]*)*'
+            + '(?![\\s\\S]*?(?:\\r\\n?|\\n)[ \\t]*\\1%*[ \\t]*$(?![^\\r\\n]))(?:(?:\\r\\n|\\n|\\r(?!\\n))(?![ \\t]*:{3,}[ \\t]*$)[^\\r\\n]*)*'
             + '|' + unterminated.pattern.source, 'm');
     }
 
