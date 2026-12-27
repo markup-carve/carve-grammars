@@ -45,20 +45,26 @@ function adaptGrammar(grammar, hljs) {
         for (const position of visited) paragraphCache.set(position, result);
         return result;
     }
+    function lineAbove(source, offset) {
+        const end = offset - (/\r?\n$|\r$/.exec(source.slice(Math.max(0, offset - 2), offset))?.[0].length ?? 0);
+        const start = lineStartAt(source, end);
+        return [source.slice(start, end).trim(), start];
+    }
     // Whether a heading line at `offset` would continue a paragraph (C2-B-091). Definitions ask
     // `inParagraph` instead, which also refuses them below a div fence.
-    const ATTRIBUTE_PART = '(?:[.#][\\w-]+|:[\\w-]*|[A-Za-z_][\\w-]*(?:=(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^\\s"\'{}|\\\\]+))?)';
+    const ATTRIBUTE_PART = '(?:[.#][\\w-]+|:[\\w-]*|[A-Za-z][\\w-]*|[A-Za-z_][\\w-]*=(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^\\s"\'}]+))';
     const ATTRIBUTE_BLOCKS = '(?:\\{ *' + ATTRIBUTE_PART + '(?: +' + ATTRIBUTE_PART + ')* *\\})';
     // Lines that open no paragraph: the heading reads on under what stands above them.
     const PASSED_LINE = RegExp('^(?:%%(?!%)(?![ \\t]*#(?:region|endregion)\\b)|(?:#{1,6}|={1,6}) +\\S|:: +\\S|' + ATTRIBUTE_BLOCKS + '+$'
-        + '|\\{\\{ +(?:"(?:[^"\\\\]|\\\\.)+"|“[^”]+”|[^#@} "“][^#@} "]*)(?: *#[\\w-]+)?(?: *@(?:"[^"]*"|[^ @}"])+)* +\\}\\}$)');
+        + '|\\{\\{ +(?:"(?:[^"\\\\]|\\\\.)+"|“[^”]+”|[^#@} "“][^#@} "]*)(?: *#[\\w-]+)?(?: *@(?:"[^"]*"|\'[^\']*\'|[^ @}"\'])+)* +\\}\\}$)');
     // Column 0 only (C2-B-081).
-    const DEFINITION_LINE = RegExp('^\\uFEFF?(?:\\*\\[[A-Za-z0-9]+\\]: +\\S|\\[(?!\\^)[^\\]]+\\]: +\\S+(?: +(?:"[^"]*"|\'[^\']*\'))?' + ATTRIBUTE_BLOCKS + '*[ \\t]*$)');
-    const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^) +\S/;
-    const BOUNDARY_LINE = /^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}|^:{3,}(?:$| *[\w"[{]| +[|\\/>])/;
+    const DEFINITION_LINE = RegExp('^\\uFEFF?(?:\\*\\[[A-Za-z0-9]+\\]: +\\S|\\[(?!\\^)[^\\]]+\\]: +\\S+(?: +(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'))?(?: +' + ATTRIBUTE_BLOCKS + ')?[ \\t]*$)');
+    const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^|\*\[[A-Za-z0-9]+\]:) +\S/;
+    const BOUNDARY_LINE = /^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}|^:{3,}(?:$|[-\w"[{]| +\S)/;
     let headingCacheSource;
     const headingCache = new Map();
     function headingInParagraph(source, offset) {
+        ensureSource(source);
         if (source !== headingCacheSource) {
             headingCacheSource = source;
             headingCache.clear();
@@ -66,8 +72,10 @@ function adaptGrammar(grammar, hljs) {
         let end = offset;
         const visited = [];
         let result = false;
-        // Indented lines below continue a heading, term or caption, or are paragraph text.
+        // Indented lines below continue a heading, term, caption or abbreviation, or are paragraph text.
         let continuing = false;
+        // A comment ends an abbreviation (C2-B-084).
+        let commented = false;
         while (end > 0) {
             if (!continuing && headingCache.has(end)) {
                 result = headingCache.get(end);
@@ -80,7 +88,7 @@ function adaptGrammar(grammar, hljs) {
             const line = raw.trim();
             const indented = /^[ \t]/.test(raw);
             if (continuing) {
-                if (!line || !(indented || CONTINUED_LINE.test(line))) {
+                if (!line || !(indented || (CONTINUED_LINE.test(line) && !(commented && line[0] === '*')))) {
                     result = true;
                     break;
                 }
@@ -98,23 +106,26 @@ function adaptGrammar(grammar, hljs) {
             }
             if (BOUNDARY_LINE.test(line) || metadataClosers.has(start)) break;
             if (indented) {
+                commented = continuing && (commented || line.startsWith('%%'));
                 continuing = true;
                 end = start;
                 result = end === 0;
                 continue;
             }
-            result = !(line.startsWith('^ ') && captionHost(source, start));
+            if (line.startsWith('^ ')) {
+                const [host, hostStart] = lineAbove(source, start);
+                if (/^\|.*\||^`{3,}$/.test(host)) break;
+                // An image holds a caption where it opens a paragraph of its own.
+                if (/^!\[.*\)$/.test(host)) {
+                    end = hostStart;
+                    continue;
+                }
+            }
+            result = true;
             break;
         }
         for (const position of visited) headingCache.set(position, result);
         return result;
-    }
-    // A caption belongs to a table, a code block or an image that is a paragraph of its own.
-    function captionHost(source, offset) {
-        const end = offset - (/\r?\n$|\r$/.exec(source.slice(Math.max(0, offset - 2), offset))?.[0].length ?? 0);
-        const start = lineStartAt(source, end);
-        const line = source.slice(start, end).trim();
-        return /^\|.*\||^`{3,}$/.test(line) || (/^!\[.*\)$/.test(line) && !headingInParagraph(source, start));
     }
     const visited = new WeakSet();
     const excluded = (mode) => {
