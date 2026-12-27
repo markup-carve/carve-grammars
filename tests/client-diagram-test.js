@@ -141,8 +141,14 @@ console.log('carve-grammars client diagram renderers:');
         };`,
         '@terrastruct/d2': `globalThis.d2Loads = 0; export class D2 {
             constructor() { globalThis.d2Loads++; }
-            async compile() { return {}; }
-            async render() { return '<svg/>'; }
+            // Like the worker of the package, which answers only the last of several open requests.
+            request(value) {
+                if (this.open) throw new Error('busy');
+                this.open = true;
+                return new Promise((resolve) => setTimeout(() => { this.open = false; resolve(value); }));
+            }
+            compile(source) { return source === 'bad' ? Promise.reject(new Error('bad')) : this.request({}); }
+            render() { return this.request('<svg/>'); }
         }`,
     };
     registerHooks({
@@ -152,6 +158,8 @@ console.log('carve-grammars client diagram renderers:');
     ok('graphviz: a failed load fails its blocks', await renderGraphvizDiagrams(many('graphviz')) === 0 && globalThis.vizLoads === 1);
     ok('graphviz: the next call loads again, once for all blocks', await renderGraphvizDiagrams(many('graphviz')) === 4 && globalThis.vizLoads === 2, `loads=${globalThis.vizLoads}`);
     ok('d2: loaded once for all blocks', await renderD2Diagrams(many('d2')) === 4 && globalThis.d2Loads === 1, `loads=${globalThis.d2Loads}`);
+    const calls = await Promise.all([renderD2Diagrams(container([['d2', 'bad'], ['d2', 'a -> b']])), renderD2Diagrams(many('d2'))]);
+    ok('d2: calls at the same time and a failed diagram leave the others alone', calls.join() === '1,4', calls.join());
 }
 
 // --- guards ---------------------------------------------------------------
