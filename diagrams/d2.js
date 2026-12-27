@@ -20,7 +20,7 @@ export const D2_CLASSES = ['d2'];
 let d2Instance = null;
 
 // A D2 instance answers one request at a time, so each diagram waits for the one before it.
-let last = Promise.resolve();
+const last = new WeakMap();
 
 /**
  * Render every `<pre class="d2">` under `container` to inline SVG.
@@ -39,14 +39,14 @@ export async function renderD2Diagrams(container, options = {}) {
     const classes = options.classes ?? D2_CLASSES;
     const load = options.load ?? defaultLoad;
 
-    return renderBlocks(container, classes, (source) => {
-        const svg = last.then(async () => {
-            const d2 = await load();
+    return renderBlocks(container, classes, async (source) => {
+        const d2 = await load();
+        const svg = Promise.resolve(last.get(d2)).then(async () => {
             const result = await d2.compile(source, options.compileOptions);
 
             return d2.render(result.diagram, result.renderOptions);
         });
-        last = svg.catch(() => {});
+        last.set(d2, svg.catch(() => {}));
 
         return svg;
     }, { flag: 'd2', onError: options.onError });
