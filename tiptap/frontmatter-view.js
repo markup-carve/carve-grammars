@@ -123,7 +123,8 @@ function takesFields(source, format) {
     return !/^[ \t{[]|^-(?:[ \t]|$)/.test(first);
 }
 
-const FLOW_TOKEN = /[ \t\n]+(?:#[^\n]*)?|"(?:[^"\\]|\\[\s\S])*("|$)|'(?:[^']|'')*('|$)|[[\]{},]|:(?=[\s"'[{])|\?(?=\s)|[&!*][^\s,[\]{}]*|(?:(?!:\s|[ \t]#)[^,[\]{}\n])+|[\s\S]/g;
+// A plain text goes on over line ends, and a quote in it is text.
+const FLOW_TOKEN = /[ \t\n]+(?:#[^\n]*)?|"(?:[^"\\]|\\[\s\S])*("|$)|'(?:[^']|'')*('|$)|[[\]{},]|:(?=[\s"'[{])|\?(?=\s)|[&!*][^\s,[\]{}]*|(?:(?!:\s|[ \t]#)[^,[\]{}\n]|\n\s*(?![\s#,[\]{}]))+|[\s\S]/g;
 
 /** The end of the quoted text or flow collection a YAML value opens with at `from`, or -1. Its next lines need no indent. */
 function flowEnd(source, from) {

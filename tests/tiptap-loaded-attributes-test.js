@@ -58,6 +58,13 @@ for (const src of [null, '']) {
     const ignored = saves('![cat][nope]\n', image({ src, title: 'new' }), '![cat][nope]\n')
     assert.deepEqual(ignored.filter(({ attribute }) => attribute === 'title').map(({ value }) => value), ['new'])
 }
+// With the definition gone too, the image is direct, and the title is written.
+const withoutDefinition = (attrs) => (editor) => {
+    image(attrs)(editor)
+    editor.commands.deleteRange({ from: editor.state.doc.firstChild.nodeSize, to: editor.state.doc.content.size })
+}
+assert.deepEqual(saves('![cat][p]\n\n[p]: javascript:x\n', withoutDefinition({ src: '', title: 'new' }), '![cat]( "new")\n').filter(({ attribute }) => attribute === 'title'), [])
+saves('![cat][p]\n\n[p]: a.png "T"\n', withoutDefinition({ src: '', title: '' }), '![cat]()\n')
 assert.deepEqual(saves('![cat][nope]\n', () => {}, '![cat][nope]\n'), [])
 
 // Text in a fence that was loaded empty ends its line.

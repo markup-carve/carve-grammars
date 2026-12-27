@@ -197,6 +197,7 @@ for (const [value, rest, shown] of [
     [' {a: "x\\"",\nb: \'}\'}', '', '{a: "x\\"", b: \'}\'}'],
     [' "A\n# B"', '', '"A # B"'],
     [' [A,  \nB]', '', '[A, B]'],
+    [' [Jan  \n  \'t Hooft]', '\ntags: [\'math\']', '[Jan \'t Hooft]'],
     [' {? "a{b": Eve}', '\ntitle: use }', '{? "a{b": Eve}'],
     // One that is never closed takes no other line with it.
     [' [A,', '', '[A,'],

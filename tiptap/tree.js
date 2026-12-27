@@ -851,7 +851,7 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     if (given?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const doc = withoutCrLf(given, mappingOf(options.mapping));
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), readdressed: new WeakSet(), loaded: options.loaded, caption: false };
+    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), readdressed: new WeakSet(), retitled: new Map(), loaded: options.loaded, caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -871,7 +871,7 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     const tree = { type: 'document', ...treeFields(carveOf(doc)), astVersion: '3.0', children: freeComments(children, ctx) };
     detachReferences(tree, ctx);
     ctx.from.set(tree, '');
-    return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(given, ctx.mapping) };
+    return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(given, ctx) };
 }
 
 /** A link or abbreviation whose definition an edit removed keeps its destination or text (C2-A-077, C2-A-079). An image with a new address or title leaves its definition. */
@@ -980,7 +980,7 @@ const READ = {
 const STOCK = { link: { target: '_blank', rel: 'noopener noreferrer nofollow' } };
 
 /** Each attribute of `doc` the save did not read, with the JSON pointer of its node or mark. */
-function ignoredAttributes(doc, mapping) {
+function ignoredAttributes(doc, { mapping, retitled }) {
     const out = [];
     const visit = (pm, path) => {
         const host = /\/marks\/\d+$/.test(path) ? mapping.marks.get(pm.type) : mapping.nodes.get(pm.type);
@@ -988,9 +988,9 @@ function ignoredAttributes(doc, mapping) {
         const read = host !== undefined ? host.attributes ?? Object.keys(pm.attrs ?? {}) : READ[pm.type] ?? [];
         for (const [attribute, value] of Object.entries(pm.attrs ?? {})) {
             if (attribute === 'carve' || value === null || value === undefined) continue;
-            // A reference takes its title from the definition. An image gets a new one by leaving it, which needs an address.
+            // A reference takes its title from the definition. An image with a new one leaves it, unless it has no address.
             const defined = attribute === 'title' && host === undefined && carveOf(pm).key !== undefined &&
-                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && !(pm.attrs.src ?? carveOf(pm).src) && retitled(pm));
+                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && retitled.get(path)?.key !== undefined);
             if (read.includes(attribute) && !defined) continue;
             if (STOCK[pm.type]?.[attribute] === value) continue;
             out.push({ path, type: pm.type, attribute, value });
@@ -1727,7 +1727,7 @@ function saveCell(pm, ctx, ptr) {
 const oneLineTitle = (title) => title.replace(/[ \t\r\n]+/g, (space) => (/[\r\n]/.test(space) ? ' ' : space));
 
 /** Whether the title of a loaded reference image was changed. JSON from an older version of the kit has no `$title`. */
-function retitled(pm) {
+function hasNewTitle(pm) {
     const { $title } = carveOf(pm);
     return typeof $title === 'string' && oneLineTitle(String(pm.attrs?.title ?? '')) !== oneLineTitle($title);
 }
@@ -2023,8 +2023,9 @@ function saveLeafOf(pm, ctx, ptr) {
                 if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : key === 'tooltip' ? oneLineTitle(value) : value;
             }
             // So does a new title, when there is an address to write it with.
-            if (node.src && retitled(pm)) {
-                ctx.readdressed.add(node);
+            if (hasNewTitle(pm)) {
+                ctx.retitled.set(ptr, node);
+                if (node.src) ctx.readdressed.add(node);
                 if (node.tooltip === '') delete node.tooltip;
             }
             // Here the alt text is the name of the reference, so another one needs the form that has both.
