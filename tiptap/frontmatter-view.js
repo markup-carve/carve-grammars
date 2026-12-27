@@ -152,8 +152,9 @@ function fieldRange(source, key, format) {
     // A comment line continues only a block scalar, or stands between the lines of a value.
     while (lines.length > 0 && (lines.at(-1).trim() === '' || comment(lines.at(-1)))) lines.pop();
     for (const line of lines) end += line.length + 1;
-    const head = scalar ? { value: match[2] } : splitComment(match[2]);
-    return { name: match[1], start: match.index, end, head: head.value, comment: lines.length === 0 ? head.comment ?? '' : '', lines: lines.filter((line) => !comment(line)) };
+    const head = lines.length === 0 || item ? splitComment(match[2]) : { value: match[2], comment: '' };
+    // The comments of a list are not its value. In a quoted text such a line can be content.
+    return { name: match[1], start: match.index, end, head: head.value, comment: lines.length === 0 ? head.comment : '', lines: item ? lines.filter((line) => !comment(line)) : lines };
 }
 
 /** A one-line value and the ` # comment` after it, which YAML and TOML both read as a comment. */
@@ -318,7 +319,14 @@ export function frontmatterView(fields, labels) {
             });
         }
         render();
-        editor.on('carveEditable', render);
+        let shown = editor.isEditable;
+        const sync = () => {
+            if (shown === editor.isEditable) return;
+            shown = editor.isEditable;
+            render();
+        };
+        // `carveEditable` comes from the kit, also for a switch without an `update` event.
+        for (const event of ['update', 'carveEditable']) editor.on(event, sync);
         return {
             dom,
             update: (updated) => {
@@ -331,7 +339,7 @@ export function frontmatterView(fields, labels) {
             stopEvent: (event) => controlEvent(text.field, event) || controlEvent(chrome, event),
             ignoreMutation: () => true,
             destroy: () => {
-                editor.off('carveEditable', render);
+                for (const event of ['update', 'carveEditable']) editor.off(event, sync);
                 text.destroy();
             },
         };

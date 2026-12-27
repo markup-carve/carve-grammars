@@ -376,11 +376,15 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
 
     renderTabs();
     setActive(0);
+    let shown = editor.isEditable;
     const sync = () => {
+        if (shown === editor.isEditable) return;
+        shown = editor.isEditable;
         renderTabs();
         setActive(activeIndex());
     };
-    editor.on('carveEditable', sync);
+    // `carveEditable` comes from the kit, also for a switch without an `update` event.
+    for (const event of ['update', 'carveEditable']) editor.on(event, sync);
 
     return {
         dom,
@@ -396,6 +400,8 @@ export function carveDivView({ node, editor, getPos }, kitLabels) {
             setActive(previous);
             return true;
         },
-        destroy: () => editor.off('carveEditable', sync),
+        destroy: () => {
+            for (const event of ['update', 'carveEditable']) editor.off(event, sync);
+        },
     };
 }
