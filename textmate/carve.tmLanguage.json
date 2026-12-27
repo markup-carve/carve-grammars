@@ -705,7 +705,7 @@
           ]
         }
       },
-      "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*\\s*$",
+      "end": "^[ \\t]*\\2(?:(?<=`)`)*\\s*$",
       "endCaptures": {
         "0": {
           "name": "punctuation.definition.fenced.carve"
@@ -746,7 +746,7 @@
           ]
         }
       },
-      "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*\\s*$",
+      "end": "^[ \\t]*\\2(?:(?<=`)`)*\\s*$",
       "endCaptures": {
         "0": {
           "name": "punctuation.definition.fenced.carve"
@@ -799,7 +799,7 @@
                   ]
                 }
               },
-              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "end": "^[ \\t]*\\2(?:(?<=`)`)*[ \\t]*$",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.definition.fenced.carve"
@@ -818,7 +818,7 @@
             },
             {
               "begin": "^(?=(\\s*)(`{3,})(?![^\\n]*`) ?(?i:js|javascript|mjs|cjs|node|jsx|ts|typescript|mts|cts|tsx|json|json5|jsonc|jsonl|yaml|yml|toml|csv|tsv|html|htm|xhtml|xml|svg|xsd|xsl|xslt|css|scss|less|php|python|py|py3|ruby|rb|rust|rs|go|golang|java|kotlin|kt|kts|swift|dart|c|h|cpp|c\\+\\+|cxx|cc|hpp|cuda|cu|cs|csharp|c#|fsharp|fs|f#|vb|vbnet|razor|cshtml|objc|objectivec|objective-c|objcpp|objective-cpp|sh|bash|shell|zsh|powershell|ps1|pwsh|bat|batch|cmd|dosbatch|dotenv|env|sql|lua|perl|pl|raku|r|julia|jl|clojure|clj|cljs|edn|coffeescript|coffee|groovy|gradle|hlsl|shaderlab|wat|markdown|md|rst|restructuredtext|latex|tex|bibtex|bib|pug|jade|handlebars|hbs|diff|patch|dockerfile|docker|makefile|make|ini|cfg|log|blade|twig|vue|svelte|graphql|gql)(?![#+\\-./\\w]))",
-              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "end": "^[ \\t]*\\2(?:(?<=`)`)*[ \\t]*$",
               "endCaptures": {
                 "0": {
                   "name": "markup.fenced_code.block.carve punctuation.definition.fenced.carve"
@@ -827,7 +827,7 @@
               "patterns": [
                 {
                   "begin": "\\G(?=(\\s*)(`{3,}))",
-                  "while": "(^|\\G)(?!^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$)",
+                  "while": "(^|\\G)(?!^[ \\t]*\\2(?:(?<=`)`)*[ \\t]*$)",
                   "patterns": [
                     {
                       "include": "#fenced_code_diff_bodies"
@@ -859,7 +859,7 @@
                   ]
                 }
               },
-              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "end": "^[ \\t]*\\2(?:(?<=`)`)*[ \\t]*$",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.definition.fenced.carve"
@@ -906,7 +906,7 @@
                   ]
                 }
               },
-              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "end": "^[ \\t]*\\2(?:(?<=`)`)*[ \\t]*$",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.definition.fenced.carve"
@@ -962,7 +962,7 @@
                   ]
                 }
               },
-              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "end": "^[ \\t]*\\2(?:(?<=`)`)*[ \\t]*$",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.definition.fenced.carve"
@@ -981,7 +981,7 @@
             },
             {
               "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)(`{3,})(?![^\\n]*`) ?(?i:js|javascript|mjs|cjs|node|jsx|ts|typescript|mts|cts|tsx|json|json5|jsonc|jsonl|yaml|yml|toml|csv|tsv|html|htm|xhtml|xml|svg|xsd|xsl|xslt|css|scss|less|php|python|py|py3|ruby|rb|rust|rs|go|golang|java|kotlin|kt|kts|swift|dart|c|h|cpp|c\\+\\+|cxx|cc|hpp|cuda|cu|cs|csharp|c#|fsharp|fs|f#|vb|vbnet|razor|cshtml|objc|objectivec|objective-c|objcpp|objective-cpp|sh|bash|shell|zsh|powershell|ps1|pwsh|bat|batch|cmd|dosbatch|dotenv|env|sql|lua|perl|pl|raku|r|julia|jl|clojure|clj|cljs|edn|coffeescript|coffee|groovy|gradle|hlsl|shaderlab|wat|markdown|md|rst|restructuredtext|latex|tex|bibtex|bib|pug|jade|handlebars|hbs|diff|patch|dockerfile|docker|makefile|make|ini|cfg|log|blade|twig|vue|svelte|graphql|gql)(?![#+\\-./\\w]))",
-              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "end": "^[ \\t]*\\2(?:(?<=`)`)*[ \\t]*$",
               "endCaptures": {
                 "0": {
                   "name": "markup.fenced_code.block.carve punctuation.definition.fenced.carve"
@@ -990,7 +990,7 @@
               "patterns": [
                 {
                   "begin": "\\G(?=(?:\\A\\x{FEFF})?([ \\t]*)(`{3,}))",
-                  "while": "(^|\\G)(?!^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$)",
+                  "while": "(^|\\G)(?!^[ \\t]*\\2(?:(?<=`)`)*[ \\t]*$)",
                   "patterns": [
                     {
                       "include": "#fenced_code_diff_bodies"
@@ -1022,7 +1022,7 @@
                   ]
                 }
               },
-              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "end": "^[ \\t]*\\2(?:(?<=`)`)*[ \\t]*$",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.definition.fenced.carve"
@@ -1069,7 +1069,7 @@
                   ]
                 }
               },
-              "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*[ \\t]*$",
+              "end": "^[ \\t]*\\2(?:(?<=`)`)*[ \\t]*$",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.definition.fenced.carve"
@@ -1112,7 +1112,7 @@
               ]
             }
           },
-          "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*\\s*$",
+          "end": "^[ \\t]*\\2(?:(?<=`)`)*\\s*$",
           "endCaptures": {
             "0": {
               "name": "punctuation.definition.fenced.carve"
@@ -1131,7 +1131,7 @@
         },
         {
           "begin": "^(?=(\\s*)(`{3,})(?![^\\n]*`) ?(?:(?i:js|javascript|mjs|cjs|node|jsx|ts|typescript|mts|cts|tsx|json|json5|jsonc|jsonl|yaml|yml|toml|csv|tsv|html|htm|xhtml|xml|svg|xsd|xsl|xslt|css|scss|less|php|python|py|py3|ruby|rb|rust|rs|go|golang|java|kotlin|kt|kts|swift|dart|c|h|cpp|c\\+\\+|cxx|cc|hpp|cuda|cu|cs|csharp|c#|fsharp|fs|f#|vb|vbnet|razor|cshtml|objc|objectivec|objective-c|objcpp|objective-cpp|sh|bash|shell|zsh|powershell|ps1|pwsh|bat|batch|cmd|dosbatch|dotenv|env|sql|lua|perl|pl|raku|r|julia|jl|clojure|clj|cljs|edn|coffeescript|coffee|groovy|gradle|hlsl|shaderlab|wat|markdown|md|rst|restructuredtext|latex|tex|bibtex|bib|pug|jade|handlebars|hbs|diff|patch|dockerfile|docker|makefile|make|ini|cfg|log|blade|twig|vue|svelte|graphql|gql)(?![#+\\-./\\w])|=(?i:html|latex|tex)(?![\\w-])))",
-          "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*\\s*$",
+          "end": "^[ \\t]*\\2(?:(?<=`)`)*\\s*$",
           "endCaptures": {
             "0": {
               "name": "markup.fenced_code.block.carve punctuation.definition.fenced.carve"
@@ -1140,7 +1140,7 @@
           "patterns": [
             {
               "begin": "\\G(?=(\\s*)(`{3,}))",
-              "while": "(^|\\G)(?!^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*\\s*$)",
+              "while": "(^|\\G)(?!^[ \\t]*\\2(?:(?<=`)`)*\\s*$)",
               "patterns": [
                 {
                   "include": "#fenced_code_language_bodies"
@@ -1177,7 +1177,7 @@
               ]
             }
           },
-          "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*\\s*$",
+          "end": "^[ \\t]*\\2(?:(?<=`)`)*\\s*$",
           "endCaptures": {
             "0": {
               "name": "punctuation.definition.fenced.carve"
@@ -1196,7 +1196,7 @@
         },
         {
           "begin": "^(?=(?:\\A\\x{FEFF})?([ \\t]*)(`{3,})(?![^\\n]*`) ?(?:(?i:js|javascript|mjs|cjs|node|jsx|ts|typescript|mts|cts|tsx|json|json5|jsonc|jsonl|yaml|yml|toml|csv|tsv|html|htm|xhtml|xml|svg|xsd|xsl|xslt|css|scss|less|php|python|py|py3|ruby|rb|rust|rs|go|golang|java|kotlin|kt|kts|swift|dart|c|h|cpp|c\\+\\+|cxx|cc|hpp|cuda|cu|cs|csharp|c#|fsharp|fs|f#|vb|vbnet|razor|cshtml|objc|objectivec|objective-c|objcpp|objective-cpp|sh|bash|shell|zsh|powershell|ps1|pwsh|bat|batch|cmd|dosbatch|dotenv|env|sql|lua|perl|pl|raku|r|julia|jl|clojure|clj|cljs|edn|coffeescript|coffee|groovy|gradle|hlsl|shaderlab|wat|markdown|md|rst|restructuredtext|latex|tex|bibtex|bib|pug|jade|handlebars|hbs|diff|patch|dockerfile|docker|makefile|make|ini|cfg|log|blade|twig|vue|svelte|graphql|gql)(?![#+\\-./\\w])|=(?i:html|latex|tex)(?![\\w-])))",
-          "end": "^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*\\s*$",
+          "end": "^[ \\t]*\\2(?:(?<=`)`)*\\s*$",
           "endCaptures": {
             "0": {
               "name": "markup.fenced_code.block.carve punctuation.definition.fenced.carve"
@@ -1205,7 +1205,7 @@
           "patterns": [
             {
               "begin": "\\G(?=(?:\\A\\x{FEFF})?([ \\t]*)(`{3,}))",
-              "while": "(^|\\G)(?!^(?:\\1|(?!\\1[ \\t])[ ]*)\\2(?:(?<=`)`)*\\s*$)",
+              "while": "(^|\\G)(?!^[ \\t]*\\2(?:(?<=`)`)*\\s*$)",
               "patterns": [
                 {
                   "include": "#fenced_code_language_bodies"
