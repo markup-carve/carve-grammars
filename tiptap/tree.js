@@ -624,9 +624,9 @@ function loadTable(node, state) {
     }
     const explicit = state.lines && explicitHeader(node, state.lines);
     const widths = gridWidths(rows.map((row) => row.content.map((cell) => [cell.attrs.colspan ?? 1, cell.attrs.rowspan ?? 1])));
-    const width = Math.max(...widths);
-    // A row without cells of its own stands under row spans.
-    if (rows.length === 0 || rows.some((row, index) => row.content.length === 0 && (!hasMarks || widths[index] === 0))) {
+    const width = widths.reduce((most, each) => Math.max(most, each), 0);
+    // A row without cells of its own needs a row span over each column.
+    if (rows.length === 0 || rows.some((row, index) => row.content.length === 0 && (row.attrs.carve.$spanPattern?.length !== width || widths[index] !== width))) {
         const atom = blockAtom(node, state);
         if (explicit) atom.attrs.carve.$explicitHeader = true;
         return atom;

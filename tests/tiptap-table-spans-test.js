@@ -61,7 +61,14 @@ check('| A | B |\n| ^ | ^ |\n', type('A', 'x'), '| Ax | B |\n| ^ | ^ |\n')
 check('| A |\n| ^ |\n| ^ |\n| B |\n', type('B', 'x'), '| A |\n| ^ |\n| ^ |\n| Bx |\n')
 check('|= H |= I |\n| A | B |\n| ^ | ^ |\n| C | D |\n', type('D', 'x'), '|= H |= I |\n| A | B |\n| ^ | ^ |\n| C | Dx |\n')
 check('| A | B |\n| ^ | ^ |\n', addRow('A'), '| A | B |\n| ^ | ^ |\n| | |\n')
-check('| A | B | C |\n| ^ | ^ |\n| D | E | F |\n', type('C', 'x'), '| A | B | Cx |\n| ^ | ^ |\n| D | E | F |\n')
+check('| A | B |\n| ^ | ^ |\n', (editor) => { after(editor, 'A'); editor.commands.deleteColumn() }, '| B |\n| ^ |\n')
+// With a column left open, the table stays a fixed block.
+{
+    const editor = load('| A | B |\n| ^ |\n')
+    assert.equal(editor.state.doc.firstChild.type.name, 'carveBlock')
+    assert.equal(save(editor), '| A | B |\n| ^ |\n')
+    editor.destroy()
+}
 
 // The rows of one section are walked once.
 {
