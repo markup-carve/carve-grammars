@@ -4303,33 +4303,69 @@ const Prism = globalThis.Prism;
 if (Prism?.languages.carve) {
     let paragraphCacheSource;
     const paragraphCache = new Map();
+    let metadataCloser = -1;
+    // The CR is looked up in the line only: a search through an LF document runs to its start.
+    function lineStartAt(source, end) {
+        const start = source.lastIndexOf('\n', end - 1) + 1;
+        return start + source.slice(start, end).lastIndexOf('\r') + 1;
+    }
+    // Lines that open no paragraph of their own: the line below reads on under what stands above.
+    // A comment, a heading, a block attribute, a term, a definition and an include (C2-B-091).
+    const PASSED_LINE = /^(?:%%(?!%)(?![ \t]*#(?:region|endregion)\b)|(?:#{1,6}|={1,6}) +\S|\{ *(?:[.:A-Za-z]|#[^\s#}]).*\}$|:: +\S|\{\{ +(?!"")\S.* \}\}$|\[(?!\^)[^\]]+\]: +\S|\*\[[A-Za-z0-9]+\]: +\S)/;
+    const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^|\*\[[A-Za-z0-9]+\]:) +\S/;
+    const BOUNDARY_LINE = /^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}|^:{3,}/;
+    const CAPTIONED_LINE = /^\|.*\||^!\[.*\)$|^`{3,}$/;
     function inParagraph(source, offset) {
         if (source !== paragraphCacheSource) {
             paragraphCacheSource = source;
             paragraphCache.clear();
+            const metadata = /^\uFEFF?---[^\r\n]*\r?\n(?:[^]*?\n)??(?=---[ \t]*(?:\r?\n|$))/.exec(source);
+            metadataCloser = metadata ? metadata[0].length : -1;
         }
         let end = offset;
         const visited = [];
         let result = false;
+        // Indented lines below continue a heading, term, caption or abbreviation, or are paragraph text.
+        let continuing = false;
         while (end > 0) {
-            if (paragraphCache.has(end)) {
+            if (!continuing && paragraphCache.has(end)) {
                 result = paragraphCache.get(end);
                 break;
             }
-            visited.push(end);
+            const position = end;
             if (source[end - 1] === '\n') {
                 end--;
                 if (source[end - 1] === '\r') end--;
             } else if (source[end - 1] === '\r') end--;
-            const start = Math.max(source.lastIndexOf('\n', end - 1), source.lastIndexOf('\r', end - 1)) + 1;
+            const start = lineStartAt(source, end);
             const line = source.slice(start, end).trim();
+            const indented = start < end && /[ \t]/.test(source[start]);
+            if (continuing) {
+                if (!line || !(indented || CONTINUED_LINE.test(line))) {
+                    result = true;
+                    break;
+                }
+                if (indented && paragraphCache.has(position)) {
+                    result = paragraphCache.get(position);
+                    break;
+                }
+            }
+            visited.push(position);
             if (!line) break;
-            if (/^%%(?!%)(?![ \t]*#(?:region|endregion)\b)/.test(line)
-                || /^(?:#{1,6}|={1,6}) +\S/.test(line)) {
+            if (!indented) continuing = false;
+            if (!continuing && PASSED_LINE.test(line)) {
                 end = start;
                 continue;
             }
-            result = !/^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}/.test(line);
+            if (indented && !BOUNDARY_LINE.test(line)) {
+                continuing = true;
+                end = start;
+                if (end === 0) result = true;
+                continue;
+            }
+            const caption = line.startsWith('^ ') && start > 0
+                && CAPTIONED_LINE.test(source.slice(lineStartAt(source, start - 1), start).trim());
+            result = !caption && !BOUNDARY_LINE.test(line) && start !== metadataCloser;
             break;
         }
         for (const position of visited) paragraphCache.set(position, result);

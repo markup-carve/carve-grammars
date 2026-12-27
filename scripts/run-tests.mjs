@@ -32,6 +32,7 @@ for (const file of [
     'tests/hljs-crlf-run-time-test.js',
     'tests/hljs-csv-header-test.js',
     'tests/hljs-line-lookup-time-test.js',
+    'tests/heading-after-block-test.js',
     'tests/include-and-definition-shapes-test.js',
     'tests/include-and-definition-time-test.js',
     'tests/prism-definition-run-time-test.js',

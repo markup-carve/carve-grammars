@@ -15,31 +15,58 @@ function adaptGrammar(grammar, hljs) {
         const start = source.lastIndexOf('\n', end - 1) + 1;
         return start + source.slice(start, end).lastIndexOf('\r') + 1;
     }
+    // Lines that open no paragraph of their own: the line below reads on under what stands above.
+    // A comment, a heading, a block attribute, a term, a definition and an include (C2-B-091).
+    const PASSED_LINE = /^(?:%%(?!%)(?![ \t]*#(?:region|endregion)\b)|(?:#{1,6}|={1,6}) +\S|\{ *(?:[.:A-Za-z]|#[^\s#}]).*\}$|:: +\S|\{\{ +(?!"")\S.* \}\}$|\[(?!\^)[^\]]+\]: +\S|\*\[[A-Za-z0-9]+\]: +\S)/;
+    const CONTINUED_LINE = /^(?:#{1,6}|={1,6}|::|\^|\*\[[A-Za-z0-9]+\]:) +\S/;
+    const BOUNDARY_LINE = /^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}|^:{3,}/;
+    const CAPTIONED_LINE = /^\|.*\||^!\[.*\)$|^`{3,}$/;
     function inParagraph(source, offset) {
         ensureSource(source);
         let end = offset;
         const visited = [];
         let result = false;
+        // Indented lines below continue a heading, term, caption or abbreviation, or are paragraph text.
+        let continuing = false;
         while (end > 0) {
-            if (paragraphCache.has(end)) {
+            if (!continuing && paragraphCache.has(end)) {
                 result = paragraphCache.get(end);
                 break;
             }
-            visited.push(end);
+            const position = end;
             if (source[end - 1] === '\n') {
                 end--;
                 if (source[end - 1] === '\r') end--;
             } else if (source[end - 1] === '\r') end--;
             const start = lineStartAt(source, end);
             const line = source.slice(start, end).trim();
+            const indented = start < end && /[ \t]/.test(source[start]);
+            if (continuing) {
+                if (!line || !(indented || CONTINUED_LINE.test(line))) {
+                    result = true;
+                    break;
+                }
+                if (indented && paragraphCache.has(position)) {
+                    result = paragraphCache.get(position);
+                    break;
+                }
+            }
+            visited.push(position);
             if (!line) break;
-            if (/^%%(?!%)(?![ \t]*#(?:region|endregion)\b)/.test(line)
-                || /^(?:#{1,6}|={1,6}) +\S/.test(line)) {
+            if (!indented) continuing = false;
+            if (!continuing && PASSED_LINE.test(line)) {
                 end = start;
                 continue;
             }
-            result = !/^\*{3,}$|^`{3,}|^\|.*\||^%%[ \t]*#(?:region|endregion)\b|^%{3,}/.test(line)
-                && !metadataClosers.has(start);
+            if (indented && !BOUNDARY_LINE.test(line)) {
+                continuing = true;
+                end = start;
+                if (end === 0) result = true;
+                continue;
+            }
+            const caption = line.startsWith('^ ') && start > 0
+                && CAPTIONED_LINE.test(source.slice(lineStartAt(source, start - 1), start).trim());
+            result = !caption && !BOUNDARY_LINE.test(line) && !metadataClosers.has(start);
             break;
         }
         for (const position of visited) paragraphCache.set(position, result);
@@ -364,10 +391,24 @@ function adaptGrammar(grammar, hljs) {
     }
     // C2-B-040: an uppercase marker with a dot needs two spaces, a lowercase one needs one.
     const letterMarker = '(?:(?:[a-z]|[ivxlcdm]{2,9})\\.(?= \\S)|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?= {2}\\S))';
+    const listMarker = grammar.contains.find((mode) => mode?.className === 'bullet' && mode['on:begin']);
+    const equalsHeading = { ...hashHeading, begin: new RegExp(lineStart + '={1,6} +(?=\\S)') };
+    // Divs and definition entries hold a block list of their own.
+    const headed = new Set([grammar.contains]);
+    (function addEqualsHeading(mode) {
+        if (!mode || typeof mode !== 'object' || headed.has(mode)) return;
+        headed.add(mode);
+        const list = mode.contains;
+        if (Array.isArray(list) && !headed.has(list)) {
+            headed.add(list);
+            if (list.includes(hashHeading)) list.unshift(equalsHeading);
+        }
+        for (const child of [].concat(list ?? [], mode.variants ?? [], mode.starts ?? [])) addEqualsHeading(child);
+    })({ contains: [...grammar.contains] });
     grammar.contains.unshift(
         { className: 'comment', begin: new RegExp(lineStart + '%%[ \\t]*#(?:region[ \\t]+[A-Za-z_][A-Za-z_0-9-]*|endregion(?:[ \\t]+[A-Za-z_][A-Za-z_0-9-]*)?)[ \\t]*$') },
-        { className: 'bullet', begin: new RegExp(lineStart + letterMarker) },
-        { ...hashHeading, begin: new RegExp(lineStart + '={1,6} +(?=\\S)') },
+        { className: 'bullet', begin: new RegExp(lineStart + letterMarker), 'on:begin': listMarker['on:begin'] },
+        equalsHeading,
         { className: 'meta', begin: new RegExp(lineStart + '\\*{3,}[ \\t]*$') },
     );
     guardLeadingLookbehinds(grammar);
@@ -2005,7 +2046,7 @@ function isolateResumeMatchers(mode) {
     // 25-definition-lists-6) and a definition separated from its term by one
     // blank line (corpus 25-definition-lists-7) scoped correctly.
     const OTHER_BLOCK_OPENER_SOURCE =
-        '[ \\t]*(?:#{1,6} |-{3,}[ \\t]*$(?![^\\r\\n])|\\*{3,}[ \\t]*$(?![^\\r\\n])|_{3,}[ \\t]*$(?![^\\r\\n])|`{3,}|~{3,}|:{3,}|>(?: |$(?![^\\r\\n]))'
+        '[ \\t]*(?:(?:#{1,6}|={1,6}) |-{3,}[ \\t]*$(?![^\\r\\n])|\\*{3,}[ \\t]*$(?![^\\r\\n])|_{3,}[ \\t]*$(?![^\\r\\n])|`{3,}|~{3,}|:{3,}|>(?: |$(?![^\\r\\n]))'
         + '|\\^ |\\||[-*][ \\t]|[-*]\\{|\\d+[.)][ \\t]|[A-Za-z]+(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2}))[ \\t]|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )[ \\t])';
 
     // The continuation marker at RELATIVE column 0 (markup-carve/carve#3445,
@@ -2537,7 +2578,7 @@ function isolateResumeMatchers(mode) {
     const markerColumn = (input, index) => columnOf(/^\uFEFF?([ \t]*)/.exec(lineAt(input, lineStartBefore(input, index + 1)))[1]);
     // A line after which a new block starts: it ends any paragraph above.
     const BLOCK_BOUNDARY_LINE = /^\uFEFF?(?:[ \t]*(?:#{1,6}(?: |$)|`{3,}|~{3,}|:{3,}|%{3,}|(?:-{3,}|\*{3,}|_{3,})[ \t]*$|\|.*\|(?:\{[^{}]*\})?[ \t]*$|\{[^{}]*\}[ \t]*$|%%|\[\^?[^\]]+\]:(?: |$)|\*\[[A-Za-z0-9]+\]:|:: )|\+[ \t]*$)/;
-    const LIST_ITEM_LINE = /^\uFEFF?[ \t]*(?:[-*]|\d{1,9}[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\)|\.(?= {2}|\{[^}\r\n]{0,4096}\} {2}))|\.(?! [ \t]*\. |\{[^}\r\n]{0,4096}\}[ \t]+\. ))(?: +[^ \t]|\{)/;
+    const LIST_ITEM_LINE = /^\uFEFF?[ \t]*(?:[-*]|\d{1,9}[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\)|\.(?= {2}|\{[^}\r\n]{0,4096}\} {2}))|(?:[a-z]|[ivxlcdm]{2,})\.(?= )|\.(?! [ \t]*\. |\{[^}\r\n]{0,4096}\}[ \t]+\. ))(?: +[^ \t]|\{)/;
     const lineKind = (line) => {
         if (/^\uFEFF?[ \t]*$/.test(line)) return 'blank';
         // So is one in a quote or a description (`> # h`, `:  [^n]: x`).
