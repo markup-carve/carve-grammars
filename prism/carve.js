@@ -105,7 +105,9 @@
     var cellAttrItem = strictAttrItem.split('\\\\\\r\\n]').join('\\\\\\r\\n|]');
     // The attribute blocks of a table row stand at most one space behind the pipe (C2-B-167).
     // A backtick there could close code that holds the pipe, so such a row stays text.
-    var rowAttributes = '(?: ?(?=\\{)(?![^|\\r\\n]*`)(?:\\{[ \\t]*' + strictAttrItem + '(?:[ \\t]+' + strictAttrItem + ')*[ \\t]*\\})+)?';
+    var rowAttrItem = strictAttrItem.split('[^').join('[^`');
+    var rowAttrRun = '(?:\\{[ \\t]*' + rowAttrItem + '(?:[ \\t]+' + rowAttrItem + ')*[ \\t]*\\})+';
+    var rowAttributes = '(?: ?' + rowAttrRun + ')?';
     // Where the row has a backtick, one in the comment could close code that holds the pipe.
     var rowComment = '[ \\t]+%%(?![^|\\r\\n]*\\|)(?:[^`\\r\\n]*|(?<!`[^\\r\\n]*)[^\\r\\n]*)';
     // A LIST MARKER MAY BE GLUED TO AN ATTRIBUTE BLOCK (`-{#x} item`), so the
@@ -2001,7 +2003,7 @@
     // Group 1 is empty for a row at column 0, group 2 the indent of a row inside a
     // list item or description; the rule spells the indent as `\1\2`.
     // Read backwards from the `+` line, so the comment has the plain form: the check of `rowComment` would run at each character.
-    var plusRowLine = '\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:[ \\t]*\\{[^{}\\r\\n]*\\}|' + rowAttributes + ')[ \\t\\r]*|' + rowAttributes + '[ \\t]+%%[^|`\\r\\n]*)(?:\\r\\n?|\\n)';
+    var plusRowLine = '\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:\\{[^{}\\r\\n]*\\}|' + rowAttributes + ')[ \\t\\r]*|' + rowAttributes + '[ \\t]+%%[^|`\\r\\n]*)(?:\\r\\n?|\\n)';
     var plusRowAbove = '(?<=(?<![^\\r\\n])(?!' + plusRowSeparator + '(?<=\\|[ \\t\\r]*(?:\\r\\n?|\\n)[^\\r\\n]*(?:\\r\\n?|\\n)))'
         + '(?:()' + plusRowLine
         + '|(?<=(?<![^\\r\\n])[ \\t]*(?:' + plusListMarker + '|:)[ \\t]+[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n?|\\n)'
@@ -2666,7 +2668,7 @@
             greedy: true,
             inside: Object.assign({
                 // A row attribute block may stand a space after the closing pipe.
-                'row-attributes': { pattern: /(\|[ \t]+)\{[^{}\r\n]*\}(?=[ \t]*$)/, lookbehind: true, alias: 'attr-value', inside: attributes.inside },
+                'row-attributes': { pattern: new RegExp('(\\|[ \\t]+)(?:\\{[^{}\\r\\n]*\\}|' + rowAttrRun + ')(?=[ \\t]*$)'), lookbehind: true, alias: 'attr-value', inside: attributes.inside },
                 'code': /(?!)/,
                 'escape': /(?!)/,
                 // rowspan `^` / colspan `<` markers - must precede `punctuation`

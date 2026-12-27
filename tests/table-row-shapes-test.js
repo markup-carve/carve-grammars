@@ -80,6 +80,7 @@ for (const [source, expected] of [
     ['| a | {k="}"} %% n', [pipe, pipe, comment('%% n')]],
     ['| a | {.r}{#i}', [pipe, pipe]],
     ['| a | %% see `b`', [pipe, pipe, comment('%% see `b`')]],
+    ['| a | {.r} %% see `b`', [pipe, pipe, comment('%% see `b`')]],
     // The parts of the block follow the mark with or without a space.
     ['|{>.c} a |', [pipe, align('>'), pipe]],
     ['|{>^.c} a |', [pipe, align('>^'), pipe]],
@@ -121,9 +122,15 @@ for (const name of ['Prism', 'highlight.js']) assert.deepEqual(engines[name]('| 
 
 // A `+` line continues a row with a comment, and no text line. A comment behind the `+` line itself makes it text.
 const plus = (source) => Prism.tokenize(source, Prism.languages.carve).some((token) => /plus|continuation|table-/.test(`${token.type} ${token.alias}`));
-for (const [source, continued] of [['| a | {.r} %% n\n+ b |', true], ['| a | %% n\n+ b |', true], ['| a \\| %% n\n+ b |', false]]) {
+for (const [source, continued] of [['| a | {.r} %% n\n+ b |', true], ['| a | %% n\n+ b |', true], ['| a \\| %% n\n+ b |', false], ['| a |  {.c}\n+ b |', false]]) {
     assert.equal(cells(source).length, continued ? 1 : 0, source);
     assert.equal(plus(source), continued, source);
+}
+
+// Nor does such a line host a caption.
+for (const [row, hosts] of [['| a | {.r} %% n', true], ['| a |  {.c}', false], ['| a | {*b*}', false]]) {
+    assert.equal(JSON.stringify(parse(`${row}\n^ cap`)).includes('caption'), hosts, row);
+    assert.equal(/caption/.test(hljs.highlight(`${row}\n^ cap`, { language: 'carve' }).value), hosts, row);
 }
 
 // The comment stays its own token, so a table of such rows costs Prism no pass per row.
