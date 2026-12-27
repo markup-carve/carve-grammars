@@ -108,7 +108,7 @@ for (const [source, expected] of [
 }
 
 // Without a closing pipe that separates, the line is text.
-for (const source of ['|= abc', '|= a | b', '|=', '| a | b \\|', '|= a \\|', '| a |%% x', '| a | b | %% note | x', '| a |  {.c} %% n', '| a | {*b*} %% n', '| a']) {
+for (const source of ['|= abc', '|= a | b', '|=', '| a | b \\|', '|= a \\|', '| a |%% x', '| a | b | %% note | x', '| a |  {.c} %% n', '| a | {*b*} %% n', '| a | {.é}{.a}', '| `a | {k="`"}{.r}', '| `a | {k="`"} %% n', '| a']) {
     assert.deepEqual(cells(source), [], source);
     for (const [name, read] of Object.entries(engines)) assert.deepEqual(read(source).filter(([kind]) => kind !== 'comment'), [], `${name}: ${source}`);
 }
@@ -129,7 +129,7 @@ for (const [source, continued] of [['| a | {.r} %% n\n+ b |', true], ['| a | %% 
 // The comment stays its own token, so a table of such rows costs Prism no pass per row.
 const time = (rows) => {
     const { user } = process.cpuUsage();
-    Prism.tokenize('| a | b | %% n\n| a %% h | b | %% n\n'.repeat(rows / 2), Prism.languages.carve);
+    Prism.tokenize('| a | b | %% n\n| a %% h | b | %% n\n| a %% h | b | {.r}{#i}\n'.repeat(rows / 3), Prism.languages.carve);
     return process.cpuUsage().user - user;
 };
 time(500);

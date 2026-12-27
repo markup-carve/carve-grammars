@@ -4074,9 +4074,9 @@ function isolateResumeMatchers(mode) {
     // Table rows: | cell | cell |
     // What may stand behind the closing pipe of a row (C2-B-166, C2-B-167). Where the row has a
     // backtick, one in the comment could close code that holds the pipe.
-    const ROW_ATTRS = '(?: ?' + OPENER_ATTR_RUN + ')?';
+    const ROW_ATTRS = '(?: ?(?=\\{)(?![^|\\r\\n]*`)' + OPENER_ATTR_RUN + ')?';
     const ROW_END = '(?:(?:' + /[ \t]*\{[^}\n]*\}/.source + '|' + ROW_ATTRS + ')[ \\t]*|' + ROW_ATTRS
-        + '(?:' + /[ \t]+%%[^|`\r\n]*|(?<!`[^\r\n]*)[ \t]+%%[^|\r\n]*/.source + '))$(?![^\\r\\n])';
+        + /[ \t]+%%(?![^|\r\n]*\|)(?:[^`\r\n]*|(?<!`[^\r\n]*)[^\r\n]*)/.source + ')$(?![^\\r\\n])';
     // In a cell, where an unescaped pipe ends the cell before its attributes are read (C2-B-169).
     const CELL_ATTR_ITEM = STRICT_ATTR_ITEM.split('\\\\\\n]').join('\\\\\\n|]');
     const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;

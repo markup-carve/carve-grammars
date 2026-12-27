@@ -104,9 +104,10 @@
     // In a table cell, where an unescaped pipe ends the cell before its attributes are read (C2-B-169).
     var cellAttrItem = strictAttrItem.split('\\\\\\r\\n]').join('\\\\\\r\\n|]');
     // The attribute blocks of a table row stand at most one space behind the pipe (C2-B-167).
-    var rowAttributes = '(?: ?(?:\\{[ \\t]*' + strictAttrItem + '(?:[ \\t]+' + strictAttrItem + ')*[ \\t]*\\})+)?';
+    // A backtick there could close code that holds the pipe, so such a row stays text.
+    var rowAttributes = '(?: ?(?=\\{)(?![^|\\r\\n]*`)(?:\\{[ \\t]*' + strictAttrItem + '(?:[ \\t]+' + strictAttrItem + ')*[ \\t]*\\})+)?';
     // Where the row has a backtick, one in the comment could close code that holds the pipe.
-    var rowComment = '(?:[ \\t]+%%[^|`\\r\\n]*|(?<!`[^\\r\\n]*)[ \\t]+%%[^|\\r\\n]*)';
+    var rowComment = '[ \\t]+%%(?![^|\\r\\n]*\\|)(?:[^`\\r\\n]*|(?<!`[^\\r\\n]*)[^\\r\\n]*)';
     // A LIST MARKER MAY BE GLUED TO AN ATTRIBUTE BLOCK (`-{#x} item`), so the
     // marker rule has to look past a whole block to decide it is a marker at
     // all. That lookahead spelled the item alternation out a second time, and
@@ -2659,8 +2660,8 @@
             // A row ends at its closing pipe, which no backslash escapes. A row attribute block and a
             // line comment may stand behind it (C2-B-166, C2-B-167). The comment is left out of the match: taking its
             // token back costs Prism a new pass for each row. So does a comment in a cell, and a row with both is left out.
-            pattern: new RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:[ \\t]*\\{[^{}\\r\\n]*\\}|' + rowAttributes + ')[ \\t]*$(?![^\\r\\n])|'
-                + rowAttributes + '(?=' + rowComment + '$(?![^\\r\\n]))(?<![ \\t]%%[^\\r\\n]*))', 'm'),
+            pattern: new RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:[ \\t]*\\{[^{}\\r\\n]*\\})?[ \\t]*$(?![^\\r\\n])|'
+                + rowAttributes + '(?=(?:' + rowComment + '|[ \\t]*)$(?![^\\r\\n]))(?<![ \\t]%%[^\\r\\n]*))', 'm'),
             greedy: true,
             inside: Object.assign({
                 // A row attribute block may stand a space after the closing pipe.
