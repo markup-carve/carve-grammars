@@ -24,6 +24,9 @@ export interface CarveTreeNode {
   data?: Record<string, unknown>;
 }
 
+/** The document the kit saves, which the engine's `write` takes. */
+export type CarveTreeDocument = CarveTreeNode & { type: 'document'; astVersion: string; children: any[] } & Record<string, unknown>;
+
 /** The engine's `parse`. Pass the engine module: `import * as carve from '@markup-carve/carve'`. */
 export interface CarveParser {
   AST_VERSION?: string;
@@ -115,7 +118,7 @@ export interface CarveSerializeOptions {
 }
 
 export function treeToProseMirror(tree: CarveTreeNode, options?: CarveTreeLoadOptions): JSONContent;
-export function proseMirrorToTree(doc: JSONContent, options?: CarveTreeSaveOptions): CarveTreeNode & Record<string, unknown>;
+export function proseMirrorToTree(doc: JSONContent, options?: CarveTreeSaveOptions): CarveTreeDocument;
 /** An attribute the save did not read: `path` is the JSON pointer of its node or mark in the saved document. */
 export interface CarveIgnoredAttribute {
   path: string;
@@ -128,7 +131,7 @@ export interface CarveIgnoredAttribute {
  * ProseMirror JSON pointer each tree node came from by tree path, and the attributes the save did not read.
  */
 export function proseMirrorToTreeWithOrigins(doc: JSONContent, options?: CarveTreeSaveOptions): {
-  tree: CarveTreeNode & Record<string, unknown>;
+  tree: CarveTreeDocument;
   origins: (number | undefined)[];
   pointers: Record<string, string>;
   ignored: CarveIgnoredAttribute[];

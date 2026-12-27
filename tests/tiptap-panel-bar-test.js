@@ -318,4 +318,31 @@ for (const [editable, update] of [[false, true], [true, false], [false, false], 
 }
 doc.destroy()
 
+// The injected style goes with the last editor that needs it: a later one can have `injectCSS: false`.
+{
+    const styled = () => document.querySelector('style[data-tiptap-style-carve-panels]') !== null
+    const open = (injectCSS) => new Editor({ element: document.createElement('div'), injectCSS, extensions: [CarveKit], content: carveToProseMirror(TABS, { engine }) })
+    assert.equal(styled(), false)
+    const plain = open(false)
+    assert.equal(styled(), false)
+    const [first, second] = [open(true), open(true)]
+    first.destroy()
+    assert.equal(styled(), true)
+    second.destroy()
+    assert.equal(styled(), false)
+    plain.destroy()
+    const again = open(true)
+    assert.equal(styled(), true)
+    // Another copy of the kit in the page uses the same tag.
+    const other = {}
+    document.querySelector('style[data-tiptap-style-carve-panels]').carveEditors.add(other)
+    again.destroy()
+    assert.equal(styled(), true)
+    document.querySelector('style[data-tiptap-style-carve-panels]').remove()
+    const last = open(true)
+    assert.equal(styled(), true)
+    last.destroy()
+    assert.equal(styled(), false)
+}
+
 console.log('✓ Tab sets and code groups have an editing bar')
