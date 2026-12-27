@@ -1,4 +1,4 @@
-import type { LanguageRegistration, ShikiTransformer, ThemeRegistrationRaw } from '@shikijs/types'
+import type { LanguageInput, LanguageRegistration, ShikiTransformer, ThemeRegistrationAny } from '@shikijs/types'
 
 export {
     carveLightExtras,
@@ -23,16 +23,16 @@ export const carveTsvGrammar: LanguageRegistration
 
 export interface CarveMarkdownOptions {
     /** Base light theme. Default: github-light. */
-    light?: ThemeRegistrationRaw
+    light?: ThemeRegistrationAny
     /** Base dark theme. Default: github-dark. */
-    dark?: ThemeRegistrationRaw
+    dark?: ThemeRegistrationAny
     /** More grammars to register. */
-    languages?: LanguageRegistration[]
+    languages?: LanguageInput[]
 }
 
 /** What the `markdown` option of a VitePress config needs: `markdown: { ...carveMarkdown() }`. */
 export function carveMarkdown(options?: CarveMarkdownOptions): {
-    languages: LanguageRegistration[]
-    theme: { light: ThemeRegistrationRaw, dark: ThemeRegistrationRaw }
+    languages: LanguageInput[]
+    theme: { light: ThemeRegistrationAny, dark: ThemeRegistrationAny }
     codeTransformers: ShikiTransformer[]
 }

@@ -10,17 +10,19 @@ const source = `
 import type { Editor } from '@tiptap/core'
 import * as carve from '@markup-carve/carve'
 import { carveMarkdown, diffCodeTransformer } from '@markup-carve/carve-grammars'
+import light from '@shikijs/themes/github-light'
+import javascript from '@shikijs/langs/javascript'
 import { carveGrammar } from '@markup-carve/carve-grammars/shiki'
 import { proseMirrorPointer, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve } from '@markup-carve/carve-grammars/tiptap'
 declare const editor: Editor
-export const markdown = { ...carveMarkdown({ languages: [carveGrammar] }) }
+export const markdown = { ...carveMarkdown({ light, languages: [carveGrammar, javascript] }) }
 markdown.codeTransformers.push(diffCodeTransformer())
 carve.write(proseMirrorToTree(editor.getJSON()))
 serializeToCarve(editor.getJSON(), { engine: carve, source: 'x' })
 ${example}`;
 
 const options = { strict: true, noEmit: true, module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ESNext, types: [] };
-const file = resolve('tests/usage.ts');
+const file = resolve('tests/usage.ts').replaceAll('\\', '/');
 const host = ts.createCompilerHost(options);
 const { getSourceFile, fileExists } = host;
 host.fileExists = (name) => name === file || fileExists(name);

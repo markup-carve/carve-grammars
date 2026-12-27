@@ -25,7 +25,7 @@ export interface CarveTreeNode {
 }
 
 /** The document the kit saves, which the engine's `write` takes. */
-export type CarveTreeDocument = CarveTreeNode & { type: 'document'; astVersion: string; children: any[] } & Record<string, any>;
+export type CarveTreeDocument = CarveTreeNode & { type: 'document'; astVersion: string; children: any[] } & Record<string, unknown>;
 
 /** The engine's `parse`. Pass the engine module: `import * as carve from '@markup-carve/carve'`. */
 export interface CarveParser {

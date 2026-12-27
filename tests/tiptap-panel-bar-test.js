@@ -333,7 +333,15 @@ doc.destroy()
     plain.destroy()
     const again = open(true)
     assert.equal(styled(), true)
+    // Another copy of the kit in the page uses the same tag.
+    const other = {}
+    document.querySelector('style[data-tiptap-style-carve-panels]').carveEditors.add(other)
     again.destroy()
+    assert.equal(styled(), true)
+    document.querySelector('style[data-tiptap-style-carve-panels]').remove()
+    const last = open(true)
+    assert.equal(styled(), true)
+    last.destroy()
     assert.equal(styled(), false)
 }
 
