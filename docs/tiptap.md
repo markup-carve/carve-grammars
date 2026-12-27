@@ -85,7 +85,7 @@ Every node and mark has a `carve` attribute. It holds the tree fields the editor
 
 A heading, paragraph, code block or list command over several blocks passes over frontmatter, comments and raw blocks. The blocks it converts keep their ids and attributes.
 
-Frontmatter, footnotes and link, abbreviation and citation definitions stand only in the document. When an edit puts a quote or a list around one, the save writes frontmatter at the start of the document and the other definitions right behind the block. A link whose definition was deleted is written with its destination, an abbreviation as plain text. A reference link to a heading that was renamed or deleted is written with the address it had, so `[Head][]` becomes `[Head](#Head)`. `serializeToCarve` does this when the engine has `parse`; a tree from `proseMirrorToTree` still holds the reference. A new `href` on a reference link makes it an inline link; an empty one does not, since Tiptap empties an address whose scheme it does not allow.
+Frontmatter, footnotes and link, abbreviation and citation definitions stand only in the document. When an edit puts a quote or a list around one, the save writes frontmatter at the start of the document and the other definitions right behind the block. A link whose definition was deleted is written with its destination, an abbreviation as plain text. A reference link to a heading that was renamed or deleted is written with the address it had, so `[Head][]` becomes `[Head](#Head)`. `serializeToCarve` does this when the engine has `parse`; a tree from `proseMirrorToTree` still holds the reference. A new `href` on a reference link makes it an inline link; an empty one does not, since Tiptap empties an address whose scheme it does not allow. In the same way, a new `src` on a reference image makes it an inline image.
 
 ## Editing
 
@@ -186,7 +186,7 @@ The way back also reads what a Tiptap setup without the kit's own content makes:
 
 `proseMirrorToTreeWithOrigins(json).ignored` lists every attribute the save did not read, as `{ path, type, attribute, value }` with `path` a JSON pointer into `json`, for example the `textAlign` of a TextAlign extension, a link's `target` or the `colwidth` of a resized column. Null values and the defaults the kit's Link gives every link are not listed. A host that must not lose editor state can refuse a save when the list is not empty.
 
-A link's `title` attribute saves as the link title (a reference link takes its title from the definition), and an image's `width` and `height` save as `{width=… height=…}`.
+A link's `title` attribute holds the link title, and an empty one removes it (a reference link takes its title from the definition), and an image's `width` and `height` save as `{width=… height=…}`.
 
 The loader and the serializer round-trip every 0.2 conformance example and clause case: parse, load, edit nothing, serialize gives the same tree.
 

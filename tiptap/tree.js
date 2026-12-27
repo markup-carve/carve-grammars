@@ -409,10 +409,11 @@ function referencesOf(tree) {
     return found;
 }
 
-/** Marks a reference that has a definition; one without names a heading, or comes from a host's own tree. A link also notes its address, which a host can change. */
+/** Marks a reference that has a definition; one without names a heading, or comes from a host's own tree. A link and an image also note their address, which a host can change. */
 function markDefined(node, carve, state) {
     if (state.defined.has(node)) carve.$defined = true;
     if (node.type === 'link' && node.key !== undefined) carve.$address = node.href ?? null;
+    if (node.type === 'image' && node.key !== undefined) carve.$address = node.src ?? null;
     return carve;
 }
 
@@ -535,6 +536,7 @@ function loadCodeBlock(node) {
     const text = newline && !value.endsWith('\n\n') ? value.slice(0, -1) : value;
     const carve = fields(node, ['value', 'syntax']);
     if (!newline) carve.$newline = false;
+    if (value === '') carve.$empty = true;
     const pm = { type: 'codeBlock', attrs: { language: node.syntax ?? null, carve: carveAttr(carve) } };
     if (text !== '') pm.content = [{ type: 'text', text }];
     return pm;
@@ -749,6 +751,10 @@ function pushInlines(children, marks, open, out, state) {
         if (spec !== undefined && Array.isArray(child.children) && child.children.length > 0 && !open.has(spec.mark)) {
             const attrs = { carve: markDefined(child, { ...fields(child, ['children', ...spec.owned]), $id: ++state.id, $depth: marks.length }, state) };
             for (const key of spec.owned) attrs[key] = child[key] ?? null;
+            if (spec.mark === 'link' && child.key === undefined && typeof child.tooltip === 'string' && child.tooltip !== '') {
+                attrs.title = child.tooltip;
+                attrs.carve.$titled = true;
+            }
             if (spec.mark === 'link' && denied(attrs.href, state)) {
                 attrs.carve.href = attrs.href;
                 attrs.href = null;
@@ -843,7 +849,7 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     if (given?.type !== 'doc') throw new TypeError('proseMirrorToTree expects a ProseMirror doc node');
     const doc = withoutCrLf(given, mappingOf(options.mapping));
     const identityV1 = (carveOf(doc).extensions ?? []).some((entry) => entry?.name === 'carve.identity' && entry.version === '1');
-    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), loaded: options.loaded, caption: false };
+    const ctx = { explicit: options.explicit, formats: options.formats, mapping: mappingOf(options.mapping), from: new WeakMap(), lineFeeds: new WeakSet(), fed: false, cell: false, cellLine: null, figureLine: null, dataTable: false, textIds: new Set(), identityV1, hoisted: [], leading: new WeakSet(), whole: new WeakSet(), places: new WeakMap(), captions: new WeakSet(), defined: new WeakSet(), readdressed: new WeakSet(), loaded: options.loaded, caption: false };
     const children = [];
     const origins = [];
     for (const [at, pm] of (doc.content ?? []).entries()) {
@@ -866,10 +872,10 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(given, ctx.mapping) };
 }
 
-/** A link or abbreviation whose definition an edit removed keeps its destination or text (C2-A-077, C2-A-079). */
-function detachReferences(tree, { defined, captions }) {
+/** A link or abbreviation whose definition an edit removed keeps its destination or text (C2-A-077, C2-A-079). An image with a new address leaves its definition. */
+function detachReferences(tree, { defined, readdressed, captions }) {
     for (const { node, parent, resolves } of referencesOf(tree)) {
-        if (!defined.has(node) || resolves()) continue;
+        if (!readdressed.has(node) && (!defined.has(node) || resolves())) continue;
         if (node.type === 'abbreviation') {
             Object.assign(node, { type: 'text', value: node.key });
             for (const key of ['key', 'namespace', 'expansion']) delete node[key];
@@ -1117,7 +1123,9 @@ function saveBlockOf(pm, ctx, ptr) {
         }
         case 'codeBlock': {
             const text = textOf(pm);
-            const node = { type: 'code_block', ...treeFields(carve, 'code_block'), value: text + (carve.$newline === false || text.endsWith('\n') ? '' : '\n') };
+            // Text typed into a fence that was loaded empty has lines, and each ends with a line feed (C2-B-222).
+            const bare = carve.$newline === false && (carve.$empty !== true || text === '');
+            const node = { type: 'code_block', ...treeFields(carve, 'code_block'), value: text + (bare || text.endsWith('\n') ? '' : '\n') };
             const language = pm.attrs?.language;
             if (typeof language === 'string' && language !== '') node.syntax = language;
             return node;
@@ -1712,10 +1720,15 @@ function saveCell(pm, ctx, ptr) {
 /** A title is written on one line. */
 const oneLineTitle = (title) => title.replace(/[ \t\r\n]+/g, (space) => (/[\r\n]/.test(space) ? ' ' : space));
 
-/** The title Tiptap's Link gives a link. A loaded link has its title in `carve`, and a reference takes it from its definition. */
+/**
+ * The title Tiptap's Link gives a link; a reference takes it from its definition. A loaded title is also in `carve`,
+ * since the Link of Tiptap 2 has no `title`: there it is undefined, and only an empty or null one was removed.
+ */
 function withLinkTitle(node, mark) {
     const title = mark.attrs?.title;
-    if (mark.type === 'link' && node.key === undefined && typeof title === 'string' && title !== '') node.tooltip = oneLineTitle(title);
+    if (mark.type !== 'link' || node.key !== undefined || title === undefined || title === node.tooltip) return node;
+    if (typeof title === 'string' && title !== '') node.tooltip = oneLineTitle(title);
+    else if ((title === '' || title === null) && mark.attrs.carve?.$titled === true) delete node.tooltip;
     return node;
 }
 
@@ -1723,7 +1736,7 @@ function withLinkTitle(node, mark) {
 function withImageSize(node, attrs) {
     const size = ['width', 'height'].filter((name) => attrs?.[name] !== null && attrs?.[name] !== undefined && attrs[name] !== '');
     if (size.length === 0) return node;
-    const others = (node.attrs?.keyValues ?? []).filter(([name]) => !size.includes(name));
+    const others = (node.attrs?.keyValues ?? []).filter(([name]) => !size.includes(name.toLowerCase()));
     node.attrs = { ...node.attrs, keyValues: [...others, ...size.map((name) => [name, String(attrs[name])])] };
     return node;
 }
@@ -1991,6 +2004,8 @@ function saveLeafOf(pm, ctx, ptr) {
         case 'image': {
             const node = { type: 'image', ...treeFields(carve) };
             if (carve.$defined === true) ctx.defined.add(node);
+            // A new address makes a reference a direct image. JSON from an older version of the kit has no `$address`.
+            if (pm.attrs?.src && carve.$address !== undefined && pm.attrs.src !== carve.$address) ctx.readdressed.add(node);
             for (const [attr, key] of [['src', 'src'], ['alt', 'alt'], ['title', 'tooltip']]) {
                 const value = pm.attrs?.[attr];
                 if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : key === 'tooltip' ? oneLineTitle(value) : value;

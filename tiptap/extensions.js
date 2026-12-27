@@ -467,7 +467,16 @@ function withoutDestination(extension, tag, attribute) {
     });
 }
 const renderedView = ({ node }) => DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
-const CarveLink = withoutDestination(Link, 'a', 'href');
+/** Tiptap reads an HTML attribute like `001` as a number unless it has its own reader. */
+const asText = (name, attribute) => ({ ...attribute, parseHTML: (element) => element.getAttribute(name) });
+
+const CarveLink = withoutDestination(Link, 'a', 'href').extend({
+    addAttributes() {
+        const { title, ...attributes } = this.parent();
+        // The Link of Tiptap 2 has no title.
+        return title === undefined ? attributes : { ...attributes, title: asText('title', title) };
+    },
+});
 const CarveImage = withoutDestination(Image, 'img', 'src').extend({
     group() {
         return this.options.inline ? 'inline carveMedium' : 'block';
@@ -476,8 +485,11 @@ const CarveImage = withoutDestination(Image, 'img', 'src').extend({
         return { ...this.parent?.(), resolveSrc: null };
     },
     addAttributes() {
+        const { alt, title, ...attributes } = this.parent();
         return {
-            ...this.parent?.(),
+            ...attributes,
+            alt: asText('alt', alt),
+            title: asText('title', title),
             src: {
                 default: null,
                 // The original destination answers to allowBase64 on every parse path; a refused one falls back to src.
