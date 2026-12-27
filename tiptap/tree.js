@@ -409,11 +409,11 @@ function referencesOf(tree) {
     return found;
 }
 
-/** Marks a reference that has a definition; one without names a heading, or comes from a host's own tree. A link and an image also note their address, which a host can change. */
+/** Marks a reference that has a definition; one without names a heading, or comes from a host's own tree. A link and an image also note their address, and an image its title, which a host can change. */
 function markDefined(node, carve, state) {
     if (state.defined.has(node)) carve.$defined = true;
     if (node.type === 'link' && node.key !== undefined) carve.$address = node.href ?? null;
-    if (node.type === 'image' && node.key !== undefined) carve.$address = node.src ?? null;
+    if (node.type === 'image' && node.key !== undefined) Object.assign(carve, { $address: node.src ?? null, $title: node.tooltip ?? '' });
     return carve;
 }
 
@@ -874,7 +874,7 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(given, ctx.mapping) };
 }
 
-/** A link or abbreviation whose definition an edit removed keeps its destination or text (C2-A-077, C2-A-079). An image with a new address leaves its definition. */
+/** A link or abbreviation whose definition an edit removed keeps its destination or text (C2-A-077, C2-A-079). An image with a new address or title leaves its definition. */
 function detachReferences(tree, { defined, readdressed, captions }) {
     for (const { node, parent, resolves } of referencesOf(tree)) {
         if (!readdressed.has(node) && (!defined.has(node) || resolves())) continue;
@@ -988,8 +988,9 @@ function ignoredAttributes(doc, mapping) {
         const read = host !== undefined ? host.attributes ?? Object.keys(pm.attrs ?? {}) : READ[pm.type] ?? [];
         for (const [attribute, value] of Object.entries(pm.attrs ?? {})) {
             if (attribute === 'carve' || value === null || value === undefined) continue;
-            // A reference takes its title from the definition.
-            const defined = pm.type === 'link' && attribute === 'title' && host === undefined && carveOf(pm).key !== undefined && value !== (carveOf(pm).tooltip ?? '');
+            // A reference takes its title from the definition. An image gets a new one by leaving it, which needs an address.
+            const defined = attribute === 'title' && host === undefined && carveOf(pm).key !== undefined &&
+                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && !pm.attrs.src && !carveOf(pm).src && retitled(pm));
             if (read.includes(attribute) && !defined) continue;
             if (STOCK[pm.type]?.[attribute] === value) continue;
             out.push({ path, type: pm.type, attribute, value });
@@ -1725,6 +1726,12 @@ function saveCell(pm, ctx, ptr) {
 /** A title is written on one line. */
 const oneLineTitle = (title) => title.replace(/[ \t\r\n]+/g, (space) => (/[\r\n]/.test(space) ? ' ' : space));
 
+/** Whether the title of a loaded reference image was changed. JSON from an older version of the kit has no `$title`. */
+function retitled(pm) {
+    const { $title } = carveOf(pm);
+    return typeof $title === 'string' && oneLineTitle(String(pm.attrs?.title ?? '')) !== oneLineTitle($title);
+}
+
 /**
  * The title Tiptap's Link gives a link; a reference takes it from its definition. A loaded title is also in `carve`,
  * since the Link of Tiptap 2 has no `title`: there it is undefined, and only an empty or null one was removed.
@@ -2009,12 +2016,14 @@ function saveLeafOf(pm, ctx, ptr) {
         case 'image': {
             const node = { type: 'image', ...treeFields(carve) };
             if (carve.$defined === true) ctx.defined.add(node);
-            // A new address makes a reference a direct image. JSON from an older version of the kit has no `$address`.
-            if (pm.attrs?.src && carve.$address !== undefined && pm.attrs.src !== carve.$address) ctx.readdressed.add(node);
+            // A new address or title makes a reference a direct image. JSON from an older version of the kit has no `$address`.
+            const titled = retitled(pm);
+            if ((pm.attrs?.src && carve.$address !== undefined && pm.attrs.src !== carve.$address) || titled) ctx.readdressed.add(node);
             for (const [attr, key] of [['src', 'src'], ['alt', 'alt'], ['title', 'tooltip']]) {
                 const value = pm.attrs?.[attr];
                 if (typeof value === 'string') node[key] = key === 'src' ? destination(value, node) : key === 'tooltip' ? oneLineTitle(value) : value;
             }
+            if (titled && node.tooltip === '') delete node.tooltip;
             // Here the alt text is the name of the reference, so another one needs the form that has both.
             if (['collapsed', 'shortcut'].includes(node.refForm) && !namesItself(node)) node.refForm = 'full';
             return withImageSize(node, pm.attrs);

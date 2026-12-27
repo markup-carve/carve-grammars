@@ -46,6 +46,17 @@ saves('![cat][p]\n\n[p]: javascript:x\n', image({ src: 'new.png' }), '![cat](new
 saves('![cat][photo]\n\n[photo]: old.png\n', image({ alt: 'dog' }), '![dog][photo]\n\n[photo]: old.png\n')
 saves('![cat][photo]\n\n[photo]: old.png\n', image({ src: 'old.png' }), '![cat][photo]\n\n[photo]: old.png\n')
 
+// So does a new title, since a reference takes its title from the definition.
+const old = '![cat][photo]\n\n[photo]: old.png "T"\n'
+assert.deepEqual(saves(old, image({ title: 'new' }), '![cat](old.png "new")\n\n[photo]: old.png "T"\n'), [])
+for (const title of ['', null]) saves(old, image({ title }), '![cat](old.png)\n\n[photo]: old.png "T"\n')
+saves('![photo][]\n\n[photo]: old.png\n', image({ title: 'new' }), '![photo](old.png "new")\n\n[photo]: old.png\n')
+saves(old, image({ title: 'T' }), old)
+saves(old, (editor) => editor.commands.setContent(editor.getHTML()), old)
+// Without a definition there is no address to write.
+assert.deepEqual(saves('![cat][nope]\n', image({ title: 'new' }), '![cat][nope]\n').map(({ attribute, value }) => [attribute, value]), [['title', 'new']])
+assert.deepEqual(saves('![cat][nope]\n', () => {}, '![cat][nope]\n'), [])
+
 // Text in a fence that was loaded empty ends its line.
 saves('```js\n```\n', type('abc'), '```js\nabc\n```\n')
 saves('```js\n```\n', () => {}, '```js\n```\n')

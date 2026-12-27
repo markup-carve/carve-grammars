@@ -190,6 +190,16 @@ for (const [value, rest, shown] of [
     [' # who\n- A\n# and\n- B', '\n# next', '- A - B'],
     [' &x\n- A', '', '&x - A'],
     ['\n  - A\n  # and\n  - B', '', '- A - B'],
+    // A flow collection or quoted text ends at its close, however its lines are indented.
+    [' [A,\nB]', '', '[A, B]'],
+    [' [\n  A,\n  B\n]', '\n# next', '[ A, B ]'],
+    [' &x [it\'s, "]",\n# ]\nB] # who', '', '&x [it\'s, "]", # ] B] # who'],
+    [' {a: "x\\"",\nb: \'}\'}', '', '{a: "x\\"", b: \'}\'}'],
+    [' "A\n# B"', '', '"A # B"'],
+    // One that is never closed takes no other line with it.
+    [' [A,', '', '[A,'],
+    [' "A', '\nx: "y"', '"A'],
+    [' \'A', '', "'A"],
     [' # none', ' # none', ''],
     ['\n# none', '\n# none', ''],
     [' |', ' # keep', '|'],
