@@ -16,7 +16,11 @@ import { renderBlocks } from './render-blocks.js';
 /** CSS classes claimed as D2 (the FencedRenderExtension cssClass). */
 export const D2_CLASSES = ['d2'];
 
+// The promise, so that blocks rendered at the same time share it.
 let d2Instance = null;
+
+// A D2 instance answers one request at a time, so each diagram waits for the one before it.
+const last = new WeakMap();
 
 /**
  * Render every `<pre class="d2">` under `container` to inline SVG.
@@ -37,17 +41,22 @@ export async function renderD2Diagrams(container, options = {}) {
 
     return renderBlocks(container, classes, async (source) => {
         const d2 = await load();
-        const result = await d2.compile(source, options.compileOptions);
+        const svg = Promise.resolve(last.get(d2)).then(async () => {
+            const result = await d2.compile(source, options.compileOptions);
 
-        return d2.render(result.diagram, result.renderOptions);
+            return d2.render(result.diagram, result.renderOptions);
+        });
+        last.set(d2, svg.catch(() => {}));
+
+        return svg;
     }, { flag: 'd2', onError: options.onError });
 }
 
-async function defaultLoad() {
-    if (!d2Instance) {
-        const { D2 } = await import('@terrastruct/d2');
-        d2Instance = new D2();
-    }
+function defaultLoad() {
+    d2Instance ??= import('@terrastruct/d2').then(({ D2 }) => new D2()).catch((error) => {
+        d2Instance = null;
+        throw error;
+    });
 
     return d2Instance;
 }

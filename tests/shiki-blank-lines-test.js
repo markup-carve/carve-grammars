@@ -37,4 +37,11 @@ for (const lang of ['carve']) {
 }
 
 assert.equal(sourceForShiki('a\r\n\r\n- b\n'), 'a\r\n \r\n- b\n ')
+// A lone carriage return is text, not a line end.
+for (const source of ['one\rtwo\n\n= Title', '\rx']) {
+    const html = highlighter.codeToHtml(source, { lang: 'carve', theme: 'github-light', transformers: [carveBlankLineTransformer] })
+    const plain = highlighter.codeToHtml(source, { lang: 'carve', theme: 'github-light' })
+    const text = (markup) => markup.replace(/<[^>]*>/g, '')
+    assert.equal(text(html), text(plain), JSON.stringify(source))
+}
 console.log('Shiki blank-line state: 0.2 block scopes passed')

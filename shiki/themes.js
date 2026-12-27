@@ -151,9 +151,9 @@ export const carveDarkTheme = extendTheme(githubDark, carveDarkExtras)
 
 const FontStyle = { Italic: 1, Bold: 2, Underline: 4, Strikethrough: 8 }
 
-/** Feed Shiki a character on empty lines so TextMate can end block scopes. */
+/** Feed Shiki a character on empty lines so TextMate can end block scopes. Like Shiki, a lone CR ends no line (C2-B-010). */
 export function sourceForShiki(source) {
-    return source.split(/(\r\n|\r|\n)/).map((part, index) => index % 2 === 0 && part === '' ? ' ' : part).join('')
+    return source.split(/(\r?\n)/).map((part, index) => index % 2 === 0 && part === '' ? ' ' : part).join('')
 }
 
 /** Keep the synthetic character out of rendered code and copied snippets. */
@@ -161,7 +161,7 @@ export const carveBlankLineTransformer = {
     name: 'carve-blank-lines',
     preprocess(code, options) {
         if (!['carve', 'crv'].includes(options.lang?.toLowerCase())) return
-        options.carveBlankLines = code.split(/\r\n|\r|\n/).map((line, index) => line === '' ? index : -1).filter(index => index >= 0)
+        options.carveBlankLines = code.split(/\r?\n/).map((line, index) => line === '' ? index : -1).filter(index => index >= 0)
         return sourceForShiki(code)
     },
     tokens(tokens) {
