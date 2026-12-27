@@ -55,7 +55,7 @@ saves(old, image({ title: 'T' }), old)
 saves(old, (editor) => editor.commands.setContent(editor.getHTML()), old)
 // Without a definition there is no address to write.
 assert.deepEqual(saves('![cat][nope]\n', image({ title: 'new' }), '![cat][nope]\n').map(({ attribute, value }) => [attribute, value]), [['title', 'new']])
-assert.ok(saves('![cat][nope]\n', image({ src: '', title: 'new' }), '![cat][nope]\n').some(({ attribute }) => attribute === 'title'))
+assert.deepEqual(saves(old, image({ src: null, title: '' }), old).map(({ attribute, value }) => [attribute, value]), [['title', '']])
 // With the definition gone too, the image is direct, and the title is written.
 const withoutDefinition = (attrs) => (editor) => {
     image(attrs)(editor)

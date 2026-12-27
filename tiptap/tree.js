@@ -872,7 +872,7 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     detachReferences(tree, ctx);
     ctx.from.set(tree, '');
     // A host's mapping can copy or move an image, or give it an address, so a lost title is known by its text.
-    const lostTitles = new Set(ctx.retitled.flatMap((image) => (image.key === undefined ? [] : [image.tooltip])));
+    const lostTitles = new Set(ctx.retitled.flatMap((image) => (image.key === undefined ? [] : [image.tooltip ?? ''])));
     return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(given, ctx.mapping, lostTitles) };
 }
 
@@ -992,7 +992,7 @@ function ignoredAttributes(doc, mapping, lostTitles) {
             if (attribute === 'carve' || value === null || value === undefined) continue;
             // A reference takes its title from the definition. An image with a new one leaves it, which needs an address.
             const defined = attribute === 'title' && host === undefined && carveOf(pm).key !== undefined &&
-                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && !(pm.attrs.src ?? carveOf(pm).src) && hasNewTitle(pm) && lostTitles.has(oneLineTitle(String(value))));
+                (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && (pm.attrs.src ?? carveOf(pm).src ?? null) === null && hasNewTitle(pm) && lostTitles.has(oneLineTitle(String(value))));
             if (read.includes(attribute) && !defined) continue;
             if (STOCK[pm.type]?.[attribute] === value) continue;
             out.push({ path, type: pm.type, attribute, value });
