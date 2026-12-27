@@ -872,7 +872,7 @@ export function proseMirrorToTreeWithOrigins(given, options = {}) {
     detachReferences(tree, ctx);
     ctx.from.set(tree, '');
     // A host's mapping can copy or move an image, or give it an address, so a lost title is known by its text.
-    const lostTitles = new Set(ctx.retitled.flatMap((image) => (image.key === undefined ? [] : [image.tooltip ?? ''])));
+    const lostTitles = new Set(ctx.retitled.flatMap((image) => (image.key === undefined ? [] : [image.tooltip])));
     return { tree, origins, pointers: pointersOf(tree, ctx.from), ignored: ignoredAttributes(given, ctx.mapping, lostTitles) };
 }
 
