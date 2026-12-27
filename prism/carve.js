@@ -2000,7 +2000,8 @@
     var plusRowSeparator = '[ \\t]*\\|(?:[ \\t]*:?-+:?[ \\t]*\\|)+[ \\t\\r]*(?:\\r\\n?|\\n)';
     // Group 1 is empty for a row at column 0, group 2 the indent of a row inside a
     // list item or description; the rule spells the indent as `\1\2`.
-    var plusRowLine = '\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:[ \\t]*\\{[^{}\\r\\n]*\\}|' + rowAttributes + ')[ \\t\\r]*|' + rowAttributes + rowComment + ')(?:\\r\\n?|\\n)';
+    // Read backwards from the `+` line, so the comment has the plain form: the check of `rowComment` would run at each character.
+    var plusRowLine = '\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:[ \\t]*\\{[^{}\\r\\n]*\\}|' + rowAttributes + ')[ \\t\\r]*|' + rowAttributes + '[ \\t]+%%[^|`\\r\\n]*)(?:\\r\\n?|\\n)';
     var plusRowAbove = '(?<=(?<![^\\r\\n])(?!' + plusRowSeparator + '(?<=\\|[ \\t\\r]*(?:\\r\\n?|\\n)[^\\r\\n]*(?:\\r\\n?|\\n)))'
         + '(?:()' + plusRowLine
         + '|(?<=(?<![^\\r\\n])[ \\t]*(?:' + plusListMarker + '|:)[ \\t]+[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n?|\\n)'

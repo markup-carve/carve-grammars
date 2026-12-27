@@ -127,12 +127,15 @@ for (const [source, continued] of [['| a | {.r} %% n\n+ b |', true], ['| a | %% 
 }
 
 // The comment stays its own token, so a table of such rows costs Prism no pass per row.
-const time = (rows) => {
+const time = (rows, source = '| a | b | %% n\n| a %% h | b | %% n\n| a %% h | b | {.r}{#i}\n'.repeat(rows / 3)) => {
     const { user } = process.cpuUsage();
-    Prism.tokenize('| a | b | %% n\n| a %% h | b | %% n\n| a %% h | b | {.r}{#i}\n'.repeat(rows / 3), Prism.languages.carve);
+    Prism.tokenize(source, Prism.languages.carve);
     return process.cpuUsage().user - user;
 };
 time(500);
 assert.ok(Math.min(time(2000), time(2000)) < 2e6, 'Prism: 2000 rows with a comment take over 2 s');
+// Nor does a long line above a `+` line cost a scan per character.
+const long = `${'a'.repeat(40000)}\n+ c |`;
+assert.ok(Math.min(time(0, long), time(0, long)) < 2e6, 'Prism: a long line above a `+` line takes over 2 s');
 
 console.log('Table rows end where the engine ends them, and glued alignment parts are read');
