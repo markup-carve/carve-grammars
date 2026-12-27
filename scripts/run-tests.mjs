@@ -51,6 +51,7 @@ for (const file of [
     'tests/strike-arrow-test.js',
     'tests/operator-runs-test.js',
     'tests/operator-boundaries-test.js',
+    'tests/span-closers-test.js',
     'tests/braced-operator-scopes-test.js',
     'tests/braced-operator-followups-test.js',
     'tests/braced-deletion-final-test.js',
