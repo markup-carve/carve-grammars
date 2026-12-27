@@ -10,6 +10,11 @@ function adaptGrammar(grammar, hljs) {
         paragraphCache.clear();
         metadataClosers.clear();
     }
+    // The CR is looked up in the line only: a search through an LF document runs to its start.
+    function lineStartAt(source, end) {
+        const start = source.lastIndexOf('\n', end - 1) + 1;
+        return start + source.slice(start, end).lastIndexOf('\r') + 1;
+    }
     function inParagraph(source, offset) {
         ensureSource(source);
         let end = offset;
@@ -25,7 +30,7 @@ function adaptGrammar(grammar, hljs) {
                 end--;
                 if (source[end - 1] === '\r') end--;
             } else if (source[end - 1] === '\r') end--;
-            const start = Math.max(source.lastIndexOf('\n', end - 1), source.lastIndexOf('\r', end - 1)) + 1;
+            const start = lineStartAt(source, end);
             const line = source.slice(start, end).trim();
             if (!line) break;
             if (/^%%(?!%)(?![ \t]*#(?:region|endregion)\b)/.test(line)
@@ -316,7 +321,7 @@ function adaptGrammar(grammar, hljs) {
             }
             run.push(start);
             const end = source[start - 1] === '\n' && source[start - 2] === '\r' ? start - 2 : start - 1;
-            const previous = Math.max(source.lastIndexOf('\n', end - 1), source.lastIndexOf('\r', end - 1)) + 1;
+            const previous = lineStartAt(source, end);
             if (start === 0 || !/^\uFEFF?(?:\[[^\]\r\n]+\]:|\*\[[A-Za-z0-9]+\]:)/.test(source.slice(previous, end))) {
                 allowed = !inParagraph(source, definitionReadAbove(source, start));
                 break;
