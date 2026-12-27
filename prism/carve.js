@@ -99,14 +99,14 @@
     // literal. A colon belongs to the VALUE grammar, not the key: an unquoted
     // value may contain dots and colons, so `{k=a:b}` is a real attribute block.
     var attrItem = /(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#][A-Za-z0-9_][\w-]*|[A-Za-z_][\w-]*(?:=(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s"'{}|\\]+))?)/.source;
-    // In a table cell, where an unescaped pipe ends the cell before its attributes are read (C2-B-169).
-    var cellAttrItem = attrItem.split('\\\\\\r\\n]').join('\\\\\\r\\n|]');
-    // A row attribute block stands at most one space behind the pipe (C2-B-167).
-    var rowAttributes = '(?: ?\\{[ \\t]*' + attrItem + '(?:[ \\t]+' + attrItem + ')*[ \\t]*\\})?';
-    // A backtick in the comment could close code that holds the pipe.
-    var rowComment = '[ \\t]+%%[^|`\\r\\n]*';
     // The parts of C2-I-029 to C2-I-032: an unquoted value holds no pipe or backslash.
     var strictAttrItem = /(?::(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[.#][\w-]+|[A-Za-z_][\w-]*=(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|[^\s"'\\|}]+)|[A-Za-z][\w-]*)/.source;
+    // In a table cell, where an unescaped pipe ends the cell before its attributes are read (C2-B-169).
+    var cellAttrItem = strictAttrItem.split('\\\\\\r\\n]').join('\\\\\\r\\n|]');
+    // The attribute blocks of a table row stand at most one space behind the pipe (C2-B-167).
+    var rowAttributes = '(?: ?(?:\\{[ \\t]*' + strictAttrItem + '(?:[ \\t]+' + strictAttrItem + ')*[ \\t]*\\})+)?';
+    // Where the row has a backtick, one in the comment could close code that holds the pipe.
+    var rowComment = '(?:[ \\t]+%%[^|`\\r\\n]*|(?<!`[^\\r\\n]*)[ \\t]+%%[^|\\r\\n]*)';
     // A LIST MARKER MAY BE GLUED TO AN ATTRIBUTE BLOCK (`-{#x} item`), so the
     // marker rule has to look past a whole block to decide it is a marker at
     // all. That lookahead spelled the item alternation out a second time, and
@@ -1999,7 +1999,7 @@
     var plusRowSeparator = '[ \\t]*\\|(?:[ \\t]*:?-+:?[ \\t]*\\|)+[ \\t\\r]*(?:\\r\\n?|\\n)';
     // Group 1 is empty for a row at column 0, group 2 the indent of a row inside a
     // list item or description; the rule spells the indent as `\1\2`.
-    var plusRowLine = '\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:[ \\t]*\\{[^{}\\r\\n]*\\})?[ \\t\\r]*|' + rowAttributes + rowComment + ')(?:\\r\\n?|\\n)';
+    var plusRowLine = '\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:[ \\t]*\\{[^{}\\r\\n]*\\}|' + rowAttributes + ')[ \\t\\r]*|' + rowAttributes + rowComment + ')(?:\\r\\n?|\\n)';
     var plusRowAbove = '(?<=(?<![^\\r\\n])(?!' + plusRowSeparator + '(?<=\\|[ \\t\\r]*(?:\\r\\n?|\\n)[^\\r\\n]*(?:\\r\\n?|\\n)))'
         + '(?:()' + plusRowLine
         + '|(?<=(?<![^\\r\\n])[ \\t]*(?:' + plusListMarker + '|:)[ \\t]+[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n?|\\n)'
@@ -2659,7 +2659,7 @@
             // A row ends at its closing pipe, which no backslash escapes. A row attribute block and a
             // line comment may stand behind it (C2-B-166, C2-B-167). The comment is left out of the match: taking its
             // token back costs Prism a new pass for each row. So does a comment in a cell, and a row with both is left out.
-            pattern: new RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:[ \\t]*\\{[^{}\\r\\n]*\\})?[ \\t]*$(?![^\\r\\n])|'
+            pattern: new RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:[ \\t]*\\{[^{}\\r\\n]*\\}|' + rowAttributes + ')[ \\t]*$(?![^\\r\\n])|'
                 + rowAttributes + '(?=' + rowComment + '$(?![^\\r\\n]))(?<![ \\t]%%[^\\r\\n]*))', 'm'),
             greedy: true,
             inside: Object.assign({
@@ -2691,7 +2691,7 @@
                 'table-boundary': /\|/,
                 // Braced cell alignment leads the cell's attribute block, whose first part may be glued to it: `|={>} a |`, `|{>.num}1 |` (C2-B-182).
                 'attributes': [{
-                    pattern: new RegExp('(?<=(?<!\\\\)(?:\\\\\\\\)*\\|=?)\\{(?:[<>~](?:[\\^~v]|(?![\\^~v]))|\\?[\\^~v])(?:[ \\t]*' + cellAttrItem + '(?:[ \\t]+' + cellAttrItem + ')*)?[ \\t]*\\}'),
+                    pattern: new RegExp('(?<=(?<!\\\\)(?:\\\\\\\\)*\\|=?)\\{(?:[<>~](?:[\\^~v]|(?![\\^~v]))|\\?[\\^~v])(?:(?:[ \\t]+' + attrItem + ')*(?=[ \\t]*\\} )|(?:[ \\t]*' + cellAttrItem + '(?:[ \\t]+' + cellAttrItem + ')*)?)[ \\t]*\\}'),
                     greedy: true,
                     alias: 'attr-value',
                     inside: Object.assign({
@@ -4025,7 +4025,7 @@
         };
         quoteLine.inside = Object.assign(head, {
             'table': {
-                pattern: new RegExp('(^ )\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:\\{[^{}\\r\\n]*\\})?[ \\t]*|' + rowAttributes + rowComment + ')$(?![^\\r\\n])', 'm'),
+                pattern: new RegExp('(^ )\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:\\{[^{}\\r\\n]*\\}|' + rowAttributes + ')[ \\t]*|' + rowAttributes + rowComment + ')$(?![^\\r\\n])', 'm'),
                 lookbehind: true,
                 inside: Prism.languages.carve.table.inside,
             },

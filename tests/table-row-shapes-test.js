@@ -75,6 +75,11 @@ for (const [source, expected] of [
     ['| a | {.r}', [pipe, pipe]],
     ['|= a |= b | %% n', [pipe, pipe, pipe, comment('%% n')]],
     ['| a | {.r k="v"} %% n', [pipe, pipe, comment('%% n')]],
+    ['| a | {.-r}{#i} %% n', [pipe, pipe, comment('%% n')]],
+    ['| a | {:123456789 k=a{b} %% n', [pipe, pipe, comment('%% n')]],
+    ['| a | {k="}"} %% n', [pipe, pipe, comment('%% n')]],
+    ['| a | {.r}{#i}', [pipe, pipe]],
+    ['| a | %% see `b`', [pipe, pipe, comment('%% see `b`')]],
     // The parts of the block follow the mark with or without a space.
     ['|{>.c} a |', [pipe, align('>'), pipe]],
     ['|{>^.c} a |', [pipe, align('>^'), pipe]],
@@ -94,6 +99,7 @@ for (const [source, expected] of [
     ['|{>123} a |', [pipe, pipe]],
     ['|{>.c=1} a |', [pipe, pipe]],
     // A pipe in a quoted value ends the cell.
+    ['|{> k="`x|y`"} b |', [pipe, align('>'), pipe]],
     ['|{>k="x|y"} b |', [pipe, pipe, pipe]],
 ]) {
     assert.notEqual(cells(source).length, 0, source);
