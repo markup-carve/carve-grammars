@@ -106,8 +106,7 @@
     // The attribute blocks of a table row stand at most one space behind the pipe (C2-B-167).
     // A backtick there could close code that holds the pipe, so such a row stays text.
     var rowAttrItem = strictAttrItem.split('[^').join('[^`');
-    var rowAttrRun = '(?:\\{[ \\t]*' + rowAttrItem + '(?:[ \\t]+' + rowAttrItem + ')*[ \\t]*\\})+';
-    var rowAttributes = '(?: ?' + rowAttrRun + ')?';
+    var rowAttributes = '(?: ?(?:\\{[ \\t]*' + rowAttrItem + '(?:[ \\t]+' + rowAttrItem + ')*[ \\t]*\\})+)?';
     // Where the row has a backtick, one in the comment could close code that holds the pipe.
     var rowComment = '[ \\t]+%%(?![^|\\r\\n]*\\|)(?:[^`\\r\\n]*|(?<!`[^\\r\\n]*)[^\\r\\n]*)';
     // A LIST MARKER MAY BE GLUED TO AN ATTRIBUTE BLOCK (`-{#x} item`), so the
@@ -2662,13 +2661,14 @@
         'table': {
             // A row ends at its closing pipe, which no backslash escapes. A row attribute block and a
             // line comment may stand behind it (C2-B-166, C2-B-167). The comment is left out of the match: taking its
-            // token back costs Prism a new pass for each row. So does a comment in a cell, and a row with both is left out.
+            // token back costs Prism a new pass for each row. So does a comment in a cell (`%%` or `{%`),
+            // and a row with both is left out.
             pattern: new RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:[ \\t]*\\{[^{}\\r\\n]*\\})?[ \\t]*$(?![^\\r\\n])|'
-                + rowAttributes + '(?=(?:' + rowComment + '|[ \\t]*)$(?![^\\r\\n]))(?<![ \\t]%%[^\\r\\n]*))', 'm'),
+                + rowAttributes + '(?=(?:' + rowComment + '|[ \\t]*)$(?![^\\r\\n]))(?<!(?:[ \\t]%|\\{)%[^\\r\\n]*))', 'm'),
             greedy: true,
             inside: Object.assign({
                 // A row attribute block may stand a space after the closing pipe.
-                'row-attributes': { pattern: new RegExp('(\\|[ \\t]+)(?:\\{[^{}\\r\\n]*\\}|' + rowAttrRun + ')(?=[ \\t]*$)'), lookbehind: true, alias: 'attr-value', inside: attributes.inside },
+                'row-attributes': { pattern: /(\|[ \t]+)\{[^{}\r\n]*\}(?=[ \t]*$)/, lookbehind: true, alias: 'attr-value', inside: attributes.inside },
                 'code': /(?!)/,
                 'escape': /(?!)/,
                 // rowspan `^` / colspan `<` markers - must precede `punctuation`

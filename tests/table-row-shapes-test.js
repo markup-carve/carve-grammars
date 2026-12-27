@@ -134,7 +134,7 @@ for (const [row, hosts] of [['| a | {.r} %% n', true], ['| a |  {.c}', false], [
 }
 
 // The comment stays its own token, so a table of such rows costs Prism no pass per row.
-const time = (rows, source = '| a | b | %% n\n| a %% h | b | %% n\n| a %% h | b | {.r}{#i}\n'.repeat(rows / 3)) => {
+const time = (rows, source = '| a | b | %% n\n| a %% h | b | %% n\n| a {% h %} | b | {.r}{#i}\n'.repeat(rows / 3)) => {
     const { user } = process.cpuUsage();
     Prism.tokenize(source, Prism.languages.carve);
     return process.cpuUsage().user - user;
