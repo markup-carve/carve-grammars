@@ -72,6 +72,7 @@ function adaptGrammar(grammar, hljs, shared) {
     const headingCache = new Map();
     // An include of its own, not paragraph text.
     shared.standaloneInclude = (source, start, line) => INCLUDE_LINE.test(strip(line)) && !headingInParagraph(source, start);
+    shared.inParagraph = (source, start) => headingInParagraph(source, start);
     function headingInParagraph(source, offset) {
         ensureSource(source);
         if (source !== headingCacheSource) {
@@ -1036,8 +1037,8 @@ function isolateResumeMatchers(mode) {
 }(typeof globalThis !== 'undefined' ? globalThis : this, function (shared) {
     'use strict';
     /**
-     * @param {object} [hljs] - the highlight.js instance (unused, kept for the
-     *   standard language-definition signature).
+     * @param {object} [hljs] - the highlight.js instance, whose csv and
+     *   tsv languages are told the header row count of a table fence.
      * @returns {object} a highlight.js language definition.
      */
     return function carve(hljs) {
@@ -3503,6 +3504,34 @@ function isolateResumeMatchers(mode) {
         // A bare fence under a `.diff` attribute line.
         ...(key === 'diff' ? ['^(?<![^\\r\\n])[ \\t]*\\{[^{}\\n]*\\.diff(?![\\w-])[^{}\\n]*\\}[ \\t]*\\r?\\n[ \\t]*(?:`{3,}|~{3,})[ \\t]*'] : []),
     ].join('|');
+    // The header row count of the table fence whose opener line ends at `offset`,
+    // or undefined where the default stands (C2-B-209).
+    const TABLE_ATTRS_AT_END = new RegExp('(?:^|[^{}])(' + OPENER_ATTR_RUN + ')[ \\t]*$');
+    const TABLE_ATTR_LINE = new RegExp('^\\uFEFF?[ \\t]*((?:(?:[-*]|[0-9A-Za-z]*[.)]|:) +(?:\\[[ xX\\-_>\\/!?]\\] )?)*)(' + OPENER_ATTR_RUN + ')[ \\t]*$');
+    const headerRows = (input, offset) => {
+        const at = lineStartBefore(input, offset);
+        const runs = [TABLE_ATTRS_AT_END.exec(lineAt(input, at))?.[1] ?? ''];
+        const above = [];
+        let applies = false;
+        for (let line = previousLineStart(input, at); line !== -1; line = previousLineStart(input, line)) {
+            const text = lineAt(input, line);
+            if (COMMENT_ONLY_LINE.test(text)) continue;
+            const attrs = TABLE_ATTR_LINE.exec(text);
+            if (!attrs) {
+                // A `+` line attaches a block; other text above takes the attribute lines in.
+                applies ||= /^[ \t]*\+[ \t]*$/.test(text);
+                break;
+            }
+            above.unshift(attrs[2]);
+            applies = attrs[1] !== '' || !shared.inParagraph(input, line);
+            if (attrs[1]) break;
+        }
+        if (applies) runs.unshift(...above);
+        const items = [...runs.join('').matchAll(new RegExp(STRICT_ATTR_ITEM, 'g'))].map(([item]) => item);
+        if (!items.some((item) => /^table(?:=|$)/.test(item))) return undefined;
+        const count = /^header-rows=(["']?)([0-9]+)\1$/.exec(items.findLast((item) => item.startsWith('header-rows=')) ?? '');
+        return count ? Number(count[2]) : undefined;
+    };
     // The body starts at the opener's line end and ends at the newline before
     // the closer; an inner run that does not close it is payload.
     const fenceBody = (subLanguage) => ({
@@ -3513,6 +3542,12 @@ function isolateResumeMatchers(mode) {
         },
         // Without a language the payload is inert: it contains nothing.
         ...(subLanguage ? { subLanguage } : { contains: [] }),
+        ...(subLanguage === 'csv' || subLanguage === 'tsv' ? {
+            'on:begin': (m) => {
+                const language = hljs?.getLanguage?.(subLanguage);
+                if (language) language.headerRows = headerRows(m.input, m.index);
+            },
+        } : {}),
     });
     const FENCE_BODIES = [...Object.keys(FENCE_LANGUAGES).map(fenceBody), fenceBody(undefined)];
     const FENCE_INFO_LEAD = '(?<=' + OPENER_LINE + ')';

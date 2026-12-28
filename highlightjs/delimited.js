@@ -23,14 +23,24 @@
             var punctuation = { scope: 'operator', match: new RegExp(escaped) };
             var indent = { match: separator === ',' ? /^[ \t]+(?=")/ : /^ +(?=")/ };
             var field = { scope: 'string', match: new RegExp('[^' + escaped + '\\r\\n]+') };
-            return {
+            // The Carve grammar sets `headerRows` for the next text; without it one row is the header.
+            var rows = 1;
+            var definition = {
                 name: name,
                 aliases: [name.toLowerCase()],
                 contains: [
                     {
                         // A fence body starts at the opener's line end.
                         begin: /(?<![\s\S])(?:\r?\n)?(?=[\s\S])/,
-                        end: /$/,
+                        'on:begin': function (match, response) {
+                            rows = definition.headerRows === undefined ? 1 : definition.headerRows;
+                            definition.headerRows = undefined;
+                            if (rows === 0) response.ignoreMatch();
+                        },
+                        end: /\r\n?|\n|(?![\s\S])/,
+                        'on:end': function (match, response) {
+                            if (match[0] !== '' && --rows > 0) response.ignoreMatch();
+                        },
                         contains: [indent, quoted, punctuation, {
                             scope: 'attr',
                             match: new RegExp('[^' + escaped + '\\r\\n]+'),
@@ -42,6 +52,7 @@
                     field,
                 ],
             };
+            return definition;
         };
     }
     return { csv: language('CSV', ','), tsv: language('TSV', '\t') };
