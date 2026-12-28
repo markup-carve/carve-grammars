@@ -6,7 +6,7 @@ export function spanCount(value) {
 }
 
 /** The columns each cell of a loaded row takes with the marks of its `$spanPattern`. */
-export function markedColumns(pattern) {
+function markedColumns(pattern) {
     const columns = [];
     let run = false;
     for (const span of pattern) {
@@ -20,6 +20,35 @@ export function markedColumns(pattern) {
 /** The columns a cell is written with; `marked` is the number that loaded marks give it. */
 export function writtenColspan(colspan, marked = 1) {
     return Math.min(colspan, Math.max(WRITTEN_COLSPAN, marked));
+}
+
+/** Whether the row has its loaded cells with their loaded counts. */
+export function sameSpans({ carve, cells }) {
+    const counts = carve.$spanCounts;
+    if (!Array.isArray(counts)) return true;
+    return counts.length === cells.length && cells.every(({ attrs }, at) =>
+        counts[at][0] === spanCount(attrs?.colspan) && counts[at][1] === spanCount(attrs?.rowspan) && attrs?.carve?.$cellIndex === at);
+}
+
+/** Whether the row also has its loaded header cells. */
+export function sameCells(row) {
+    return sameSpans(row) && (!Array.isArray(row.carve.$spanCounts)
+        || row.cells.every((cell, at) => row.carve.$spanHeaders?.[at] === (cell.type === 'tableHeader')));
+}
+
+/**
+ * The counts above the limit, which the engine's writer limits and reports. Loaded marks give a count of any size while
+ * the spans of the table are the loaded ones: `marked` has their columns for each cell. With `countsOnly`, the counts
+ * stand without marks, which could not line up beside a cell that has none for its count.
+ */
+export function limitColumns(rows, sameRows) {
+    const spans = sameRows && rows.every(sameSpans);
+    const marked = rows.map(({ carve }) => (spans && Array.isArray(carve.$spanPattern) ? markedColumns(carve.$spanPattern) : []));
+    const limited = rows.some(({ cells }, index) => cells.some(({ attrs }, at) => {
+        const colspan = spanCount(attrs?.colspan);
+        return writtenColspan(colspan, marked[index][at]) < colspan;
+    }));
+    return { marked, limited, countsOnly: limited && !(sameRows && rows.every(sameCells)) };
 }
 
 /** The width of each row of `rows` ([colspan, rowspan] per cell), row spans from above included. */
@@ -47,6 +76,13 @@ export function paddingCells(missing) {
     const length = Math.min(missing, WRITTEN_COLSPAN);
     return Array.from({ length }, (_, at) => {
         const rest = at === length - 1 ? missing - at : 1;
-        return { type: 'tableCell', attrs: { carve: { $pad: true }, ...(rest > 1 ? { colspan: rest } : {}) }, content: [{ type: 'paragraph' }] };
+        const attrs = rest > 1 ? { carve: { $pad: true, $padColumns: rest }, colspan: rest } : { carve: { $pad: true } };
+        return { type: 'tableCell', attrs, content: [{ type: 'paragraph' }] };
     });
+}
+
+/** The columns of a padding cell that covers more than one; an edited count is a span. */
+export function paddingColumns(cell) {
+    const columns = cell.attrs?.carve?.$padColumns;
+    return columns !== undefined && columns === cell.attrs.colspan ? spanCount(columns) : 1;
 }

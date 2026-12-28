@@ -37,7 +37,13 @@ saves(doc([row(cell('a'), cell('b'))], { columns: columns(3) }), '| a | b |\n', 
 saves(doc([row(cell('a', HUGE, 2), cell('b')), row(cell('c'))]), `${wide}|${' |'.repeat(1000)} c |\n`, [COUNT], 'with a cut row span')
 saves(doc([row(cell('x', 3), cell('a', HUGE), cell('b')), row(cell('c', 1003), cell('d'))]),
     `| x | < | < ${wide}| c |${' < |'.repeat(999)} d |\n`,
-    ['/children/0/children/0/children/0/children/3/colspan', '/children/0/children/0/children/1/children/0/colspan'], 'beside other spans')
+    ['/children/0/children/0/children/0/children/1/colspan', '/children/0/children/0/children/1/children/0/colspan'], 'beside other spans')
+
+// The `^` cells of one column stand at one index of a valid tree, which a row without `<` cells would shift.
+const beside = doc([row(cell('a', 1001), cell('b', 1, 3)), row(cell('c', 1001)), row(cell('d', 1000), cell('e'))])
+engine.validateTree(proseMirrorToTree(beside))
+saves(beside, `| a |${' < |'.repeat(999)} b |\n| c |${' < |'.repeat(999)} ^ |\n| d |${' < |'.repeat(999)} ^ | e |\n`,
+    [COUNT, '/children/0/children/0/children/1/children/0/colspan'], 'beside a row span')
 
 // The tree keeps a count above the limit without marks.
 const saved = (pm) => {
@@ -59,9 +65,41 @@ assert.deepEqual(saved(doc([row(cell('a', 1000), cell('b'))])), [1001, 1001, 100
     const edited = structuredClone(pm)
     edited.content[0].content[0].content[0].content[0].content[0].text = 'A'
     saves(edited, source.replace('a', 'A'), [], 'edited text')
+    // A header toggle changes no span.
+    const toggled = structuredClone(pm)
+    toggled.content[0].content[0].content[1].type = 'tableHeader'
+    saves(toggled, source.replace('| b', '|= b'), [], 'toggled header')
     pm.content[0].content.push(row(cell('c')))
     assert.deepEqual(saved(pm), [1501, 2, 1500])
     saves(pm, `${wide}| c |\n`, ['/children/0/columns', COUNT], 'added row')
+}
+
+// An edit of a later row puts them out of date too.
+{
+    const pm = carveToProseMirror(`| a |${' < |'.repeat(1000)}\n| b | < | c |\n`, { engine })
+    pm.content[0].content[1].content[0].attrs.colspan = 1
+    saves(pm, `| a |${' < |'.repeat(999)}\n| b | c |\n`, ['/children/0/columns', COUNT], 'edit below')
+}
+
+// The last padding cell covers many columns, but a text in it is no merge, and a cell behind it adds none.
+{
+    const first = `|${' x |'.repeat(2001)}\n`
+    const pm = carveToProseMirror(`${first}| b |\n`, { engine })
+    const cells = pm.content[0].content[1].content
+    assert.equal(cells.length, 1001)
+    assert.equal(cells[1000].attrs.colspan, 1001)
+    const typed = structuredClone(pm)
+    typed.content[0].content[1].content[1000].content = cell('new').content
+    saves(typed, `${first}| b |${' |'.repeat(999)} new |\n`, [], 'text in the padding')
+    cells.push(cell('new'))
+    const [, last] = proseMirrorToTree(pm).children[0].children[0].children
+    assert.ok(last.children.every((each) => each.colspan === undefined && each.span === undefined))
+    assert.equal(last.children.length, 2001)
+    // A wide data table stays one.
+    const csv = `{table}\n\`\`\`csv\n${Array.from({ length: 1002 }, () => 'x').join()}\nb\n\`\`\`\n`
+    const data = carveToProseMirror(csv, { engine })
+    data.content[0].content[1].content.at(-1).content = cell('new').content
+    assert.match(serializeToCarve(data, { engine }), /^\{table[^}]*\}\n```csv\n[^]*\nb,+new\n```\n$/)
 }
 
 // A load keeps every count. A short row gets a limited number of padding cells, and the last one covers the rest.
