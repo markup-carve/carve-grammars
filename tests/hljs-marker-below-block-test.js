@@ -11,6 +11,9 @@ const shapes = [
     ['text\n= T', false], ['text\n# T', false], ['text\n{{ x.crv }}', false], ['text\n{.a}', false], ['text\n[r]: /u', false], ['text\n%% c\n= T', false],
     ['[^1]: n\n[r]: /u', true], ['[^1]: n\n*[A]: b', true], ['[^1]: n\n[r]: /u\n= T', true], ['[^1]: n\n{.a}', false], ['- | a |\n> q', false],
     ['> quote\n= T', false], ['[^1]: n\n= T', false], ['[^1]: n', false], ['text\n^ cap', false],
+    ['text\n- | a |', false], ['text\n- | a |\n- | b |', false], ['- | a |', true], ['text\n\n- | a |', true], ['- | a |\ntext\n- | b |', false],
+    ['text\n%% #region foo', true], ['text\n%% #endregion', true], ['%% c\ntext', false],
+    ['text\n> q\n^ cap', false], ['text\n> q\n> r\n^ cap', false], ['# T\n> q\n^ cap', true], ['> q\n\n^ cap', false], ['> q\n^ cap\n> r\n^ cap', true],
 ];
 for (const [above, opens] of shapes) {
     for (const marker of ['1.', 'b.', '-']) {
@@ -24,5 +27,9 @@ for (const [above, opens] of shapes) {
         assert.equal(item, opens, `engine: ${JSON.stringify(source)}`);
         assert.equal(hljs.highlight(source, { language: 'carve' }).value.includes(`hljs-bullet">${marker}</span> last`), opens, JSON.stringify(source));
     }
+}
+// Long runs neither overflow the stack nor lose the reading at their end.
+for (const [above, opens] of [['- | a |\nx\n'.repeat(5000), false], ['> q\n^ c\n'.repeat(5000), true], [`text\n${'- | a |\n'.repeat(5000)}`, false]]) {
+    assert.equal(hljs.highlight(`${above}- last`, { language: 'carve' }).value.endsWith('hljs-bullet">-</span> last'), opens);
 }
 console.log(`List markers below a block: ${shapes.length * 3} shapes`);

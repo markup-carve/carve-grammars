@@ -5386,7 +5386,12 @@ function spanRowReader() {
     const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + marker + ')[ \\t]*)*(?=[|+])');
     const markers = RegExp(marker, 'g');
     const comment = /^\uFEFF?[ \t]*(?:>[ \t]*)*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
-    const cellHead = /^(=(?=[ \t{|<>?~]|$))?(?:(?:[<~>][\^~v]?|\?[\^~v])(?=[ {]))?(?:\{[^{}]*\})?/;
+    const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
+    const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + block + ')*');
+    const rowEnd = RegExp('^[ \\t]*(?:' + block + '[ \\t]*)*(?:%%[^|]*)?$');
+    const attributes = RegExp('^(\\uFEFF?[ \\t]*(?:>[ \\t]*)*)((?:' + marker + ' +)*)(?:' + block + '[ \\t]*)+$');
+    // Text above the attribute lines takes them into its paragraph.
+    const opensBlock = /^\uFEFF?[ \t]*(?:>[ \t]*)*(?:$|(?:#{1,6}|={1,6}) |:::|`{3,}|~{3,}|\+[ \t]*$|\|.*\|)/;
     const readRow = (line, start) => {
         const prefix = rowPrefix.exec(line);
         if (!prefix) return null;
@@ -5401,22 +5406,58 @@ function spanRowReader() {
             const content = text.slice(head.length).trim();
             cells.push({ header, content, at: start + from + text.indexOf(content, head.length) });
             from = index + 1;
+            // A pipe in a value of the row's attributes ends no cell.
+            if (/[ \t{%]/.test(line[from] ?? ' ') && rowEnd.test(line.slice(from))) break;
         }
-        if (!cells.length || !/^[ \t]*(?:\{[^{}]*\}[ \t]*)*(?:%%.*)?$/.test(line.slice(from))) return null;
+        if (!cells.length || !rowEnd.test(line.slice(from))) return null;
         return {
             cells, first, quotes: prefix[0].replace(markers, '').split('>').length, continues: line[first] === '+',
             item: items.at(-1)?.index ?? -1, opensItem: items.length > 0, joined: new Set(), open: [],
         };
     };
-    const join = (row, above) => {
-        if (above && (row.opensItem || row.quotes !== above.quotes || row.first <= above.item)) above = null;
+    // The number of head rows that the attribute lines above the table declare (C2-B-186, C2-B-210).
+    const headRows = (text, start, quotes) => {
+        const runs = [];
+        for (let end = start; end > 0;) {
+            end -= text[end - 1] === '\n' && text[end - 2] === '\r' ? 2 : 1;
+            let at = end;
+            while (at > 0 && text[at - 1] !== '\n' && text[at - 1] !== '\r') at--;
+            const line = text.slice(at, end);
+            end = at;
+            if (comment.test(line)) continue;
+            const attrs = attributes.exec(line);
+            if (!attrs || attrs[1].split('>').length !== quotes) {
+                if (!opensBlock.test(line)) return undefined;
+                break;
+            }
+            runs.unshift(line.slice(attrs[1].length + attrs[2].length));
+            if (attrs[2]) break;
+        }
+        const items = runs.join('').match(/(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s{}"'])+/g) ?? [];
+        const count = /^header-rows(?:=(["']?)(\d*)\1)?$/.exec(items.filter((item) => /^header-rows(?:=|$)/.test(item)).pop() ?? '');
+        return count ? Number(count[2] || 1) : undefined;
+    };
+    const join = (row, above, text, start) => {
+        if (above && (above.text || row.opensItem || row.quotes !== above.quotes || row.first <= above.item)) above = null;
         if (above) row.item = above.item;
         if (row.continues) {
+            // Without a row above it the line is paragraph text.
+            row.text = !above;
             row.head = above?.head;
-            row.open = row.cells.map((cell, i) => above?.open[i] ?? true).concat(above?.open.slice(row.cells.length) ?? []);
+            row.index = above?.index ?? 0;
+            row.headRows = above?.headRows;
+            // Shared with the row above, as a copy per line would grow with the square of the table.
+            row.open = above?.open ?? [];
+            row.cells.forEach((cell, i) => { row.open[i] ??= true; });
             return;
         }
-        row.head = row.cells.every((cell) => cell.header) && (!above || above.head);
+        row.index = above ? above.index + 1 : 0;
+        row.headRows = above ? above.headRows : row.opensItem ? undefined : headRows(text, start, row.quotes);
+        // A mark that joins adds no cell to the row (C2-B-174).
+        const joins = ({ content }, i) => (content === '^' && above?.open[i]) || (content === '<' && i > 0);
+        row.head = row.headRows === undefined
+            ? (!above || above.head) && row.cells.some((cell) => cell.header) && row.cells.every((cell, i) => cell.header || joins(cell, i))
+            : row.index < row.headRows;
         row.cells.forEach(({ content, at }, i) => {
             row.open[i] = true;
             if (content === '^' && above?.open[i] && above.head === row.head) row.joined.add(at);
@@ -5447,7 +5488,7 @@ function spanRowReader() {
             while (at > 0 && text[at - 1] !== '\n' && text[at - 1] !== '\r') at--;
         }
         for (const [at, next] of pending.reverse()) {
-            join(next, row);
+            join(next, row, text, at);
             rows.set(at, next);
             row = next;
         }

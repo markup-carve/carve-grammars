@@ -33,6 +33,18 @@ const byColumn = [
     ['| a |\n| ^ | ^ |', 1], ['| a | < |\n| ^ | ^ |', 0], ['| a | < |\n| ^ | b |', 0], ['|= a |= b |\n| ^ | c |', 0], ['|= a | b |\n| ^ | c |', 1],
     ['| a | b |\n| ^ | < |\n| ^ | ^ |', 3], ['| a | b |\n| c |\n| d | ^ |', 0], ['> | ^ |\n> | ^ |', 1], ['> | a |\n| ^ |', 0], ['| a |\n+ b | c |\n| x | ^ |', 1],
     ['| a |\n{.x}\n| ^ |', 0], ['> > | a |\n> | ^ |', 0],
+    // An alignment mark outside braces is text or a span mark (C2-B-171, C2-B-182).
+    ['|a|< |\n|^|^|', 0], ['|= a |= b |\n|< ^ | c |', 0], ['|a|{.x k="}"}<|\n|^|^|', 0],
+    // A mark that joins adds no cell to a head row (C2-B-174).
+    ['|= a |= b |\n| ^ |= c |', 1], ['|= a |= b |\n| ^ | ^ |', 0], ['|= a |= b |\n|= c | < |\n| ^ | ^ |', 0], ['|= a |= b |\n| ^ |= c |\n| ^ | d |', 1],
+    // The declared head decides over the header cells (C2-B-186, C2-B-210).
+    ['{header-rows=0}\n|= a |\n| ^ |', 1], ['{header-rows=1}\n| a |\n| ^ |\n| ^ |', 1], ['{.x header-rows}\n| a |\n| ^ |', 0], ['{header-rows="2"}\n{.x}\n%% c\n| a |\n+ b |\n| ^ |\n| ^ |', 1],
+    ['{header-rows=x}\n|= a |\n| ^ |', 0], ['{header-rows=1 header-rows=0}\n|= a |\n| ^ |', 1], ['{title="header-rows=0"}\n|= a |\n| ^ |', 0], ['> {header-rows=0}\n> |= a |\n> | ^ |', 1],
+    ['{header-rows=0}\n\n|= a |\n| ^ |', 0], ['text\n{header-rows=0}\n|= a |\n| ^ |', 0], ['# T\n{header-rows=0}\n|= a |\n| ^ |', 1],
+    // The attributes of a row may hold pipes and braces in quotes.
+    ['| a | {title="x|y"}\n| ^ |', 1], ['| a |{k="}"}\n| ^ |', 1], ['| a | {title="x|y"} %% c\n| ^ |', 1], ['| a | {title="x|y"} | b |\n| ^ | c | ^ |', 2],
+    // A continuation row without a row above it is text.
+    ['+ a |\n| ^ |', 0],
 ];
 const onMarkerLines = [
     ['- | ^ |', 0], ['- | a |\n  | ^ |', 1], ['- | a |\n| ^ |', 0], ['- | a |\n- | ^ |', 0], ['- [ ] | a |\n  | ^ |', 1],
@@ -53,7 +65,7 @@ const time = (run, source) => {
     return process.cpuUsage().user - start;
 };
 for (const [name, run] of Object.entries(exact)) {
-    const documents = (size) => [`| a |\n${'| ^ |\n'.repeat(size)}`, `|${' a |'.repeat(size)}\n|${' ^ |'.repeat(size)}`];
+    const documents = (size) => [`| a |\n${'| ^ |\n'.repeat(size)}`, `|${' a |'.repeat(size)}\n|${' ^ |'.repeat(size)}`, `|${' a |'.repeat(size)}\n${'+ b |\n'.repeat(size)}| ^ |`];
     documents(100).forEach(run);
     documents(1000).forEach((source, i) => {
         const small = Math.min(time(run, source), time(run, `${source} `));

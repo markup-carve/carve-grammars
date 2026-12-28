@@ -16,9 +16,11 @@ for (const row of ['| a | b |', '|= a |= b |', '|=< a |> b |', '| *a* | `b|c` | 
     }
 }
 // Text that only looks like a row stays text.
-for (const source of ['text\n- | a | b |', '> | a', '> \\| a | b |', '- a | b |', '- `| a |`', '> ::: |\n> x', '-| a |', '>| a |']) {
+for (const source of ['text\n- | a | b |', '> | a', '> \\| a | b |', '- a | b |', '- `| a |`', '> ::: |\n> x', '-| a |', '>| a |', 'text\n> | a |', '> text\n> - | a |', '- x\n> | a |', '- > q\n> | a |']) {
     assert.ok(!/hljs-table-/.test(run(source)), source);
 }
+// A quote behind an item marker goes on at the item's indent.
+assert.deepEqual(marks('- > q\n  > | a | b |'), marks('| a | b |'));
 // The quote goes on below a cell with an open code or emphasis run, and a cell keeps its tag.
 assert.match(run('> | `a | *b |\n> x'), /<span class="hljs-quote">&gt; x<\/span>$/);
 assert.match(run('> | #tag |'), /hljs-symbol">#tag</);

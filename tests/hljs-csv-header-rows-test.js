@@ -35,6 +35,8 @@ for (const [source, expected] of [
     [fence('{table header-rows=0}\n', ' {header-rows=2}'), 'HHd'],
     [fence('{table header-rows=0 header-rows=2}\n'), 'HHd'],
     [fence('{table}{header-rows=2}\n'), 'HHd'],
+    [fence('{table header-rows=0}\n', ' {header-rows}'), 'Hdd'],
+    [fence('{table header-rows=2 header-rows=x}\n'), 'Hdd'],
     [fence('{header-rows=0 table}\n{header-rows=2}\n'), 'HHd'],
     [fence('{table header-rows=2}\n%% note\n'), 'HHd'],
     [fence('# H\n{table header-rows=2}\n'), 'HHd'],
