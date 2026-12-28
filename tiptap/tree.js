@@ -8,6 +8,7 @@
  * `$`-prefixed keys of `carve` are the kit's own bookkeeping; no tree field starts with `$`.
  */
 
+import { gridWidths, markedColumns, paddingCells, spanCount, writtenColspan } from './table-columns.js';
 import { explicitHeader, placeTableRows } from './table-headers.js';
 import { isUrlAllowed } from './url-policy.js';
 
@@ -635,9 +636,7 @@ function loadTable(node, state) {
     }
     // ProseMirror tables are rectangular: short rows get marked padding cells, which the way back drops while empty.
     for (const [index, row] of rows.entries()) {
-        for (let column = widths[index]; column < width; column++) {
-            row.content.push({ type: 'tableCell', attrs: { carve: { $pad: true } }, content: [{ ...PLACEHOLDER }] });
-        }
+        row.content.push(...paddingCells(width - widths[index]));
     }
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
@@ -690,27 +689,6 @@ function trimCells(table) {
 function needsDataTable(cell) {
     const inlines = (cell.children ?? []).flatMap((child) => child.type === 'cell_paragraph' ? child.children ?? [] : []);
     return /^[ \t]|\n/.test(textSource(inlines[0])) || /[ \t]$/.test(textSource(inlines[inlines.length - 1]));
-}
-
-/** The width of each row of `rows` ([colspan, rowspan] per cell), row spans from above included. */
-function gridWidths(rows) {
-    const below = [];
-    return rows.map((cells) => {
-        const taken = below.map((count) => count > 0);
-        let column = 0;
-        for (const [colspan, rowspan] of cells) {
-            while (taken[column]) column++;
-            for (let offset = 0; offset < colspan; offset++) {
-                if (rowspan > 1) below[column + offset] = Math.max(below[column + offset] ?? 0, rowspan);
-                taken[column + offset] = true;
-            }
-            column += colspan;
-        }
-        // Without the columns whose row spans ended above.
-        const width = Math.max(column, taken.lastIndexOf(true) + 1);
-        for (let index = 0; index < below.length; index++) below[index] = Math.max(0, (below[index] ?? 0) - 1);
-        return width;
-    });
 }
 
 function loadCell(cell, state) {
@@ -1585,7 +1563,7 @@ function saveTable(pm, ctx, ptr) {
     const rowsOf = sections.map(() => []);
     const sameRows = placed.length === carve.$rowCount && placed.every((row, at) =>
         row.carve.$rowIndex === at && row.carve.$section === carve.$rowSections?.[at]);
-    const width = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx, sameRows);
+    const { width, limited } = spanRows(placed, carve.$bareSpans === true, rowsOf, ctx, sameRows);
     ctx.dataTable = dataTable;
     const children = [];
     for (const [index, section] of sections.entries()) {
@@ -1599,7 +1577,8 @@ function saveTable(pm, ctx, ptr) {
         children.push({ ...treeFields(section), type: section.type, children: rows });
     }
     const node = { type: 'table', ...treeFields(carve), children };
-    const columns = Array.isArray(node.columns) ? node.columns.slice(0, width) : [];
+    // The listed columns stay beside a count above the limit, and the writer reports them.
+    const columns = Array.isArray(node.columns) ? node.columns.slice(0, limited ? undefined : width) : [];
     while (columns.length < width) columns.push({ type: 'table_column' });
     node.columns = columns;
     if (carve.$explicitHeader === true) ctx.explicit?.add(node);
@@ -1610,15 +1589,11 @@ function saveTable(pm, ctx, ptr) {
     return node;
 }
 
-function spanCount(value) {
-    return Number.isInteger(value) && value > 1 ? value : 1;
-}
-
 const COLSPAN_MARK = { type: 'table_cell', header: false, span: 'colspan', children: [] };
 const ROWSPAN_MARK = { type: 'table_cell', header: false, span: 'rowspan', children: [] };
 
 /**
- * Saves the rows into `rowsOf`; returns the width of the widest row. A span becomes the cell's counts and the mark
+ * Saves the rows into `rowsOf`; returns the width of the widest row, and whether a count is above the limit. A span becomes the cell's counts and the mark
  * cells it covers (C2-B-172 to C2-B-174): a row span stops at the end of its group, and a cell that spans both ways
  * keeps its columns, since a `^` below a cell of more than one column joins nothing. Empty cells stand where the
  * rest of a cut span was, so the cells beside it keep their columns.
@@ -1627,6 +1602,7 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
     let below = [];
     let cut = [];
     let width = 0;
+    let limited = false;
     let precedingUnchanged = sameRows;
     const ends = [];
     for (let index = placed.length - 1; index >= 0; index--) {
@@ -1636,6 +1612,8 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
         const unchanged = spanGeometryUnchanged(row);
         const preserve = precedingUnchanged && unchanged;
         const rowBare = bare || preserve;
+        const pattern = preserve && Array.isArray(row.carve.$spanPattern) ? row.carve.$spanPattern : null;
+        const marked = markedColumns(pattern ?? []);
         precedingUnchanged &&= unchanged;
         if (index > 0 && placed[index - 1].section !== row.section) below = [];
         const left = ends[index] - index;
@@ -1652,15 +1630,19 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
         for (const [at, pmCell] of row.cells.entries()) {
             covered();
             const cell = saveCell(pmCell, ctx, row.cellPtrs[at]);
-            const colspan = spanCount(pmCell.attrs?.colspan);
+            const count = spanCount(pmCell.attrs?.colspan);
+            // The writer limits and reports a count that no marks give (C2-W-145), so such a cell gets none here.
+            const colspan = writtenColspan(count, marked[at]);
+            const marks = !rowBare && colspan === count;
+            limited ||= colspan < count;
             const full = spanCount(pmCell.attrs?.rowspan);
             let rowspan = Math.min(full, left);
             if (colspan > 1 && rowspan > 1 && !rowBare) rowspan = 1;
             if (!rowBare && full > rowspan) for (let offset = 0; offset < colspan; offset++) cut[column + offset] = full;
-            if (colspan > 1) cell.colspan = colspan;
+            if (colspan > 1) cell.colspan = count;
             if (rowspan > 1) cell.rowspan = rowspan;
             cells.push(cell);
-            for (let offset = 1; offset < colspan; offset++) if (!rowBare) cells.push({ ...COLSPAN_MARK });
+            for (let offset = 1; offset < colspan; offset++) if (marks) cells.push({ ...COLSPAN_MARK });
             for (let offset = 0; offset < colspan; offset++) if (rowspan > 1) below[column + offset] = rowspan;
             column += colspan;
         }
@@ -1669,12 +1651,10 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
         below = below.map((count) => Math.max(0, (count ?? 0) - 1));
         cut = cut.map((count) => Math.max(0, (count ?? 0) - 1));
         if (Array.isArray(row.carve.$before)) rowsOf[row.section].push(...row.carve.$before);
-        const pattern = row.carve.$spanPattern;
-        const saved = preserve && Array.isArray(pattern)
-            ? restoreSpanPattern(pattern, cells) : cells;
+        const saved = pattern === null ? cells : restoreSpanPattern(pattern, cells);
         rowsOf[row.section].push(tag({ type: 'table_row', ...treeFields(row.carve), children: saved }, ctx, row.ptr));
     }
-    return width;
+    return { width, limited };
 }
 
 function spanGeometryUnchanged(row) {
