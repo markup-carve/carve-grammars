@@ -21,6 +21,8 @@ for (const source of ['text\n- | a | b |', '> | a', '> \\| a | b |', '- a | b |'
 }
 // A quote behind an item marker goes on at the item's indent.
 assert.deepEqual(marks('- > q\n  > | a | b |'), marks('| a | b |'));
+// A quote below an item that holds a table opens a table of its own.
+for (const above of ['- | c |', '1. | c |', '- > | c |']) assert.deepEqual(marks(`${above}\n> | a |`), marks(`${above}\n\n> | a |`), above);
 // The quote goes on below a cell with an open code or emphasis run, and a cell keeps its tag.
 assert.match(run('> | `a | *b |\n> x'), /<span class="hljs-quote">&gt; x<\/span>$/);
 assert.match(run('> | #tag |'), /hljs-symbol">#tag</);

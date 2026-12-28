@@ -14,6 +14,7 @@ const shapes = [
     ['text\n- | a |', false], ['text\n- | a |\n- | b |', false], ['- | a |', true], ['text\n\n- | a |', true], ['- | a |\ntext\n- | b |', false],
     ['text\n%% #region foo', true], ['text\n%% #endregion', true], ['%% c\ntext', false],
     ['text\n> q\n^ cap', false], ['text\n> q\n> r\n^ cap', false], ['# T\n> q\n^ cap', true], ['> q\n\n^ cap', false], ['> q\n^ cap\n> r\n^ cap', true],
+    ['- | a |\n>', true], ['> q\n>', true], ['text\n>', false], ['text\n> q\n>', false], ['- | a |\n> x', false],
 ];
 for (const [above, opens] of shapes) {
     for (const marker of ['1.', 'b.', '-']) {
@@ -28,6 +29,16 @@ for (const [above, opens] of shapes) {
         assert.equal(hljs.highlight(source, { language: 'carve' }).value.includes(`hljs-bullet">${marker}</span> last`), opens, JSON.stringify(source));
     }
 }
+// The text of the quotes above does not push out what is known of the document.
+const quotes = (size) => Array.from({ length: size }, (_, i) => `> - q${i}\n> - | a |\n^ cap\n- z\n`).join('\n');
+const time = (source) => {
+    const start = process.cpuUsage().user;
+    hljs.highlight(source, { language: 'carve' });
+    return process.cpuUsage().user - start;
+};
+time(quotes(100));
+const small = Math.min(time(quotes(300)), time(quotes(300)));
+assert.ok(Math.min(time(quotes(2400)), time(quotes(2400))) < small * 8 * 3 + 50000, 'quotes with captions: not linear');
 // Long runs neither overflow the stack nor lose the reading at their end.
 for (const [above, opens] of [['- | a |\nx\n'.repeat(5000), false], ['> q\n^ c\n'.repeat(5000), true], [`text\n${'- | a |\n'.repeat(5000)}`, false]]) {
     assert.equal(hljs.highlight(`${above}- last`, { language: 'carve' }).value.endsWith('hljs-bullet">-</span> last'), opens);

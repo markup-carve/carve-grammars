@@ -5389,9 +5389,11 @@ function spanRowReader() {
     const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
     const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + block + ')*');
     const rowEnd = RegExp('^[ \\t]*(?:' + block + '[ \\t]*)*(?:%%[^|]*)?$');
-    const attributes = RegExp('^(\\uFEFF?[ \\t]*(?:>[ \\t]*)*)((?:' + marker + ' +)*)(?:' + block + '[ \\t]*)+$');
-    // Text above the attribute lines takes them into its paragraph.
-    const opensBlock = /^\uFEFF?[ \t]*(?:>[ \t]*)*(?:$|(?:#{1,6}|={1,6}) |:::|`{3,}|~{3,}|\+[ \t]*$|\|.*\|)/;
+    const attribute = '(?:[.#][\\w-]+|:[\\w-]*|[A-Za-z_][\\w-]*(?:=(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^\\s"\'{}|\\\\]+))?)';
+    const attributes = RegExp('^(\\uFEFF?[ \\t]*(?:>[ \\t]*)*)((?:(?:' + marker + '|:) +)*)(?:\\{ *' + attribute + '(?:[ \\t]+' + attribute + ')* *\\})+[ \\t]*$');
+    // Text above the attribute lines takes them into its paragraph, also behind lines that interrupt none.
+    const opensBlock = /^\uFEFF?[ \t]*(?:>[ \t]*)*(?:$|:::|`{3,}|~{3,}|%{3,}|\*{3,}[ \t]*$|%%[ \t]*#(?:region|endregion)\b|\+[ \t]*$|\|.*\|[ \t]*(?:\{[^{}]*\}[ \t]*)*$)/;
+    const interruptsNone = /^\uFEFF?[ \t]*(?:>[ \t]*)*(?:(?:#{1,6}|={1,6}|::) +\S|\*\[[^\]]+\]: +\S|\[(?!\^)[^\]]+\]: +\S|\{\$[^}]*\}: +\S|\{\{ .*\}\}[ \t]*$)/;
     const readRow = (line, start) => {
         const prefix = rowPrefix.exec(line);
         if (!prefix) return null;
@@ -5418,6 +5420,7 @@ function spanRowReader() {
     // The number of head rows that the attribute lines above the table declare (C2-B-186, C2-B-210).
     const headRows = (text, start, quotes) => {
         const runs = [];
+        let passed = false;
         for (let end = start; end > 0;) {
             end -= text[end - 1] === '\n' && text[end - 2] === '\r' ? 2 : 1;
             let at = end;
@@ -5425,7 +5428,13 @@ function spanRowReader() {
             const line = text.slice(at, end);
             end = at;
             if (comment.test(line)) continue;
+            if (interruptsNone.test(line)) {
+                if (!runs.length) return undefined;
+                passed = true;
+                continue;
+            }
             const attrs = attributes.exec(line);
+            if (passed && attrs) continue;
             if (!attrs || attrs[1].split('>').length !== quotes) {
                 if (!opensBlock.test(line)) return undefined;
                 break;

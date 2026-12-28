@@ -41,6 +41,8 @@ const byColumn = [
     ['{header-rows=0}\n|= a |\n| ^ |', 1], ['{header-rows=1}\n| a |\n| ^ |\n| ^ |', 1], ['{.x header-rows}\n| a |\n| ^ |', 0], ['{header-rows="2"}\n{.x}\n%% c\n| a |\n+ b |\n| ^ |\n| ^ |', 1],
     ['{header-rows=x}\n|= a |\n| ^ |', 0], ['{header-rows=1 header-rows=0}\n|= a |\n| ^ |', 1], ['{title="header-rows=0"}\n|= a |\n| ^ |', 0], ['> {header-rows=0}\n> |= a |\n> | ^ |', 1],
     ['{header-rows=0}\n\n|= a |\n| ^ |', 0], ['text\n{header-rows=0}\n|= a |\n| ^ |', 0], ['# T\n{header-rows=0}\n|= a |\n| ^ |', 1],
+    ['[r]: /u\n{header-rows=2}\n|= a |\n| ^ |', 1], ['*[AB]: abbr\n{header-rows=2}\n|= a |\n| ^ |', 1], ['{{ inc.crv }}\n{header-rows=2}\n|= a |\n| ^ |', 1], ['***\n{header-rows=2}\n|= a |\n| ^ |', 1],
+    ['text\n# T\n{header-rows=2}\n|= a |\n| ^ |', 0], ['{header-rows=2} {.b}\n|= a |\n| ^ |', 0], ['{header-rows=2 "x"}\n|= a |\n| ^ |', 0], [':: t\n:  {header-rows=2}\n   |= a |\n   | ^ |', 1],
     // The attributes of a row may hold pipes and braces in quotes.
     ['| a | {title="x|y"}\n| ^ |', 1], ['| a |{k="}"}\n| ^ |', 1], ['| a | {title="x|y"} %% c\n| ^ |', 1], ['| a | {title="x|y"} | b |\n| ^ | c | ^ |', 2],
     // A continuation row without a row above it is text.

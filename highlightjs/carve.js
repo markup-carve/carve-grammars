@@ -591,9 +591,11 @@ function spanRowReader() {
     const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
     const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + block + ')*');
     const rowEnd = RegExp('^[ \\t]*(?:' + block + '[ \\t]*)*(?:%%[^|]*)?$');
-    const attributes = RegExp('^(\\uFEFF?[ \\t]*(?:>[ \\t]*)*)((?:' + marker + ' +)*)(?:' + block + '[ \\t]*)+$');
-    // Text above the attribute lines takes them into its paragraph.
-    const opensBlock = /^\uFEFF?[ \t]*(?:>[ \t]*)*(?:$|(?:#{1,6}|={1,6}) |:::|`{3,}|~{3,}|\+[ \t]*$|\|.*\|)/;
+    const attribute = '(?:[.#][\\w-]+|:[\\w-]*|[A-Za-z_][\\w-]*(?:=(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^\\s"\'{}|\\\\]+))?)';
+    const attributes = RegExp('^(\\uFEFF?[ \\t]*(?:>[ \\t]*)*)((?:(?:' + marker + '|:) +)*)(?:\\{ *' + attribute + '(?:[ \\t]+' + attribute + ')* *\\})+[ \\t]*$');
+    // Text above the attribute lines takes them into its paragraph, also behind lines that interrupt none.
+    const opensBlock = /^\uFEFF?[ \t]*(?:>[ \t]*)*(?:$|:::|`{3,}|~{3,}|%{3,}|\*{3,}[ \t]*$|%%[ \t]*#(?:region|endregion)\b|\+[ \t]*$|\|.*\|[ \t]*(?:\{[^{}]*\}[ \t]*)*$)/;
+    const interruptsNone = /^\uFEFF?[ \t]*(?:>[ \t]*)*(?:(?:#{1,6}|={1,6}|::) +\S|\*\[[^\]]+\]: +\S|\[(?!\^)[^\]]+\]: +\S|\{\$[^}]*\}: +\S|\{\{ .*\}\}[ \t]*$)/;
     const readRow = (line, start) => {
         const prefix = rowPrefix.exec(line);
         if (!prefix) return null;
@@ -620,6 +622,7 @@ function spanRowReader() {
     // The number of head rows that the attribute lines above the table declare (C2-B-186, C2-B-210).
     const headRows = (text, start, quotes) => {
         const runs = [];
+        let passed = false;
         for (let end = start; end > 0;) {
             end -= text[end - 1] === '\n' && text[end - 2] === '\r' ? 2 : 1;
             let at = end;
@@ -627,7 +630,13 @@ function spanRowReader() {
             const line = text.slice(at, end);
             end = at;
             if (comment.test(line)) continue;
+            if (interruptsNone.test(line)) {
+                if (!runs.length) return undefined;
+                passed = true;
+                continue;
+            }
             const attrs = attributes.exec(line);
+            if (passed && attrs) continue;
             if (!attrs || attrs[1].split('>').length !== quotes) {
                 if (!opensBlock.test(line)) return undefined;
                 break;
@@ -2792,12 +2801,16 @@ function isolateResumeMatchers(mode) {
         return LIST_ITEM_LINE.test(line) ? 'item' : 'text';
     };
     const LINE_MEMO = new Map();
+    // The joined text of a quote has a memo of its own, so that it pushes out no document's.
+    const QUOTE_MEMO = new Map();
+    let quoteText;
     const memoFor = (input) => {
-        let memo = LINE_MEMO.get(input);
+        const memos = input === quoteText ? QUOTE_MEMO : LINE_MEMO;
+        let memo = memos.get(input);
         if (!memo) {
             memo = new Map();
-            LINE_MEMO.set(input, memo);
-            if (LINE_MEMO.size > 4) LINE_MEMO.delete(LINE_MEMO.keys().next().value);
+            memos.set(input, memo);
+            if (memos.size > 4) memos.delete(memos.keys().next().value);
         }
         return memo;
     };
@@ -2884,20 +2897,31 @@ function isolateResumeMatchers(mode) {
         const above = previousLineStart(input, start);
         return above === -1 || lineKind(lineAt(input, above)) === 'blank';
     };
+    const BARE_QUOTE = /^\uFEFF?[ \t]*(?:>[ \t]*)+$/;
+    // A quote line without text ends the paragraph above it, unless it is lazy text itself.
+    const bareQuoteIsText = (input, start) => {
+        const memo = memoFor(input);
+        let at = previousLineStart(input, start);
+        for (; at !== -1 && QUOTE_LINE.test(lineAt(input, at)); at = previousLineStart(input, at)) {
+            if (memo.has('k' + at) && BARE_QUOTE.test(lineAt(input, at))) return memo.get('k' + at) === 'text';
+        }
+        return at !== -1 && ['text', 'item'].includes(kindAt(input, at));
+    };
     // A caption and a table row behind a marker end a paragraph unless they are part of its
     // text. These lines are read from the top down: a long run needs no deep recursion.
+    const settled = (line) => ITEM_WITH_ROW.test(line) || CAPTION_LINE.test(line) || BARE_QUOTE.test(line);
     const settleLine = (input, at) => {
         const memo = memoFor(input);
         const lines = [];
         for (let start = at; start !== -1; start = previousLineStart(input, start)) {
             const line = lineAt(input, start);
-            const row = ITEM_WITH_ROW.test(line);
-            if (!row && !CAPTION_LINE.test(line)) continue;
+            if (!settled(line)) continue;
             if (memo.has('k' + start)) break;
-            lines.push([start, row]);
+            lines.push([start, line]);
         }
-        for (const [start, row] of lines.reverse()) {
-            const text = row ? markerIsParagraphText({ input, index: start }) : blankAbove(input, start) || !captionHost(input, start) || quoteAboveIsText(input, start);
+        for (const [start, line] of lines.reverse()) {
+            const text = BARE_QUOTE.test(line) ? bareQuoteIsText(input, start)
+                : ITEM_WITH_ROW.test(line) ? markerIsParagraphText({ input, index: start }) : blankAbove(input, start) || !captionHost(input, start) || quoteAboveIsText(input, start);
             memo.set('k' + start, text ? 'text' : 'boundary');
         }
         return memo.get('k' + at);
@@ -2912,7 +2936,7 @@ function isolateResumeMatchers(mode) {
                 break;
             }
             const line = lineAt(input, at);
-            if (CAPTION_LINE.test(line) || ITEM_WITH_ROW.test(line)) {
+            if (settled(line)) {
                 kind = settleLine(input, at);
                 break;
             }
@@ -2965,6 +2989,7 @@ function isolateResumeMatchers(mode) {
             lines.unshift(strip(line));
         }
         const input = lines.join('\n');
+        quoteText = input;
         return markerIsParagraphText({ input, index: input.length - own.length });
     };
 
@@ -5457,13 +5482,15 @@ function isolateResumeMatchers(mode) {
         const blank = /^\uFEFF?[ \t]*(?:>[ \t]*)*$/;
         const commentOnly = /^\uFEFF?[ \t]*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
         const boundary = /^\uFEFF?[ \t]*(?:#{1,6}(?: |$)|={1,6} |`{3,}|:{3,}|%{3,}|%%[ \t]*#(?:region|endregion)\b|(?:\*{3,}|-{3,}|_{3,})[ \t]*$|\|.*\||\{[^{}]*\}[ \t]*$|\[\^?[^\]]+\]:(?: |$)|\*\[[A-Za-z0-9]+\]:|\^ |:: |\+[ \t]*$)/;
+        const rowBehindMarkers = new RegExp('^\\uFEFF?' + MARKER_LINE_PREFIX + '(?:> ?)*\\|.*\\|(?:\\{[^{}]*\\})?[ \\t]*$');
         // The first line of the paragraph that the line at `at` would continue, or null.
         const paragraphHead = (input, at) => {
             let head = null;
             for (let line = previousLine(input, at), n = 0; line !== -1 && n < 64; line = previousLine(input, line), n++) {
                 const text = lineAt(input, line);
                 if (commentOnly.test(text)) continue;
-                if (blank.test(text) || boundary.test(text) || shared.standaloneInclude(input, line, text)) {
+                if (blank.test(text) || boundary.test(text) || shared.standaloneInclude(input, line, text)
+                    || (rowBehindMarkers.test(text) && !markerIsParagraphText({ input, index: line }))) {
                     // An indented line under a heading, caption or term continues that label (C2-B-234).
                     if (head !== null && /^[ \t]/.test(head) && /^\uFEFF?[ \t]*(?:#{1,6} |={1,6} |\^ |:: )/.test(text)) return null;
                     break;
