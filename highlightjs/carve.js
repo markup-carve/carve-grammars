@@ -2806,13 +2806,13 @@ function isolateResumeMatchers(mode) {
             }
             path.push(at);
             const above = previousLineStart(input, at);
-            const aboveKind = above === -1 ? 'blank' : lineKind(lineAt(input, above));
+            const aboveKind = above === -1 ? 'blank' : kindAt(input, above);
             if (aboveKind === 'blank' || aboveKind === 'boundary') {
                 const line = lineAt(input, at);
                 let attach = above;
                 while (attach !== -1 && /^[ \t]*\{[^{}]*\}[ \t]*$/.test(lineAt(input, attach))) attach = previousLineStart(input, attach);
                 // A description body holds its paragraph like an item does.
-                kind = lineKind(line) === 'text' && !/^\uFEFF?[ \t]/.test(line)
+                kind = (lineKind(line) === 'text' || FOOTNOTE_LINE.test(line)) && !/^\uFEFF?[ \t]/.test(line)
                     && !(/^\uFEFF?: /.test(line) && termAbove(input, at))
                     && !(attach !== -1 && /^\+[ \t]*$/.test(lineAt(input, attach)));
                 break;
@@ -2822,11 +2822,48 @@ function isolateResumeMatchers(mode) {
         for (const line of path) memo.set(line, kind);
         return kind;
     };
+    // The kind of the line at `at`, read with the lines above it: a heading, include,
+    // attribute, term or definition line does not interrupt a paragraph (C2-B-024, C2-B-091),
+    // and a caption or a snippet definition leaves none open.
+    const NEVER_INTERRUPTS = /^\uFEFF?(?:(?:#{1,6}|={1,6}|::) +\S|\{|\[(?!\^)|\*\[|%%(?!%))/;
+    const FOOTNOTE_LINE = /^\uFEFF?\[\^[^\]\r\n]+\]: +\S/;
+    const SNIPPET_LINE = /^\uFEFF?\{\$[^\r\n]*\}: +\S/;
+    // It ends the note above it, whose text it does not continue.
+    const DEFINITION_LINE = /^\uFEFF?(?:\[(?!\^)[^\]\r\n]+\]|\*\[[^\]\r\n]+\]): +\S/;
+    const ITEM_WITH_ROW = new RegExp('^\\uFEFF?' + MARKER_LINE_PREFIX + '\\|.*\\|(?:\\{[^{}]*\\})?[ \\t]*$');
+    const kindAt = (input, at) => {
+        const memo = memoFor(input);
+        const path = [];
+        let kind = 'boundary';
+        for (; at !== -1; at = previousLineStart(input, at)) {
+            if (memo.has('k' + at)) {
+                kind = memo.get('k' + at);
+                break;
+            }
+            path.push(at);
+            const line = lineAt(input, at);
+            if (/^\uFEFF?\^ +\S/.test(line) && captionHost(input, at)) break;
+            if (NEVER_INTERRUPTS.test(line) && (lineKind(line) === 'boundary' || SNIPPET_LINE.test(line))) continue;
+            kind = FOOTNOTE_LINE.test(line) ? 'text' : ITEM_WITH_ROW.test(line) ? 'boundary' : lineKind(line);
+            if (FOOTNOTE_LINE.test(line)) {
+                const definition = path.findLastIndex((start) => DEFINITION_LINE.test(lineAt(input, start)));
+                if (definition !== -1) {
+                    path.forEach((start, i) => memo.set('k' + start, i <= definition ? 'boundary' : 'text'));
+                    return 'boundary';
+                }
+            }
+            // Indented text may continue a label.
+            if (path.length > 1 && (kind === 'blank' || (kind === 'text' && /^\uFEFF?[ \t]/.test(line)))) kind = 'boundary';
+            break;
+        }
+        for (const line of path) memo.set('k' + line, kind);
+        return kind;
+    };
     // A marker line continues an open paragraph that no list item holds.
     const markerIsParagraphText = (m) => {
         const above = previousLineStart(m.input, m.index);
         if (above === -1) return false;
-        const kind = lineKind(lineAt(m.input, above));
+        const kind = kindAt(m.input, above);
         return kind !== 'blank' && kind !== 'boundary' && outsideAnyItem(m.input, above);
     };
     // A quoted marker line asks the same of the quote's content: the quoted
