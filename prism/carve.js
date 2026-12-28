@@ -5374,3 +5374,110 @@ if (Prism?.languages.carve) {
     Prism.languages.crv = Prism.languages.carve;
     Prism.languages.carvemd = Prism.languages.carve;
 }
+
+/*
+ * C2-B-172, C2-B-173: a `^` cell joins the cell above it in the same table head
+ * or body, unless a `<` joined that one to its neighbor. The reader returns the
+ * row of the line at `start`, where `joined` holds the offsets of the `^` marks
+ * that join, or null. Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ */
+function spanRowReader() {
+    const marker = '(?:[-*]|\\d+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})[.)]|\\.)(?:\\{[^{}]*\\})?(?= )(?: +\\[[ xX\\-_>\\/!?]\\](?= ))?';
+    const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + marker + ')[ \\t]*)*(?=[|+])');
+    const markers = RegExp(marker, 'g');
+    const comment = /^\uFEFF?[ \t]*(?:>[ \t]*)*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
+    const cellHead = /^(=(?=[ \t{|<>?~]|$))?(?:(?:[<~>][\^~v]?|\?[\^~v])(?=[ {]))?(?:\{[^{}]*\})?/;
+    const readRow = (line, start) => {
+        const prefix = rowPrefix.exec(line);
+        if (!prefix) return null;
+        const first = prefix[0].length;
+        const items = [...prefix[0].matchAll(markers)];
+        const cells = [];
+        let from = first + 1;
+        for (const { 0: part, index } of line.matchAll(/\\.|(?<!`)(`+)(?!`)(?:.*?[^`])?\1(?!`)|`+|\|/g)) {
+            if (part !== '|' || index <= first) continue;
+            const text = line.slice(from, index);
+            const [head, header] = cellHead.exec(text);
+            const content = text.slice(head.length).trim();
+            cells.push({ header, content, at: start + from + text.indexOf(content, head.length) });
+            from = index + 1;
+        }
+        if (!cells.length || !/^[ \t]*(?:\{[^{}]*\}[ \t]*)*(?:%%.*)?$/.test(line.slice(from))) return null;
+        return {
+            cells, first, quotes: prefix[0].replace(markers, '').split('>').length, continues: line[first] === '+',
+            item: items.at(-1)?.index ?? -1, opensItem: items.length > 0, joined: new Set(), open: [],
+        };
+    };
+    const join = (row, above) => {
+        if (above && (row.opensItem || row.quotes !== above.quotes || row.first <= above.item)) above = null;
+        if (above) row.item = above.item;
+        if (row.continues) {
+            row.head = above?.head;
+            row.open = row.cells.map((cell, i) => above?.open[i] ?? true).concat(above?.open.slice(row.cells.length) ?? []);
+            return;
+        }
+        row.head = row.cells.every((cell) => cell.header) && (!above || above.head);
+        row.cells.forEach(({ content, at }, i) => {
+            row.open[i] = true;
+            if (content === '^' && above?.open[i] && above.head === row.head) row.joined.add(at);
+            else if (content === '<' && i > 0 && !row.joined.has(row.cells[i - 1].at)) row.open[i - 1] = row.open[i] = false;
+        });
+    };
+    let source;
+    const rows = new Map();
+    return (text, start) => {
+        if (text !== source) {
+            source = text;
+            rows.clear();
+        }
+        const pending = [];
+        let row = null;
+        for (let at = start; ;) {
+            if (rows.has(at)) {
+                row = rows.get(at);
+                break;
+            }
+            let end = at;
+            while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end++;
+            const line = text.slice(at, end);
+            const read = readRow(line, at);
+            if (read) pending.push([at, read]);
+            if (at === 0 || read?.opensItem || (!read && !(pending.length && comment.test(line)))) break;
+            at -= text[at - 1] === '\n' && text[at - 2] === '\r' ? 2 : 1;
+            while (at > 0 && text[at - 1] !== '\n' && text[at - 1] !== '\r') at--;
+        }
+        for (const [at, next] of pending.reverse()) {
+            join(next, row);
+            rows.set(at, next);
+            row = next;
+        }
+        return row;
+    };
+}
+
+if (Prism?.languages.carve) {
+    const carve = Prism.languages.carve;
+    const readSpanRow = spanRowReader();
+    // The rules see one row at a time, so the marks that join nothing are read with the whole document.
+    Prism.hooks.add('after-tokenize', (env) => {
+        if (env.grammar !== carve || !/\|[ \t]*\^[ \t]*\|/.test(env.code)) return;
+        let offset = 0;
+        let start = 0;
+        const visit = (tokens) => tokens.forEach((token, i) => {
+            const text = typeof token === 'string' ? token : token.content;
+            if (Array.isArray(text)) {
+                visit(text);
+                return;
+            }
+            if (typeof text !== 'string') {
+                visit([text]);
+                return;
+            }
+            if (token.type === 'table-span' && text.endsWith('^') && !(readSpanRow(env.code, start)?.joined.has(offset + text.length - 1) ?? true)) tokens[i] = text;
+            const lineEnd = Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r'));
+            offset += text.length;
+            if (lineEnd !== -1) start = offset - text.length + lineEnd + 1;
+        });
+        visit(env.tokens);
+    });
+}
