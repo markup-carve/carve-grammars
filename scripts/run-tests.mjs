@@ -33,6 +33,7 @@ for (const file of [
     'tests/hljs-crlf-run-time-test.js',
     'tests/first-column-span-mark-test.js',
     'tests/table-row-marks-test.js',
+    'tests/hljs-container-table-test.js',
     'tests/hljs-csv-header-test.js',
     'tests/hljs-csv-open-quote-test.js',
     'tests/hljs-csv-header-rows-test.js',

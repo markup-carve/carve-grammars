@@ -4314,6 +4314,9 @@ function isolateResumeMatchers(mode) {
     const CELL_ATTR_ITEM = STRICT_ATTR_ITEM.split('\\\\\\n]').join('\\\\\\n|]');
     const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;
     const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
+    // A row on a quote line or a list marker line, whose prefix belongs to the modes before it.
+    const ROW_IN_QUOTE = '(?=\\|)(?<=' + QUOTE_MARKER_BEFORE_FENCE + '[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?)';
+    const ROW_ON_MARKER_LINE = '(?=\\|)(?<=' + LIST_MARKER_BEFORE_BLOCK + ')';
     const readSpanRow = spanRowReader();
     let spanLine = { start: 0, end: -1 };
     const tableSpan = (m) => {
@@ -4327,16 +4330,16 @@ function isolateResumeMatchers(mode) {
         const text = row && (m[0].endsWith('^') ? !row.joined.has(mark) : row.cells[0].at === mark);
         m.rule.scope = text ? undefined : 'table-span';
     };
-    const tableRow = (header) => ({
+    const tableRow = (header, start = ROW_START) => ({
         begin: header
             ? [
                 // The adapted grammar replaces the last part, so the closing pipe is asserted here.
-                new RegExp(ROW_START + '(?=\\|=' + ROW_REST + ')'),
+                new RegExp(start + '(?=\\|=' + ROW_REST + ')'),
                 /\|/,
                 /=/,
                 /(?:[<~>][\^~v]?|\?[\^~v])?(?= |\{)/,
             ]
-            : new RegExp(ROW_START + '\\|(?=' + ROW_REST + ')'),
+            : new RegExp(start + '\\|(?=' + ROW_REST + ')'),
         beginScope: header ? { 2: 'table-boundary', 3: 'table-header', 4: 'table-alignment' } : 'table-boundary',
         end: [/\||(?=\n(?![ \t]*\+(?:\\.|[^\\\n])*\|[ \t]*$(?![^\r\n])))/, new RegExp('(?:' + ROW_ATTRS + '(?=[ \\t]+%%|[ \\t]*$(?![^\\r\\n]))|[ \\t]*\\{[^}\\n]*\\})?'), /(?:[ \t]+(?=%%))?/, /(?:(?<=[ \t])%%[^|\r\n]*)?/, /[ \t]*$(?![^\r\n])/],
         endScope: { 1: 'table-boundary', 2: 'meta', 4: 'comment' },
@@ -4370,6 +4373,14 @@ function isolateResumeMatchers(mode) {
     });
     const TABLE_HEADER_ROW = tableRow(true);
     const TABLE_ROW = tableRow(false);
+    const ROWS_ON_MARKER_LINE = [true, false].map((header) => tableRow(header, ROW_ON_MARKER_LINE));
+    for (const row of ROWS_ON_MARKER_LINE) {
+        row['on:begin'] = (m, resp) => {
+            if (markerIsParagraphText({ input: m.input, index: lineStartBefore(m.input, m.index) })) resp.ignoreMatch();
+        };
+    }
+    const ROWS_IN_QUOTE = [true, false].map((header) => tableRow(header, ROW_IN_QUOTE));
+    BLOCKQUOTE.contains.unshift(...ROWS_IN_QUOTE);
 
     // Captions: ^ caption text
     //
@@ -4705,7 +4716,7 @@ function isolateResumeMatchers(mode) {
         { begin: /\{(?=([*/_~=^,+\-#%])(?!(?:\\.|[^\\\n|])*?\1\}))/, relevance: 0 },
         ...LINE_INLINE.slice(2),
     ];
-    for (const row of [TABLE_HEADER_ROW, TABLE_ROW, TABLE_CONTINUATION_ROW]) {
+    for (const row of [TABLE_HEADER_ROW, TABLE_ROW, TABLE_CONTINUATION_ROW, ...ROWS_ON_MARKER_LINE, ...ROWS_IN_QUOTE]) {
         row.contains.splice(row.contains.length - 1, 0, ...CELL_INLINE);
         // Math and literal sigils ahead of the cell's code span (C2-B-169).
         row.contains.unshift(...ONE_LINE_VERBATIM.filter((mode) => mode !== ONE_LINE_VERBATIM.at(-1)));
@@ -5115,6 +5126,7 @@ function isolateResumeMatchers(mode) {
         TABLE_CONTINUATION_ROW,
         TABLE_HEADER_ROW,
         TABLE_ROW,
+        ...ROWS_ON_MARKER_LINE,
         QUOTED_LINE_BLOCK,  // Must be before BLOCKQUOTE (both match `> ::: |`)
         BLOCKQUOTE,
         CAPTION,
@@ -5425,6 +5437,12 @@ function isolateResumeMatchers(mode) {
         BLOCKQUOTE.contains.splice(sink, 0, ...inline);
         const content = BLOCKQUOTE.contains.find((mode) => mode.contains?.some((child) => child.begin?.source === '(?<=[ \\t])%%'));
         content.contains.push(...inline.slice(ONE_LINE_VERBATIM.length + 4));
+        // Rows in a list or quote keep the attributes, tags and symbols their lines have.
+        for (const row of [...ROWS_ON_MARKER_LINE, ...ROWS_IN_QUOTE]) {
+            row.contains.splice(row.contains.indexOf(CELL_INLINE[0]), 0, RAW_FORMAT, DELIMITED_COMMENT, ATTRIBUTE_EMPTY,
+                SPAN_ATTRIBUTE, ATTRIBUTE, ATTRIBUTE_UNATTACHED, TAG, SYMBOL);
+        }
+        for (const row of ROWS_IN_QUOTE) row.contains = row.contains.map(lineBound);
     }
 
     // A definition's value reads as a quoted line's text does, bounded by its

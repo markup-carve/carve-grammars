@@ -31,13 +31,15 @@ const everywhere = [
 ];
 const byColumn = [
     ['| a |\n| ^ | ^ |', 1], ['| a | < |\n| ^ | ^ |', 0], ['| a | < |\n| ^ | b |', 0], ['|= a |= b |\n| ^ | c |', 0], ['|= a | b |\n| ^ | c |', 1],
-    ['| a | b |\n| ^ | < |\n| ^ | ^ |', 3], ['| a | b |\n| c |\n| d | ^ |', 0], ['> | a |\n| ^ |', 0], ['| a |\n+ b | c |\n| x | ^ |', 1],
+    ['| a | b |\n| ^ | < |\n| ^ | ^ |', 3], ['| a | b |\n| c |\n| d | ^ |', 0], ['> | ^ |\n> | ^ |', 1], ['> | a |\n| ^ |', 0], ['| a |\n+ b | c |\n| x | ^ |', 1],
     ['| a |\n{.x}\n| ^ |', 0], ['> > | a |\n> | ^ |', 0],
 ];
 const onMarkerLines = [
     ['- | ^ |', 0], ['- | a |\n  | ^ |', 1], ['- | a |\n| ^ |', 0], ['- | a |\n- | ^ |', 0], ['- [ ] | a |\n  | ^ |', 1],
 ];
-for (const [shapes, engines] of [[everywhere, { ...exact, ...textMate }], [byColumn, exact], [onMarkerLines, exact]]) {
+// Prism reads no row there.
+const inItemsOfQuotes = [['> - | a |\n>   | ^ |', 1], ['- > | a |\n  > | ^ |', 1]];
+for (const [shapes, engines] of [[everywhere, { ...exact, ...textMate }], [byColumn, exact], [onMarkerLines, exact], [inItemsOfQuotes, { 'highlight.js': exact['highlight.js'] }]]) {
     for (const [source, marks] of shapes) {
         assert.equal(joined(source), marks, `engine: ${JSON.stringify(source)}`);
         for (const [name, found] of Object.entries(engines)) assert.equal(found(source), marks, `${name}: ${JSON.stringify(source)}`);
@@ -59,4 +61,4 @@ for (const [name, run] of Object.entries(exact)) {
         assert.ok(Math.min(time(run, large), time(run, `${large} `)) < small * 8 * 4 + 50000, `${name}: not linear`);
     });
 }
-console.log(`Row span marks: ${everywhere.length + byColumn.length + onMarkerLines.length} shapes`);
+console.log(`Row span marks: ${everywhere.length + byColumn.length + onMarkerLines.length + inItemsOfQuotes.length} shapes`);
