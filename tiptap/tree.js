@@ -8,7 +8,7 @@
  * `$`-prefixed keys of `carve` are the kit's own bookkeeping; no tree field starts with `$`.
  */
 
-import { gridWidths, limitColumns, paddingCells, paddingColumns, sameCells, spanCount, writtenColspan } from './table-columns.js';
+import { gridWidths, limitColumns, padRows, sameCells, spanCount, unpadded, writtenColspan } from './table-columns.js';
 import { explicitHeader, placeTableRows } from './table-headers.js';
 import { isUrlAllowed } from './url-policy.js';
 
@@ -634,10 +634,7 @@ function loadTable(node, state) {
         if (explicit) atom.attrs.carve.$explicitHeader = true;
         return atom;
     }
-    // ProseMirror tables are rectangular: short rows get marked padding cells, which the way back drops while empty.
-    for (const [index, row] of rows.entries()) {
-        row.content.push(...paddingCells(width - widths[index]));
-    }
+    padRows(rows, widths);
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
     // Without the source, a cell with such a space or a line feed tells: no other table can hold it.
@@ -1547,13 +1544,11 @@ function saveTable(pm, ctx, ptr) {
         // Only the padding behind the last written cell goes: in between, it keeps the cells after it in their column.
         // The commands pass over padding, so an alignment it still has from an earlier text is out of date.
         const kept = [...cells.slice(0, cells.findLastIndex((cell) => !padding(cell)) + 1).entries()]
-            .flatMap(([index, cell]) => {
-                const columns = paddingColumns(cell);
-                const { colspan, ...attrs } = cell.attrs ?? {};
-                if (!padding(cell)) return [[index, columns > 1 ? { ...cell, attrs } : cell]];
+            .map(([index, cell]) => {
+                const single = unpadded(cell);
+                if (!padding(cell)) return [index, single];
                 const { align, ...carve } = carveOf(cell);
-                const single = { ...cell, attrs: { ...(columns > 1 ? attrs : cell.attrs), carve } };
-                return Array.from({ length: writtenColspan(columns) }, () => [index, single]);
+                return [index, { ...single, attrs: { ...single.attrs, carve } }];
             });
         return {
             carve: carveOf(row),
@@ -1633,7 +1628,7 @@ function spanRows(placed, bare, rowsOf, ctx, sameRows) {
             covered();
             const cell = saveCell(pmCell, ctx, row.cellPtrs[at]);
             const count = spanCount(pmCell.attrs?.colspan);
-            const colspan = writtenColspan(count, marked[index][at]);
+            const colspan = writtenColspan(count, marked[index]?.[at]);
             const full = spanCount(pmCell.attrs?.rowspan);
             let rowspan = Math.min(full, left);
             if (colspan > 1 && rowspan > 1 && !rowBare) rowspan = 1;

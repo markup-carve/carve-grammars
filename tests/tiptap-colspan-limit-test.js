@@ -81,21 +81,24 @@ assert.deepEqual(saved(doc([row(cell('a', 1000), cell('b'))])), [1001, 1001, 100
     saves(pm, `| a |${' < |'.repeat(999)}\n| b | c |\n`, ['/children/0/columns', COUNT], 'edit below')
 }
 
-// The last padding cell covers many columns, but a text in it is no merge, and a cell behind it adds none.
+// The columns of cells and marks each have a padding cell; only those of a limited count share one.
 {
-    const first = `|${' x |'.repeat(2001)}\n`
+    const first = `|${' x |'.repeat(3001)}\n`
     const pm = carveToProseMirror(`${first}| b |\n`, { engine })
     const cells = pm.content[0].content[1].content
-    assert.equal(cells.length, 1001)
-    assert.equal(cells[1000].attrs.colspan, 1001)
-    const typed = structuredClone(pm)
-    typed.content[0].content[1].content[1000].content = cell('new').content
-    saves(typed, `${first}| b |${' |'.repeat(999)} new |\n`, [], 'text in the padding')
-    cells.push(cell('new'))
-    const [, last] = proseMirrorToTree(pm).children[0].children[0].children
-    assert.ok(last.children.every((each) => each.colspan === undefined && each.span === undefined))
-    assert.equal(last.children.length, 2001)
-    // A wide data table stays one.
+    assert.equal(cells.length, 3001)
+    cells[3000].content = cell('new').content
+    saves(pm, `${first}| b |${' |'.repeat(2999)} new |\n`, [], 'text in the padding')
+
+    const counted = treeToProseMirror(proseMirrorToTree(doc([row(cell('a', 1500), cell('b')), row(cell('c'))], { $bareSpans: true })))
+    const last = counted.content[0].content[1].content.at(-1)
+    assert.equal(last.attrs.colspan, 501)
+    // A column command changes the count.
+    last.attrs.colspan = 502
+    last.content = cell('new').content
+    const saved = proseMirrorToTree(counted).children[0].children[0].children[1].children
+    assert.equal(saved.length, 1001)
+    assert.equal(saved.at(-1).colspan, undefined)
     const csv = `{table}\n\`\`\`csv\n${Array.from({ length: 1002 }, () => 'x').join()}\nb\n\`\`\`\n`
     const data = carveToProseMirror(csv, { engine })
     data.content[0].content[1].content.at(-1).content = cell('new').content
