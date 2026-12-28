@@ -16,7 +16,8 @@
             var quoted = {
                 scope: 'string',
                 begin: new RegExp('(?<=^' + (separator === ',' ? '[ \\t]*' : ' *') + '|' + escaped + ')"'),
-                end: /"(?!")/,
+                // The text's end closes it too: the next fence starts anew.
+                end: /"(?!")|(?![\s\S])/,
                 contains: [{ scope: 'char.escape', match: /""/ }],
             };
             var punctuation = { scope: 'operator', match: new RegExp(escaped) };
