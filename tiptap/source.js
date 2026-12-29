@@ -1,6 +1,6 @@
 import { restoreHeaders } from './table-headers.js';
 import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror, withRole } from './tree.js';
-import { cellBreakEntries } from './cell-breaks.js';
+import { cellBreakEntries, fitCellBreaks } from './cell-breaks.js';
 import { RUN_LAYOUT, holdsList, itemStarts, listShapes, markerLayouts, numberedMarkers } from './edited-markers.js';
 
 function requireEngine(engine, names) {
@@ -92,10 +92,10 @@ function stringOffsets(source) {
     return map;
 }
 
-/** Writer layout that names the data tables, the fenced quotes and the line breaks in cells among `children`, or null without one. */
-function formatLayout(formats, children, version = 2) {
+/** Writer layout that names the data tables, the fenced quotes and the line breaks in cells among `children`, or null without one. `wraps`: the writer needs a layout for those breaks. */
+function formatLayout(formats, children, wraps, version = 2) {
     const nodes = formatsIn(children, formats).map(([path, format]) => ({ path: `/children${path}`, ...(format === 'fenced' ? { fenced: true } : { sourceFormat: format }), startOffset: 0, endOffset: 0, blankLinesBefore: 0, blankLinesAfter: 0 }));
-    const breaks = cellBreakEntries(children, formats);
+    const breaks = wraps ? cellBreakEntries(children, formats) : [];
     if (breaks.length > 0) return { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes: mergedEntries([...nodes, ...breaks]) };
     return nodes.length > 0 ? { version, encoding: 'utf-8', source: '', lineEndings: 'lf', bom: false, nodes } : null;
 }
@@ -132,14 +132,14 @@ function mergedEntries(nodes) {
 }
 
 /** `engine` with a `write` that keeps the CSV or TSV tables and fenced quotes of `formats`, which the tree alone does not tell from others, and line breaks in cells. */
-function keepingFormats(engine, formats) {
+function keepingFormats(engine, formats, wraps) {
     return overriding(engine, { write(document, settings) {
         if (settings?.layout?.[RUN_LAYOUT] === true) {
-            const own = formatLayout(formats, document.children, engine.LAYOUT_VERSION);
+            const own = formatLayout(formats, document.children, wraps, engine.LAYOUT_VERSION);
             const nodes = own === null ? settings.layout.nodes : [...settings.layout.nodes, ...own.nodes.map((entry) => ({ ...entry, own: true }))];
             return engine.write(document, { ...settings, layout: { ...settings.layout, nodes: mergedEntries(nodes) } });
         }
-        const layout = settings?.layout === undefined ? formatLayout(formats, document.children, engine.LAYOUT_VERSION) : null;
+        const layout = settings?.layout === undefined ? formatLayout(formats, document.children, wraps, engine.LAYOUT_VERSION) : null;
         const tables = layout?.nodes.filter((entry) => entry.fenced === undefined) ?? [];
         const layouts = layout === null ? [] : tables.length === 0 || tables.length === layout.nodes.length ? [layout] : [layout, { ...layout, nodes: tables }];
         for (const layout of layouts) {
@@ -848,7 +848,8 @@ export function serializeToCarve(doc, options = {}) {
     const { tree, origins } = proseMirrorToTreeWithOrigins(doc, { mapping: options.mapping, explicit, formats, loaded });
     const settings = { ...options, loaded, renamed: new Map() };
     tightenLists(tree);
-    const engine = formats.size > 0 || cellBreakEntries(tree.children, formats).length > 0 ? keepingFormats(given, formats) : given;
+    const wraps = fitCellBreaks(tree, given);
+    const engine = formats.size > 0 || wraps ? keepingFormats(given, formats, wraps) : given;
     if (explicit.size) {
         const writer = overriding(engine, { write(document, settings) {
             const write = () => engine.write(document, settings);

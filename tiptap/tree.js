@@ -1846,8 +1846,9 @@ function edgeSoftBreaksDropped(entries) {
 }
 
 /** A mark that is one thing in the document: a note, a citation, or a span others can refer to. */
-function isWholeMark(mark) {
-    return ['carveInlineFootnote', 'carveInlineExtension'].includes(mark.type) || typeof mark.attrs?.carve?.attrs?.id === 'string';
+export function isWholeMark(mark) {
+    // The type of an editor mark is an object, that of a JSON mark its name.
+    return ['carveInlineFootnote', 'carveInlineExtension'].includes(mark.type.name ?? mark.type) || typeof mark.attrs?.carve?.attrs?.id === 'string';
 }
 
 function saveInlines(content, ctx, base, textblock = false) {

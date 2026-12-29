@@ -19,6 +19,61 @@ function wrapsOf(cell, path) {
     return wraps;
 }
 
+const PROBE = [{ type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: [{ type: 'table_row', children: [
+    { type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children: [{ type: 'text', value: 'a' }, { type: 'hard_break' }, { type: 'text', value: 'b' }] }] },
+] }] }] }];
+
+/** Whether the writer of `engine` spells a line break in a cell without a layout. Such an engine reads no space behind the break, an older one does (C2-B-184). */
+function writesCellBreaks(engine, astVersion) {
+    try {
+        engine.write({ type: 'document', astVersion, children: structuredClone(PROBE) });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+const blankText = (node) => node.type === 'text' && /^[ \t]*$/.test(node.value);
+
+/**
+ * Gives the content behind each hard break in the cells of `tree` the form its continuation row reads back as in
+ * `engine`: with one space before it, or none. Returns whether the writer needs a layout for these breaks.
+ */
+export function fitCellBreaks(tree, engine) {
+    // Asked only for a tree with such a break.
+    let joined;
+    const visit = (node) => {
+        if (node === null || typeof node !== 'object' || !Array.isArray(node.children)) return;
+        if (node.type !== 'cell_paragraph') {
+            node.children.forEach(visit);
+            return;
+        }
+        const last = node.children.findLastIndex((child) => !blankText(child));
+        const out = [];
+        let behind = false;
+        for (const [at, child] of node.children.entries()) {
+            let next = child;
+            if (behind) {
+                // Spaces alone are no content, so they get no row.
+                if (at > last) break;
+                if (child.type === 'text') {
+                    const value = child.value.replace(/^[ \t]+/, '');
+                    if (value === '') continue;
+                    next = value === child.value ? child : { ...child, value };
+                }
+                joined ??= !writesCellBreaks(engine, tree.astVersion);
+                if (joined && next.type === 'text') next = { ...next, value: ` ${next.value}` };
+                else if (joined) out.push({ type: 'text', value: ' ' });
+            }
+            out.push(next);
+            behind = next.type === 'hard_break';
+        }
+        node.children = out;
+    };
+    visit(tree);
+    return joined === true;
+}
+
 /** Layout entries for the line breaks in the cells of the pipe tables in `children`. `formats` names the CSV and TSV tables. */
 export function cellBreakEntries(children, formats) {
     const entries = [];

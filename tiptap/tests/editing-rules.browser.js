@@ -65,7 +65,8 @@ for (const source of ['| X |\n', '|= X |\n', '::: note "X"\nBody\n:::\n', ':: X\
         commands.toggleHeading({ level: 2 });
         commands.toggleBulletList();
         commands.toggleCodeBlock();
-    });
+    // A cell takes both line breaks, the other lines none.
+    }, /^\|/.test(source) ? source.replace('X |', 'X\\ |\n+ \\  |') : source);
     check(source, ({ select, paste, commands }) => {
         select('X', true);
         paste('<p>Hello</p><p>World</p>');

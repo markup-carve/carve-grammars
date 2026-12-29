@@ -28,7 +28,7 @@ With `source`:
 - An unedited document returns `source` byte for byte.
 - After an edit, the top-level blocks the edit did not touch keep their original text. The carve-js writer writes the changed blocks. A top-level code block or div keeps the length of its opening fence. A fenced quote stays fenced, and a CSV or TSV table keeps its format unless an edit put something in it that only a pipe table can hold. Both need a document loaded with `carveToProseMirror`: a parsed tree given to `treeToProseMirror` does not say how a block was written. If the spliced result does not read back as the writer's own output, the kit returns the writer's output for the whole tree instead.
 
-Without `source`, `serializeToCarve` returns the writer's output. When the writer cannot spell an edited tree, the engine's `CarveWriteError` is thrown, for example for a line break inside bold text in a table cell.
+Without `source`, `serializeToCarve` returns the writer's output. When the writer cannot spell an edited tree, the engine's `CarveWriteError` is thrown, for example for JSON with a line break inside bold text in a table cell.
 
 ## Host supplied node identities
 
@@ -104,7 +104,7 @@ editor.commands.updateAttributes('carveRawBlock', { value: '<hr>' })
 
 The line of a figure that holds its image or display formula takes no text and no marks. Typing beside the image starts a paragraph before or behind the figure.
 
-The kit refuses edits that Carve cannot hold, such as a new line break in a table cell, a caption, a block title or a definition term, or a letter typed directly before a symbol, a mention, a tag or an inline extension, which would turn it into text. A line break that a loaded table cell has stays, on its continuation row. The kit keeps attributes, ids and task states when lists and quotes are lifted, joined or split. `CarveKit.configure({ editingRules: false })` turns these rules off, along with `alignColumn` and the live labels; the host then has to keep the document writable itself. Backspace and Delete at the edge of a tab panel or a footnote do not join it with the next one.
+The kit refuses edits that Carve cannot hold, such as a new line break in a caption, a block title or a definition term, or a letter typed directly before a symbol, a mention, a tag or an inline extension, which would turn it into text. Shift+Enter in a table cell adds a line break, which a save writes as a continuation row (`| a\ |` and `+ b |` below it); Enter still goes to the cell below. A mark such as bold closes before the break and opens again behind it, and a break inside a footnote, an inline extension or a span with an id in a cell is refused. A CSV or TSV table that gets a line break this way is saved as a pipe table. Text pasted into a cell still becomes one line. The kit keeps attributes, ids and task states when lists and quotes are lifted, joined or split. `CarveKit.configure({ editingRules: false })` turns these rules off, along with `alignColumn` and the live labels; the host then has to keep the document writable itself. Backspace and Delete at the edge of a tab panel or a footnote do not join it with the next one.
 
 A command over several blocks skips what it cannot change. Bold over a whole document leaves a figure's image or display formula plain, and a heading command leaves captions and table cells alone. An image pasted over a figure's selected image replaces only that image.
 

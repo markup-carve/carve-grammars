@@ -4,6 +4,7 @@ import { PluginKey, TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
 import { pasteForm } from './mark-rules.js';
 import { asParagraph, figureBody, plainInline } from './figure-edits.js';
+import { isWholeMark } from './tree.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
 export const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
@@ -16,21 +17,68 @@ export function lineDepth($pos) {
     return 0;
 }
 
-function breaks(node) {
+/** Whether the cursor or a text selection is within the line of one table cell. */
+export function inCell({ selection, schema }) {
+    const { $from, $to } = selection;
+    return selection instanceof TextSelection && Boolean(schema.nodes.hardBreak) && $from.sameParent($to) && cells.has($from.node(lineDepth($from)).type.name);
+}
+
+function breaks(node, hard = true) {
     let count = 0;
     node.descendants(child => {
-        if (isBreak(child)) count++;
+        if (isBreak(child) && (hard || child.type.name !== 'hardBreak')) count++;
         if (child.isText) count += child.text.match(/[\r\n]/g)?.length ?? 0;
+    });
+    return count;
+}
+
+const oneBlock = (node) => node.isTextblock || (node.childCount === 1 && node.firstChild.type.name === 'paragraph');
+
+/** How often a hard break in a cell cuts one note, citation or span with an id in two, which would make two of it. */
+function cuts(cell) {
+    let count = 0;
+    let before = null;
+    let broken = false;
+    cell.firstChild.forEach((node) => {
+        if (node.type.name === 'hardBreak') {
+            broken = true;
+            return;
+        }
+        if (broken && before?.marks.some((mark) => isWholeMark(mark) && mark.isInSet(node.marks))) count++;
+        before = node;
+        broken = false;
     });
     return count;
 }
 
 export function validLine(node, previous) {
     if (!lines.has(node.type.name)) return true;
-    if (!node.isTextblock && (node.childCount !== 1 || node.firstChild.type.name !== 'paragraph')) return false;
+    if (!oneBlock(node)) return false;
+    const known = previous?.type === node.type ? previous : null;
+    if (cells.has(node.type.name)) {
+        // A hard break has a continuation row of its own; every other line end has no spelling in a cell.
+        const other = breaks(node, false);
+        const cut = cuts(node);
+        return (!other || (known !== null && other <= breaks(known, false))) && (!cut || (known !== null && oneBlock(known) && cut <= cuts(known)));
+    }
     // Already authored continuations remain editable. Do not introduce new ones.
     const count = breaks(node);
-    return !count || (previous?.type === node.type && count <= breaks(previous));
+    return !count || (known !== null && count <= breaks(known));
+}
+
+/** The ProseMirror plugin hook: a mark cannot run over a continuation row, so a hard break in a cell has none. */
+export function plainCellBreaks(transactions, old, state) {
+    if (!transactions.some((tr) => tr.docChanged)) return null;
+    const start = old.doc.content.findDiffStart(state.doc.content);
+    if (start === null) return null;
+    const end = Math.max(start, old.doc.content.findDiffEnd(state.doc.content).b);
+    const { tr } = state;
+    state.doc.nodesBetween(start, end, (node, pos) => {
+        if (cells.has(node.type.name)) return oneBlock(node);
+        if (node.type.name === 'hardBreak' && node.marks.length && cells.has(state.doc.resolve(pos).node(-1)?.type.name)) tr.removeMark(pos, pos + 1);
+        return true;
+    });
+    return tr.docChanged ? tr.setStoredMarks(state.storedMarks) : null;
 }
 
 // Delay separators until the next inline, so empty blocks and trailing breaks
@@ -62,7 +110,7 @@ function inlineContent(fragment, schema) {
 function normalizeLines(fragment, schema) {
     const children = [];
     fragment.forEach(node => {
-        if (lines.has(node.type.name) && !validLine(node)) {
+        if (lines.has(node.type.name) && (!oneBlock(node) || breaks(node))) {
             const line = inlineContent(node.content, schema);
             const [paragraph] = node.childCount === 1 && !node.isTextblock ? node.content.content : [schema.nodes.paragraph.create()];
             children.push(node.copy(node.isTextblock ? line : Fragment.from(paragraph.type.name === 'paragraph' ? paragraph.copy(line) : schema.nodes.paragraph.create(null, line))));
