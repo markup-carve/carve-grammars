@@ -2,6 +2,8 @@
  * highlight.js reads a long run of spaces or tabs in linear time. Two rules
  * scanned the rest of the run from every position in it, and the list marker
  * lookbehinds did so for a run in front of `:`, `|`, `%`, `#`, `>` or a backtick.
+ * Lines above a `+`, empty definitions, divs in an item and span attributes had
+ * rules that tried every way to split the run.
  */
 import assert from 'node:assert/strict';
 
@@ -25,18 +27,28 @@ const shapes = {
     'a row in an item': (run) => `- | a${run}x |`,
     'a quote': (run) => `> a${run}x`,
     'a div': (run) => `::: note\na${run}x\n:::`,
+    'an item above a plus': (run) => `- a${run}x\n+\nb`,
+    'a quote above a plus': (run) => `> a${run}x\n+`,
+    'an empty description': (run) => `:${run}\nx`,
+    'an empty abbreviation': (run) => `*[A]:${run}`,
+    'a bare div in an item': (run) => `- :::${run}`,
+    'a div name in an item': (run) => `- ::: x${run}^`,
+    'a span attribute': (run) => `a [x]{#i${run}}`,
 };
 for (const tail of [': b', ':: b', '| b', '%% c', '# b', '= b', '> b', '`c`', '+']) {
     shapes[`text before ${tail}`] = (run) => `a${run}${tail}`;
     shapes[`an item before ${tail}`] = (run) => `- a${run}${tail}`;
 }
 
-// Every size reads the same number of characters, so a short time is not lost in the noise.
-function cpuMs(source, size) {
-    const start = process.cpuUsage();
-    for (let done = 0; done < SIZES.at(-1); done += size) hljs.highlight(source, { language: 'carve' });
-    const { user, system } = process.cpuUsage(start);
-    return (user + system) / 1000 / (SIZES.at(-1) / size);
+// The fastest of several calls: load on the machine slows some calls, never all of them.
+function fastestMs(source, size) {
+    let best = Infinity;
+    for (let done = 0; done < 2 * SIZES.at(-1); done += size) {
+        const start = performance.now();
+        hljs.highlight(source, { language: 'carve' });
+        best = Math.min(best, performance.now() - start);
+    }
+    return best;
 }
 
 for (const [blank, unit] of Object.entries(blanks)) {
@@ -48,9 +60,9 @@ for (const [blank, unit] of Object.entries(blanks)) {
             const [short, long] = [SIZES[i - 1], SIZES[i]];
             let shortMs = Infinity;
             let longMs = Infinity;
-            for (let attempt = 0; attempt < 6 && !(longMs / shortMs < LIMIT); attempt++) {
-                shortMs = Math.min(shortMs, cpuMs(source(short), short));
-                longMs = Math.min(longMs, cpuMs(source(long), long));
+            for (let attempt = 0; attempt < 20 && !(attempt > 3 && longMs / shortMs > 2 * LIMIT) && !(longMs / shortMs < LIMIT); attempt++) {
+                shortMs = Math.min(shortMs, fastestMs(source(short), short));
+                longMs = Math.min(longMs, fastestMs(source(long), long));
             }
             assert.ok(longMs / shortMs < LIMIT,
                 `${blank} in ${name}: ${long} took ${(longMs / shortMs).toFixed(1)} times as long as ${short}`);
