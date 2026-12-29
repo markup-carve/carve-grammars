@@ -1,6 +1,6 @@
 // C2-B-024, C2-B-091: whether a list marker opens an item turns on the paragraph the lines above it leave open.
 import assert from 'node:assert/strict';
-import { parse } from '@markup-carve/carve';
+import { parse, render } from '@markup-carve/carve';
 import hljs from 'highlight.js';
 import carve from '../highlightjs/carve.mjs';
 
@@ -102,10 +102,20 @@ for (const source of [
     '[^1]: n\n  # T\n[r]: /u\nb. z', '[^1]: n\nw\n[r]: /u\n- z', '[^1]: n\nw\n[^2]: m\n[r]: /u\n- z', '[^1]: n\n+\n[r]: /u\n- z', 'w\n[^1]: n\n= T\n[r]: /u\n- z', '- a\n+\n[^1]: n\n[r]: /u\nw\n- z',
     '[^1]: n\nw\n*[A]: b\n  - z', '- a\n+\n*[A]: b\n  - z', '::: b\n\n[^1]: n\n   a. z', '> q\n^ c\n[^1]: n\n[r]: /u\nb. z', '1. ::: b\n[^1]: n\n - z',
     '- a\n| a |\n  ^ c\n- z', `- a\n${fence}\nx\n${fence}\n  ^ c\n- z`, '= T\n  ^ c\n- z', 'x\n  ^ c\n- z', 'x\n> q\n%% x\n^ c\n- z', '> # h\n  w\n- z', '> q\n  w\n- z', '>\n  w\n- z',
+    '> q\n  ^ c\n  w\n- z', '| a |\n  ^ c\n  w\n- z', '| a |\n  ^ c\n+\n- z', '> q\n  ^ c\n  > q\n- z', '| a |\n\n  ^ c\n- z', '> q\n- a\n> | a |\n  2. z', '> | a |\n[^1]: n\n*[A]: b\n- z', '> q\n[^2]: b\n[r]: /u\n- z',
     '> q\n| a | x\n+\n- z', '- a\n| a | x\n  w\n- z', '[^1]: n\n# h\n*[A]: b\n  2. z', '[^1]: n\n# h\n[r]: /u\n2. z', '[^1]: n\n{.a}\nw\n[r]: /u\n- z',
 ]) {
     const found = hljs.highlight(source, { language: 'carve' }).value.split('\n').flatMap((line, i) => (line.includes('hljs-bullet') ? [i + 1] : []));
     assert.deepEqual(found, itemLines(source), JSON.stringify(source));
+}
+// Captions, by their line.
+for (const [source, line] of [
+    ['> q\nw\n^ c', 3], ['> q\nw\n> # h\n^ c', 4], ['> q\nb. z\n> q\n^ c', 4], ['> q\n  ^ c\n^ c', 2], ['| a |\n%% x\n^ c', 3],
+    ['x\n> q\n%% x\n^ c', 0], ['> q\nw\n\n^ c', 0], ['x\n^ c', 0], ['>\nw\n^ c', 0],
+]) {
+    const found = hljs.highlight(source, { language: 'carve' }).value.split('\n').findIndex((text) => text.includes('caption')) + 1;
+    assert.equal(found, line, JSON.stringify(source));
+    assert.equal(render(source).includes('caption>'), line > 0, `engine: ${JSON.stringify(source)}`);
 }
 // The text of the quotes above does not push out what is known of the document.
 const quotes = (size) => Array.from({ length: size }, (_, i) => `> - q${i}\n> - | a |\n^ cap\n- z\n`).join('\n');

@@ -3118,6 +3118,7 @@ function isolateResumeMatchers(mode) {
     const ITEM_WITH_BLOCK = new RegExp('^\\uFEFF?' + MARKER_LINE_PREFIX + '(?:\\|.*\\|(?:\\{[^{}]*\\})?[ \\t]*$|:{3,}(?=[ \\w]|$)|`{3,}[^`]*$|(?:#{1,6}|={1,6}) +\\S)');
     const ITEM_WITH_DIV = new RegExp('^\\uFEFF?' + MARKER_LINE_PREFIX + ':{3,}(?=[ \\w]|$)');
     const INDENTED_CAPTION = /^\uFEFF?[ \t]+\^ +\S/;
+    const isIndentedCaption = (input, at, line) => INDENTED_CAPTION.test(line) && !blankAbove(input, at) && captionHost(input, at) && !quoteAboveIsText(input, at);
     const CAPTION_LINE = /^\uFEFF?\^ +\S/;
     // Whether the quote above the caption at 'start' continues a paragraph as text.
     const quoteAboveIsText = (input, start) => {
@@ -3151,7 +3152,7 @@ function isolateResumeMatchers(mode) {
         // The `+` stands in the div, not behind the item that opens it.
         if (ITEM_WITH_DIV.test(lineAt(input, above)) && kindAt(input, above) === 'boundary') return true;
         // A caption ends its quote.
-        const captioned = CAPTION_LINE.test(lineAt(input, above)) && kindAt(input, above) === 'boundary';
+        const captioned = /^\uFEFF?[ \t]*\^ /.test(lineAt(input, above)) && kindAt(input, above) === 'boundary';
         // Up to a blank line no item or quote stands above a `+` that is text. The nearest `+` above
         // has the answer: these lines are read from the top down. A closed fence may hold blank lines.
         let hosted = false;
@@ -3171,7 +3172,7 @@ function isolateResumeMatchers(mode) {
                 break;
             }
             // An indented line may belong to an item above the blank line, and so may a comment.
-            hosted ||= LIST_ITEM_LINE.test(line) || /^[ \t]/.test(line) || COMMENT_ONLY_LINE.test(line);
+            hosted ||= !(captioned && at === above) && (LIST_ITEM_LINE.test(line) || /^[ \t]/.test(line) || COMMENT_ONLY_LINE.test(line));
         }
         return kindAt(input, above) === 'text' && outsideAnyItem(input, above);
     };
@@ -3201,7 +3202,7 @@ function isolateResumeMatchers(mode) {
         const above = previousLineStart(input, at);
         const line = above === -1 ? '' : lineAt(input, above);
         // What a `+` attaches stands in an item.
-        if (settled(line)) return !PLUS_LINE.test(line) && kindAt(input, above) === 'boundary';
+        if (settled(line) || QUOTE_LINE.test(line)) return !PLUS_LINE.test(line) && kindAt(input, above) === 'boundary';
         return shared.definitionAllowed(input, at) || !shared.inParagraph(input, at);
     };
     // Whether the text line at `start` continues the paragraph of a note.
@@ -3261,7 +3262,7 @@ function isolateResumeMatchers(mode) {
                 break;
             }
             path.push(at);
-            if (INDENTED_CAPTION.test(line) && captionHost(input, at) && !quoteAboveIsText(input, at)) break;
+            if (path.length === 1 && isIndentedCaption(input, at, line)) break;
             if (INDENTED_TEXT.test(line) && lineKind(line) === 'text') {
                 indented = path.length;
                 continue;
@@ -3301,6 +3302,8 @@ function isolateResumeMatchers(mode) {
         if (lineKind(line.slice(markers.length)) !== 'text') return -1;
         return columnOf(markers.replace(/^\uFEFF/, '').replace(/[^ \t]+ +$/, ''));
     };
+    // A quote line leaves an open paragraph open unless a block stands in it that interrupts one.
+    const quoteIsText = (line) => QUOTE_LINE.test(line) && !/^\uFEFF?[ \t]*(?:>[ \t]*)+(?:`{3,}|:{3,}|%{3,}|\*{3,}[ \t]*$|\|.*\|)/.test(line);
     // The column of the marker whose paragraph the line at `start` leaves open, or -1.
     const openMarkerColumn = (input, start) => {
         const memo = memoFor(input);
@@ -3315,7 +3318,7 @@ function isolateResumeMatchers(mode) {
             const lead = ONE_MARKER_LINE.exec(line)?.[1];
             const ends = lead === undefined && ENDS_NESTED_PARAGRAPH.test(line);
             lines.push([at, line, lead, ends]);
-            if (ends && !QUOTE_LINE.test(line) && !CAPTION_LINE.test(line)) break;
+            if (ends && !quoteIsText(line) && !CAPTION_LINE.test(line)) break;
         }
         for (const [at, line, lead, ends] of lines.reverse()) {
             if (lead !== undefined) {
@@ -3331,7 +3334,7 @@ function isolateResumeMatchers(mode) {
                     : lineKind(body) === 'text' ? leadColumn(line) : -1;
             } else if (ends) {
                 // A quote line or a caption without a host is text of the open paragraph.
-                if (!QUOTE_LINE.test(line) && !(CAPTION_LINE.test(line) && kindAt(input, at) === 'text')) column = -1;
+                if (!quoteIsText(line) && !(CAPTION_LINE.test(line) && kindAt(input, at) === 'text')) column = -1;
             }
             else if (LIST_ITEM_LINE.test(line) && !(column !== -1 && column < leadColumn(line) && !OPENS_NESTED.test(line))) {
                 column = lastMarkerColumn(line);
@@ -4942,14 +4945,16 @@ function isolateResumeMatchers(mode) {
             const line = lineAt(input, at);
             if (QUOTE_LINE.test(line)) {
                 const content = line.replace(/^\uFEFF?(?:[ \t]*>(?: |$))+/, '');
-                found = ['text', 'item'].includes(lineKind(content)) && !ITEM_WITH_BLOCK.test(content) && !quoteAboveIsText(input, nextLineStart(input, lineEndFrom(input, at)));
+                found = !/^[ \t]/.test(line) && ['text', 'item'].includes(lineKind(content)) && !ITEM_WITH_BLOCK.test(content) && !quoteAboveIsText(input, nextLineStart(input, lineEndFrom(input, at)));
                 break;
             }
             path.push(at);
             if (CAPTION_LINE.test(line) ? kindAt(input, at) !== 'text' : PLUS_LINE.test(line) || !(['text', 'item'].includes(lineKind(line)) || NEVER_INTERRUPTS.test(line))) break;
         }
-        for (const at of path) memo.lazy.set(at, found);
-        return found;
+        // A caption among these lines ends the quote: only the lines above it are lazy text.
+        const caption = found ? path.findLastIndex((at) => INDENTED_CAPTION.test(lineAt(input, at))) : -1;
+        path.forEach((at, i) => memo.lazy.set(at, found && i > caption));
+        return found && caption === -1;
     };
     const captionHost = (input, start) => {
         let host = previousLineStart(input, start);
@@ -4960,13 +4965,15 @@ function isolateResumeMatchers(mode) {
             if (host === -1) return false;
             line = lineAt(input, host);
         } else {
+            const commented = COMMENT_ONLY_LINE.test(line);
             while (COMMENT_ONLY_LINE.test(line)) {
                 host = previousLineStart(input, host);
                 if (host === -1) return false;
                 line = lineAt(input, host);
             }
-            if (QUOTE_LINE.test(line) && quoteAboveIsText(input, nextLineStart(input, lineEndFrom(input, host)))) return false;
-            if (!QUOTE_LINE.test(line) && continuesQuote(input, host)) return true;
+            if (!QUOTE_LINE.test(line)) {
+                if (continuesQuote(input, host)) return true;
+            } else if (commented && quoteAboveIsText(input, nextLineStart(input, lineEndFrom(input, host)))) return false;
         }
         if (TABLE_LINE.test(line) || BARE_CODE_FENCE_LINE.test(line)) return true;
         // A display-math block is a paragraph holding that span alone.
