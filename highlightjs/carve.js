@@ -1793,7 +1793,7 @@ function isolateResumeMatchers(mode) {
             try {
                 let results = [];
                 // Unnamed, so the host adds no element of its own.
-                if (find(BODY_HOST)) results = [Object.assign(highlight(BODY_HOST), { language: undefined })];
+                if (find(BODY_HOST) === host) results = [Object.assign(highlight(BODY_HOST), { language: undefined })];
                 // Built with another instance: the language itself, or plain text where it calls the body illegal.
                 else if (find(name)) results = [highlight(name)].filter((result) => !result.illegal);
                 // highlight.js puts the plain text first and takes the first after sorting.

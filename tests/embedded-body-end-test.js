@@ -74,6 +74,9 @@ for (const source of [`${fence('js', '/*')}\n${fence('js', 'const a = 1')}`, fen
     assert.ok(other.highlight(source, { language: 'carve' }).value.includes(expected), source);
 }
 assert.ok(other.highlight(fence('js', '# const a'), { language: 'carve' }).value.includes('\n# const a\n'));
+other.registerLanguage('second', carve);
+const nested = `\`${F}carve\n${fence('js', 'const a = 1')}\`${F}\n`;
+assert.match(other.highlight(nested, { language: 'second' }).value, /language-javascript/);
 
 const embedded = new Map();
 for (const name of ['javascript', 'html', 'css', 'php', 'python', 'yaml', 'json', 'toml']) {
