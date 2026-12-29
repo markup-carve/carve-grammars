@@ -139,6 +139,20 @@ for (const factory of [carve, () => carve()]) {
         assert.ok(result.value.endsWith('<span class="hljs-keyword">````</span></span>'), result.value.slice(-200));
     }
 }
+// A metadata block whose language fails leaves the documents around it alone.
+{
+    const instance = hljs.newInstance();
+    instance.registerLanguage('carve', () => carve(hljs.newInstance()));
+    instance.registerLanguage('yaml', () => ({ contains: [{ begin: '(' }] }));
+    instance.registerLanguage('markdown', () => ({
+        contains: [{ begin: /<</, end: />>/, excludeBegin: true, excludeEnd: true, subLanguage: ['carve'] }],
+    }));
+    const pieces = ['---yaml\nq: 1\n---', ...Array.from({ length: 6 }, (_, i) => `\n::: note\n${i}\n:::`)];
+    const source = `# T\n\n\`\`\`\`markdown\n${pieces.map((piece) => `<<${piece}\n>>`).join('\n')}\n\`\`\`\``;
+    const result = instance.highlight(source, { language: 'carve' });
+    assert.equal(result.errorRaised, undefined);
+    assert.ok(result.value.startsWith('<span class="hljs-section"># T</span>'), result.value);
+}
 // Sibling fences with fences of their own, fewer than five levels deep.
 {
     const inner = (i) => `\`\`\`\`carve\n\`\`\`carve\nx${i}\n\`\`\`\n\`\`\`\``;

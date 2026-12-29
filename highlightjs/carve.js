@@ -1778,7 +1778,8 @@ function isolateResumeMatchers(mode) {
     // each comes from a host language that only passes the text on, whose run has no
     // open modes yet. The host is registered for that call alone.
     const BODY_HOST = 'carve-embedded-body';
-    const startsAfresh = (name) => {
+    // `aborted` is called when an error leaves the body.
+    const startsAfresh = (name, aborted = () => {}) => {
         if (!hljs?.registerLanguage || !hljs.unregisterLanguage || !hljs.listLanguages) return name;
         const host = { name: 'Carve embedded body', disableAutodetect: true, contains: [], subLanguage: name };
         const list = [name];
@@ -1804,7 +1805,7 @@ function isolateResumeMatchers(mode) {
                 results.sort = () => results.reverse();
                 return results;
             } catch (error) {
-                bodyAborted();
+                aborted();
                 throw error;
             } finally {
                 hljs.unregisterLanguage(hostName);
@@ -3801,7 +3802,7 @@ function isolateResumeMatchers(mode) {
             else resp.ignoreMatch();
         },
         // Without a language the payload is inert: it contains nothing.
-        ...(subLanguage ? { subLanguage: startsAfresh(subLanguage) } : { contains: [] }),
+        ...(subLanguage ? { subLanguage: startsAfresh(subLanguage, () => bodyAborted()) } : { contains: [] }),
         ...(subLanguage === 'csv' || subLanguage === 'tsv' ? {
             'on:begin': (m) => {
                 const language = hljs?.getLanguage?.(subLanguage);
