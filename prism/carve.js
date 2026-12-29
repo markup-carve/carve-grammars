@@ -1221,8 +1221,8 @@
      * `terms` and `markers` hold the offsets of the `::` and `:`, and `lists`
      * the [start, end) of each outermost list from its first term. `fences`
      * holds each fence the walk opened: its run's offset, the end of its last
-     * line, its character, whether it closed and whether a quote marker
-     * stands before it on its line.
+     * line, its character, whether it closed, whether a quote marker
+     * stands before it on its line and whether an item may still hold it.
      * Keep this block identical in prism/carve.js and highlightjs/carve.js.
      */
     var definitionListMemo = [];
@@ -1258,7 +1258,29 @@
         // Closerless front matter runs to the end of the text.
         var frontMatter = start === lineRe.lastIndex && /^\uFEFF?---(?: ?[A-Za-z0-9]+)?[ \t]*(?:\r\n|\r|\n|$)/.test(text.slice(start));
 
+        // The least marker column of an item that ended or of a line that may
+        // open one. Until a line at that column follows a blank one, the engine may
+        // still hold it open: it reads more lines as lazy text than the walk.
+        var endedItem = -1;
+        // Past a fence the engine pairs otherwise, open and close may be swapped.
+        var fencesUnsure = false;
+        var itemLine = /^[ \t]*(?:[-*.]|[0-9]+[.)]|(?:[a-z]|[ivxlcdm]{2,})[.)]|(?:[A-Z]|[IVXLCDM]{2,})(?:\)|\.(?= {2}|\{)))(?:\{[^\r\n]*\})? /;
+
+        function mayHoldItem(column) {
+            endedItem = endedItem === -1 ? column : Math.min(endedItem, column);
+        }
+        function leadColumn(line) {
+            var column = 0;
+            for (var c = 0; line.charAt(c) === ' ' || line.charAt(c) === '\t'; c++) column = line.charAt(c) === '\t' ? column + 4 - (column % 4) : column + 1;
+            return column;
+        }
+        // The walk misses some items the engine opens, such as `- <TAB>a` and `-{.x} a`.
+        function noteMarker(line) {
+            if (endedItem !== 0 && itemLine.test(line)) mayHoldItem(leadColumn(line));
+        }
+
         function closeTo(depth) {
+            if (depth === 0 && frames.length > 1 && frames[1].kind !== 'quote') mayHoldItem(frames[1].column);
             while (frames.length - 1 > depth) frames.pop();
             if (para > depth) para = -1;
         }
@@ -1364,16 +1386,19 @@
                     ? /^%{3,}/.test(rest) && /^%+/.exec(rest)[0].length === fence.len
                     : reached === fence.owner && /^(`{3,}|~{3,})[ \t]*$/.test(rest)
                         && rest.charAt(0) === fence.ch && /^[`~]+/.exec(rest)[0].length >= fence.len;
+                if (fence.column !== undefined && !blank && leadColumn(line) < fence.column) fence.column = Infinity;
                 if (reached >= fence.owner || closes) {
                     if (!blank) fence.run.end = end;
                     if (closes) {
                         fence.run.closed = true;
+                        if (fence.column === Infinity) fencesUnsure = true;
                         fence = null;
                     }
                     result.fenced.add(at);
                     if (anyList()) extend(end);
                     continue;
                 }
+                fencesUnsure = true;
                 fence = null;
             }
             // A term holds the lines indented past its `::`; a comment-only line between is not seen (C2-B-069, C2-B-234).
@@ -1416,6 +1441,8 @@
                 }
                 continue;
             }
+            var belowBlank = blanks > 0;
+            noteMarker(line);
             blanks = 0;
             var owner = frames[reached];
             var term = /^::( +)(?![ \t]*$)(?!:)/.test(rest);
@@ -1461,6 +1488,10 @@
                 continue;
             }
             closeTo(reached);
+            if (belowBlank && reached === 0 && indent <= endedItem) {
+                endedItem = -1;
+                noteMarker(line);
+            }
             if (!anyList()) region = null;
 
             // S3: read the line's form in its owner, opening containers in turn.
@@ -1549,7 +1580,13 @@
                     // A `%%%` comment span is invisible to the list around it.
                     if (fenceOpen[1].charAt(0) !== '%') endList(owner);
                     fence = { owner: depth, ch: fenceOpen[1].charAt(0), len: fenceOpen[1].length };
-                    fence.run = { at: restAt, end: end, ch: fence.ch, closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: depth };
+                    fence.run = { at: restAt, end: end, ch: fence.ch, closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: depth, inItem: fencesUnsure || (endedItem !== -1 && indent > endedItem) };
+                    if (fence.ch === '~' || (fence.ch === '%' && owner.kind === 'footnote')) fencesUnsure = true;
+                    // Every reading pairs a fence that closes with no line left of its opener.
+                    if (fence.run.inItem) {
+                        if (/^[ \t]*$/.test(line.slice(0, restAt - at))) fence.column = leadColumn(line);
+                        else fencesUnsure = true;
+                    }
                     var shiftedFrame = false;
                     for (var sf = 0; sf <= depth; sf++) if (frames[sf].shift !== undefined) shiftedFrame = true;
                     if (!shiftedFrame && !(lineBlock && frames[lineBlock.owner] === lineBlock.frame && lineBlock.owner <= depth)) result.fences.push(fence.run);
@@ -1699,6 +1736,7 @@
      * after the regex rules, for the fences they miss.
      *
      * @param {function(object): boolean} test - which fences to match.
+     * @param {boolean} [inDocument] - match the indented fences outside every container instead.
      * @returns {RegExp} the matcher, for a greedy rule.
      */
     var containerFenceOpener = RegExp('^(?:`{3,}|~{3,})(?: ?(?:' + codeFenceInfo + '))?[ \\t]*$');
@@ -1707,15 +1745,20 @@
         stop.lastIndex = at;
         return stop.exec(text) ? stop.lastIndex - 1 : text.length;
     }
-    function containerFenceMatcher(test) {
+    function containerFenceMatcher(test, inDocument) {
         var matcher = /(?:)/g;
         matcher.exec = function (text) {
+            // The text of an indented div, which is read apart from the item that may hold it.
+            if (inDocument && /^[ \t]+:{3}/.test(text) && /[\r\n][ \t]*:{3,}[ \t]*$/.test(text)) {
+                this.lastIndex = 0;
+                return null;
+            }
             var lines = definitionListLines(text);
             var runs = lines.fences;
             if (!lines.fenceStarts) lines.fenceStarts = runs.map(function (run) { return run.at; });
             for (var n = firstAtOrAfter(lines.fenceStarts, this.lastIndex); n < runs.length; n++) {
                 var run = runs[n];
-                if (run.depth === 0 || !test(run)) continue;
+                if ((run.depth === 0) !== !!inDocument || !test(run)) continue;
                 // A code run opens only on a whole opener line; `  ```{x}` is a span.
                 if (run.ch !== '%' && !containerFenceOpener.test(text.slice(run.at, lineEndAt(text, run.at)))) continue;
                 var start = run.at;
@@ -1726,6 +1769,7 @@
                 // greedy rule would take the line over otherwise.
                 if (run.quoted && run.ch !== '%') start = text.indexOf('>', line);
                 else if (/^[ \t]*$/.test(text.slice(line, start))) start = line;
+                if (inDocument && start === run.at) continue;
                 if (start < this.lastIndex) continue;
                 // Never between a CR and its LF.
                 var end = text.slice(run.end - 1, run.end + 1) === '\r\n' ? run.end - 1 : run.end;
@@ -2404,6 +2448,14 @@
             },
         },
 
+        // An unclosed indented fence outside every container runs to the end, closers
+        // of the divs around it included (C2-B-111), so it goes before them.
+        'code-block-unclosed-indented': {
+            pattern: containerFenceMatcher(function (run) { return run.ch !== '%' && !run.closed && !run.inItem; }, true),
+            greedy: true,
+            alias: 'code-block',
+        },
+
         // Thematic break: a whole line of three or more `-`, `*` or `_`.
         // Prism had no rule at all, so `***` and `___` rendered as prose and
         // `---` was claimed by the smart-typography rule as an em dash - the
@@ -2659,10 +2711,10 @@
             inside: {
                 'attributes': codeOpenerAttributes,
                 // Title and label only at their own positions, so a quote inside a label is no title.
-                'symbol': { pattern: /(^\uFEFF?(?:`{3,}|~{3,}) ?(?:[A-Za-z0-9_+#.\/-]+ +)?(?:"(?:\\.|[^"\\\r\n])*" +)?)\[[^\]\r\n]*\]/, lookbehind: true },
-                'string': { pattern: /(^\uFEFF?(?:`{3,}|~{3,}) ?(?:[A-Za-z0-9_+#.\/-]+ +)?)"(?:\\.|[^"\\\r\n])*"/, lookbehind: true },
-                'language': { pattern: /^(\uFEFF?(?:`{3,}|~{3,}) ?)[A-Za-z0-9_+#.\/=-]+/, lookbehind: true, alias: 'class-name' },
-                'punctuation': /^\uFEFF?(?:`{3,}|~{3,})/,
+                'symbol': { pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,}) ?(?:[A-Za-z0-9_+#.\/-]+ +)?(?:"(?:\\.|[^"\\\r\n])*" +)?)\[[^\]\r\n]*\]/, lookbehind: true },
+                'string': { pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,}) ?(?:[A-Za-z0-9_+#.\/-]+ +)?)"(?:\\.|[^"\\\r\n])*"/, lookbehind: true },
+                'language': { pattern: /^(\uFEFF?[ \t]*(?:`{3,}|~{3,}) ?)[A-Za-z0-9_+#.\/=-]+/, lookbehind: true, alias: 'class-name' },
+                'punctuation': { pattern: /(^\uFEFF?[ \t]*)(?:`{3,}|~{3,})/, lookbehind: true },
             },
         },
         // A code fence in a container ends with it (carve-grammars#871).
@@ -4287,6 +4339,7 @@
     codeOpenerAttributes.inside = openerAttributesInside;
     quotedCodeOpenerAttributes.inside = openerAttributesInside;
     itemCodeOpenerAttributes.inside = openerAttributesInside;
+    Prism.languages.carve['code-block-unclosed-indented'].inside = Prism.languages.carve['code-block-unclosed'].inside;
     Prism.languages.carve['code-block-in-container'].inside = {
         'attributes': codeOpenerAttributes,
         'language': { pattern: /(^[ \t]*(?:`{3,}|~{3,}) ?)[A-Za-z0-9_+#.\/=-]+/, lookbehind: true, alias: 'class-name' },
@@ -4535,7 +4588,9 @@ if (Prism?.languages.carve) {
         };
         return independent;
     }
-    grammar['code-block-in-container'].pattern = withoutTildeFence(grammar['code-block-in-container'].pattern);
+    for (const name of ['code-block-in-container', 'code-block-unclosed-indented']) {
+        grammar[name].pattern = withoutTildeFence(grammar[name].pattern);
+    }
     for (const rule of grammar.blockquote) {
         if (rule?.pattern?.source === '(?:)' && Object.hasOwn(rule.pattern, 'exec')) {
             rule.pattern = withoutTildeFence(rule.pattern);
