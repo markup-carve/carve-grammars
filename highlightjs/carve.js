@@ -1772,6 +1772,31 @@ function isolateResumeMatchers(mode) {
         end: FRONT_MATTER_CLOSER,
         relevance: 10,
     });
+    // The `subLanguage` of a body that starts afresh. highlight.js keeps the open
+    // modes of a language named by a string for the whole run, so a comment left open
+    // in one body would color the next one. A list is asked for its results instead:
+    // each comes from a host language that only passes the text on, whose run has no
+    // open modes yet. The host is registered for that call alone.
+    const BODY_HOST = 'carve-embedded-body';
+    const startsAfresh = (name) => {
+        if (!hljs?.registerLanguage || !hljs.unregisterLanguage) return name;
+        const host = { name: BODY_HOST, disableAutodetect: true, contains: [], subLanguage: name };
+        const list = [name];
+        list.filter = () => list;
+        list.map = (highlight) => {
+            hljs.registerLanguage(BODY_HOST, () => host);
+            try {
+                // Unnamed, so the host adds no element of its own.
+                const results = [Object.assign(highlight(BODY_HOST), { language: undefined })];
+                // highlight.js puts the plain text first and takes the first after sorting.
+                results.sort = () => results.reverse();
+                return results;
+            } finally {
+                hljs.unregisterLanguage(BODY_HOST);
+            }
+        };
+        return list;
+    };
     const delegatedFrontMatter = (format, subLanguage, anchor) => ({
         className: 'meta',
         begin: frontMatterOpener(format, anchor),
@@ -1781,7 +1806,7 @@ function isolateResumeMatchers(mode) {
             end: FRONT_MATTER_CLOSER,
             // The closing dash line is the envelope's, not the payload's.
             endScope: 'meta',
-            subLanguage,
+            subLanguage: startsAfresh(subLanguage),
         },
     });
     const FRONT_MATTER = [
@@ -3757,7 +3782,7 @@ function isolateResumeMatchers(mode) {
             if (!closesFence(m)) resp.ignoreMatch();
         },
         // Without a language the payload is inert: it contains nothing.
-        ...(subLanguage ? { subLanguage } : { contains: [] }),
+        ...(subLanguage ? { subLanguage: startsAfresh(subLanguage) } : { contains: [] }),
         ...(subLanguage === 'csv' || subLanguage === 'tsv' ? {
             'on:begin': (m) => {
                 const language = hljs?.getLanguage?.(subLanguage);

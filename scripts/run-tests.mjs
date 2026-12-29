@@ -37,6 +37,7 @@ for (const file of [
     'tests/hljs-marker-below-block-test.js',
     'tests/hljs-csv-header-test.js',
     'tests/hljs-csv-open-quote-test.js',
+    'tests/embedded-body-end-test.js',
     'tests/hljs-csv-header-rows-test.js',
     'tests/hljs-line-lookup-time-test.js',
     'tests/heading-after-block-test.js',
