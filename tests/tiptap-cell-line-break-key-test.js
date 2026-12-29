@@ -65,6 +65,12 @@ check('in a header cell', TABLE, ({ at, lineBreak, type }) => { at('A'); lineBre
 check('over selected text', TABLE, ({ at, lineBreak }) => { at('one', 1, 1); lineBreak() }, '|= A |= B |\n| o\\ | x |\n+ e | |\n')
 check('before a space', '| a b |\n', ({ at, lineBreak }) => { at('a b', 1); lineBreak() }, '| a\\ |\n+ b |\n')
 check('in a cell that has a break', '| a\\ |\n+ bcd |\n', ({ at, lineBreak }) => { at('bcd', 1); lineBreak() }, '| a\\ |\n+ b\\ |\n+ cd |\n')
+check('beside spaces at the edges of a loaded cell', '| a\\ |\n+ bcd |\n', ({ at, type }) => {
+    at('a', 0); type(' ')
+    at('bcd'); type(' ')
+    at('bcd', 0); type(' ')
+    at('bcd', 1); type('x')
+}, '| a\\ |\n+ bxcd |\n')
 check('in a table with a caption', '| ab |\n^ Cap\n', ({ at, lineBreak }) => { at('ab', 1); lineBreak() }, '| a\\ |\n+ b |\n^ Cap\n')
 check('in a quote in a list', '- > | ab |\n', ({ at, lineBreak }) => { at('ab', 1); lineBreak() }, '- > | a\\ |\n  > + b |\n')
 check('in a cell of two columns', '|= A |= B |\n| ab | < |\n', ({ at, lineBreak }) => { at('ab', 1); lineBreak() }, '|= A |= B |\n| a\\ | < |\n+ b | |\n')

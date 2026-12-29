@@ -37,7 +37,7 @@ const blankText = (node) => node.type === 'text' && /^[ \t]*$/.test(node.value);
 
 /**
  * Gives the content behind each hard break in the cells of `tree` the form its continuation row reads back as in
- * `engine`: with one space before it, or none. Returns whether the writer needs a layout for these breaks.
+ * `engine`: with one space before it, or none. Spaces at the edges of such a cell go. Returns whether the writer needs a layout for these breaks.
  */
 export function fitCellBreaks(tree, engine) {
     // Asked only for a tree with such a break.
@@ -48,19 +48,20 @@ export function fitCellBreaks(tree, engine) {
             node.children.forEach(visit);
             return;
         }
+        if (!node.children.some((child) => child.type === 'hard_break')) return;
         const last = node.children.findLastIndex((child) => !blankText(child));
         const out = [];
         let behind = false;
-        for (const [at, child] of node.children.entries()) {
+        // Spaces alone are no content, so those at the end get no row.
+        for (const child of node.children.slice(0, last + 1)) {
             let next = child;
+            // Neither the cell nor a row starts with a space of its own.
+            if (child.type === 'text' && (behind || out.length === 0)) {
+                const value = child.value.replace(/^[ \t]+/, '');
+                if (value === '') continue;
+                if (value !== child.value) next = { ...child, value };
+            }
             if (behind) {
-                // Spaces alone are no content, so they get no row.
-                if (at > last) break;
-                if (child.type === 'text') {
-                    const value = child.value.replace(/^[ \t]+/, '');
-                    if (value === '') continue;
-                    next = value === child.value ? child : { ...child, value };
-                }
                 joined ??= !writesCellBreaks(engine, tree.astVersion);
                 if (joined && next.type === 'text') next = { ...next, value: ` ${next.value}` };
                 else if (joined) out.push({ type: 'text', value: ' ' });
@@ -68,6 +69,8 @@ export function fitCellBreaks(tree, engine) {
             out.push(next);
             behind = next.type === 'hard_break';
         }
+        const end = out[out.length - 1];
+        if (end.type === 'text' && /[ \t]$/.test(end.value)) out[out.length - 1] = { ...end, value: end.value.replace(/[ \t]+$/, '') };
         node.children = out;
     };
     visit(tree);
