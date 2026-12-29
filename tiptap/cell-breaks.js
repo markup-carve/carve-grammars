@@ -33,7 +33,18 @@ function writesCellBreaks(engine, astVersion) {
     }
 }
 
-const blankText = (node) => node.type === 'text' && /^[ \t]*$/.test(node.value);
+/** A line feed with the whitespace around it. */
+export const LINE_FEEDS = /(?<![ \t])[ \t]*\n[ \t\n]*/g;
+
+const cellLines = (node) => (node.type === 'cell_paragraph' ? [node] : (node.children ?? []).flatMap(cellLines));
+
+/** A table with a line break in a cell is written with pipes, where a line feed in text, code or an alt text is a space. */
+function flattenLines(node) {
+    for (const key of ['value', 'alt']) if (typeof node[key] === 'string') node[key] = node[key].replace(LINE_FEEDS, ' ');
+    (Array.isArray(node.children) ? node.children : []).forEach(flattenLines);
+}
+
+const blankText = (node) => node.type === 'text' && /^[ \t\r\n]*$/.test(node.value);
 
 /**
  * Gives the content behind each hard break in the cells of `tree` the form its continuation row reads back as in
@@ -45,6 +56,10 @@ export function fitCellBreaks(tree, engine) {
     const visit = (node) => {
         if (node === null || typeof node !== 'object' || !Array.isArray(node.children)) return;
         if (node.type !== 'cell_paragraph') {
+            if (node.type === 'table') {
+                const lines = cellLines(node);
+                if (lines.some(({ children }) => children?.some((child) => child.type === 'hard_break'))) lines.forEach(flattenLines);
+            }
             node.children.forEach(visit);
             return;
         }
@@ -57,7 +72,7 @@ export function fitCellBreaks(tree, engine) {
             let next = child;
             // Neither the cell nor a row starts with a space of its own.
             if (child.type === 'text' && (behind || out.length === 0)) {
-                const value = child.value.replace(/^[ \t]+/, '');
+                const value = child.value.replace(/^[ \t\r\n]+/, '');
                 if (value === '') continue;
                 if (value !== child.value) next = { ...child, value };
             }

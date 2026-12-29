@@ -76,6 +76,38 @@ check('in a quote in a list', '- > | ab |\n', ({ at, lineBreak }) => { at('ab', 
 check('in a cell of two columns', '|= A |= B |\n| ab | < |\n', ({ at, lineBreak }) => { at('ab', 1); lineBreak() }, '|= A |= B |\n| a\\ | < |\n+ b | |\n')
 check('in a CSV table, which becomes a pipe table', '{table}\n```csv\nab,c\n```\n', ({ at, lineBreak }) => { at('ab', 1); lineBreak() }, '|= a\\ |= c |\n+ b | |\n')
 
+const CSV = '{table}\n```csv\nname,address\nann,"12 High St\nLondon"\n```\n'
+check('in a CSV table with a line feed in another cell', CSV, ({ at, lineBreak }) => { at('ann', 2); lineBreak() }, '|= name |= address |\n| an\\ | 12 High St\\ |\n+ n | London |\n')
+check('in a CSV cell with a line feed', CSV, ({ at, lineBreak }) => { at('12', 2); lineBreak() }, '|= name |= address |\n| ann | 12\\ |\n+ | High St\\ |\n+ | London |\n')
+check('beside a line feed in a CSV cell', CSV, ({ at, lineBreak }) => { at('High St'); lineBreak() }, '|= name |= address |\n| ann | 12 High St\\ |\n+ | \\ |\n+ | London |\n')
+check('beside an image that gets an alt text with a line feed', '| zz ![i](u) |\n', ({ editor, at, lineBreak }) => {
+    at('zz', 1)
+    lineBreak()
+    editor.commands.setNodeSelection(8)
+    editor.commands.updateAttributes('image', { alt: 'a\nb' })
+}, '| z\\ |\n+ z ![a b](u) |\n')
+for (const [name, source, saved] of [
+    ['another cell', '| zz | ![i](u) |\n', '| z\\ | ![a b](u) |\n+ z | |\n'],
+    ['a paragraph', '| zz |\n\n![i](u) x\n', '| z\\ |\n+ z |\n\n![a\nb](u) x\n'],
+    ['a paragraph with a table pipe', '| zz |\n\nx ![i](u) |\n', '| z\\ |\n+ z |\n\nx ![a\nb](u) |\n'],
+]) check(`with an alt text with a line feed in ${name}`, source, ({ editor, at, lineBreak }) => {
+    at('zz', 1)
+    lineBreak()
+    let image
+    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') image = pos })
+    editor.commands.setNodeSelection(image)
+    editor.commands.updateAttributes('image', { alt: 'a\nb' })
+}, saved)
+// Text typed behind a break at the end of a note is not part of it.
+for (const [source, saved] of [['x^[ab]', 'x^[ab]\\'], ['[ab]{#i}', '[ab]{#i}\\'], [':kbd[ab]', ':kbd[ab]\\']]) {
+    check(`at the end of ${source}`, `| ${source} |\n`, ({ at, lineBreak, type }) => { at('ab'); lineBreak(); type('c'); type('d') }, `| ${saved} |\n+ cd |\n`)
+}
+
+check('in a cell whose paragraph is then moved out', '| a\\ |\n+ b |\n\nEnd\n', ({ editor }) => {
+    const paragraph = editor.state.doc.nodeAt(3)
+    editor.view.dispatch(editor.state.tr.replaceWith(0, editor.state.doc.firstChild.nodeSize, paragraph))
+}, 'a\\\nb\n\nEnd\n')
+
 // A mark closes before the break and opens again behind it.
 check('in bold text', '| *ab* |\n', ({ at, lineBreak, type }) => { at('ab', 1); lineBreak(); type('x') }, '| *a*\\ |\n+ *xb* |\n')
 check('in a link', '| [ab](u) |\n', ({ at, lineBreak }) => { at('ab', 1); lineBreak() }, '| [a](u)\\ |\n+ [b](u) |\n')
@@ -87,6 +119,32 @@ check('and then bold over it', '| ab |\n', ({ editor, at, lineBreak }) => {
     editor.commands.toggleBold()
     assert.ok(editor.isActive('bold'), 'the button shows the bold text')
 }, '| *a*\\ |\n+ *b* |\n')
+// Many breaks lose the mark in one step, which moves nothing. Here every row has one.
+{
+    const source = `{#t}\n${'| a\\ |\n+ b |\n'.repeat(3000)}`
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
+    editor.commands.selectAll()
+    const { from, to } = editor.state.selection
+    const start = performance.now()
+    editor.commands.toggleBold()
+    assert.ok(performance.now() - start < 5000, 'bold over many breaks is slow')
+    const { doc, selection } = editor.state
+    assert.deepEqual([selection.from, selection.to], [from, to])
+    let bold = 0
+    doc.descendants((node) => {
+        if (node.type.name === 'hardBreak') assert.equal(node.marks.length, 0)
+        if (node.isText && node.marks.length === 1) bold++
+    })
+    assert.equal(bold, 6000)
+    assert.equal(doc.firstChild.attrs.carve.attrs.id, 't')
+    const saved = serializeToCarve(editor.getJSON(), { engine, source })
+    assert.equal(engine.parse(saved).children[0].children[0].children.length, 3000)
+    editor.commands.undo()
+    assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), source)
+    editor.commands.redo()
+    assert.ok(editor.state.doc.eq(doc))
+    editor.destroy()
+}
 // Two halves of a note would be two notes, and of a span with an id two of that id.
 for (const source of ['| x^[ab] |\n', '| [ab]{#i} |\n']) check('in a note or a span with an id', source, ({ at, lineBreak }) => { at('ab', 1); lineBreak() })
 

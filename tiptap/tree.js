@@ -673,12 +673,18 @@ function isDelimited(table) {
     });
 }
 
-/** An edit made the table one that only pipes can spell, so loaded spaces go too. */
+/** Text with a hard break for each line feed. */
+function brokenLines(node) {
+    if (node.type !== 'text' || !node.value.includes('\n')) return [node];
+    return node.value.split(/\r?\n/).flatMap((value, at) => [...(at > 0 ? [{ type: 'hard_break' }] : []), ...(value === '' ? [] : [{ ...node, value }])]);
+}
+
+/** An edit made the table one that only pipes can spell, so loaded spaces go too, and a line feed becomes a hard break. */
 function trimCells(table) {
     for (const row of table.children.flatMap((group) => group.children ?? [])) {
         for (const { children = [] } of row.children ?? []) {
             const [line] = children;
-            if (children.length === 1 && line.type === 'cell_paragraph') line.children = tidyInlines(line.children, line.type);
+            if (children.length === 1 && line.type === 'cell_paragraph') line.children = tidyInlines(line.children.flatMap(brokenLines), line.type);
         }
     }
 }
@@ -1210,7 +1216,8 @@ function saveTextblock(pm, ctx, ptr) {
     for (const key of owned) if (pm.attrs?.[key] !== undefined && pm.attrs[key] !== null) node[key] = pm.attrs[key];
     node.children = saveInlines(pm.content ?? [], ctx, ptr, true);
     const saved = [pm, ...pm.content ?? []];
-    if (carve.$loose === true) ctx.whole.add(node);
+    // Outside its cell it is spelled as any other paragraph.
+    if (carve.$loose === true && (carve.$type !== 'cell_paragraph' || type === 'cell_paragraph')) ctx.whole.add(node);
     else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved) || (ctx.cellLine === pm && ctx.dataTable), ctx.caption);
     if (node.type !== 'paragraph') return node;
     const out = withRole(node, ctx.caption || loadedInline(saved), ctx.figureLine === pm || (carve.$anyForm === true && node.role !== undefined), ctx.figureLine === pm);

@@ -2,6 +2,7 @@ import { getTextSerializersFromSchema } from '@tiptap/core';
 import { DOMSerializer, Fragment, Slice } from '@tiptap/pm/model';
 import { PluginKey, TextSelection } from '@tiptap/pm/state';
 import { CellSelection, TableMap } from '@tiptap/pm/tables';
+import { ReplaceStep } from '@tiptap/pm/transform';
 import { pasteForm } from './mark-rules.js';
 import { asParagraph, figureBody, plainInline } from './figure-edits.js';
 import { isWholeMark } from './tree.js';
@@ -66,6 +67,15 @@ export function validLine(node, previous) {
     return !count || (known !== null && count <= breaks(known));
 }
 
+const plainBreaks = (fragment, inside = false) => {
+    const nodes = [];
+    fragment.forEach((node) => {
+        if (inside && node.type.name === 'hardBreak') nodes.push(node.mark([]));
+        else nodes.push(node.isLeaf ? node : node.copy(plainBreaks(node.content, inside || cells.has(node.type.name))));
+    });
+    return Fragment.from(nodes);
+};
+
 /** The ProseMirror plugin hook: a mark cannot run over a continuation row, so a hard break in a cell has none. */
 export function plainCellBreaks(transactions, old, state) {
     if (!transactions.some((tr) => tr.docChanged)) return null;
@@ -73,11 +83,24 @@ export function plainCellBreaks(transactions, old, state) {
     if (start === null) return null;
     const end = Math.max(start, old.doc.content.findDiffEnd(state.doc.content).b);
     const { tr } = state;
+    const marked = [];
     state.doc.nodesBetween(start, end, (node, pos) => {
         if (cells.has(node.type.name)) return oneBlock(node);
-        if (node.type.name === 'hardBreak' && node.marks.length && cells.has(state.doc.resolve(pos).node(-1)?.type.name)) tr.removeMark(pos, pos + 1);
+        if (node.type.name === 'hardBreak' && node.marks.length && cells.has(state.doc.resolve(pos).node(-1)?.type.name)) marked.push(pos);
         return true;
     });
+    if (marked.length > 100) {
+        // Each step copies the table's rows, so many breaks go in one. No position moves.
+        const from = state.doc.resolve(marked[0]).before(1);
+        const to = state.doc.resolve(marked[marked.length - 1]).after(1);
+        tr.step(new ReplaceStep(from, to, new Slice(plainBreaks(state.doc.slice(from, to).content), 0, 0)));
+        tr.setSelection(state.selection.getBookmark().resolve(tr.doc)).setMeta('carveFigureRepair', true);
+    } else for (const pos of marked) tr.removeMark(pos, pos + 1);
+    // Text typed behind the break does not go on with a note or span that ended before it.
+    const { $from, empty } = state.selection;
+    const stored = state.storedMarks?.filter((mark) => !isWholeMark(mark)) ?? null;
+    const behind = empty && $from.nodeBefore?.type.name === 'hardBreak' && cells.has($from.node(-1)?.type.name);
+    if (behind && stored && stored.length < state.storedMarks.length) return tr.setStoredMarks(stored);
     return tr.docChanged ? tr.setStoredMarks(state.storedMarks) : null;
 }
 

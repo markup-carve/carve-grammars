@@ -1,6 +1,6 @@
 import { restoreHeaders } from './table-headers.js';
 import { destination, formatsIn, proseMirrorToTreeWithOrigins, takesFormat, treeToProseMirror, withRole } from './tree.js';
-import { cellBreakEntries, fitCellBreaks } from './cell-breaks.js';
+import { LINE_FEEDS, cellBreakEntries, fitCellBreaks } from './cell-breaks.js';
 import { RUN_LAYOUT, holdsList, itemStarts, listShapes, markerLayouts, numberedMarkers } from './edited-markers.js';
 
 function requireEngine(engine, names) {
@@ -142,14 +142,21 @@ function keepingFormats(engine, formats, wraps) {
         const layout = settings?.layout === undefined ? formatLayout(formats, document.children, wraps, engine.LAYOUT_VERSION) : null;
         const tables = layout?.nodes.filter((entry) => entry.fenced === undefined) ?? [];
         const layouts = layout === null ? [] : tables.length === 0 || tables.length === layout.nodes.length ? [layout] : [layout, { ...layout, nodes: tables }];
+        let refusal;
         for (const layout of layouts) {
             try {
                 return engine.write(document, { ...settings, layout });
-            } catch {
+            } catch (error) {
                 // An engine without this layout version, or a block only the plain writer can spell.
+                if (Array.isArray(error?.diagnostics)) refusal ??= error;
             }
         }
-        return engine.write(document, settings);
+        try {
+            return engine.write(document, settings);
+        } catch (error) {
+            // The plain writer stops at a line break in a cell. What is wrong beside it is in the other refusal.
+            throw wraps && refusal !== undefined ? refusal : error;
+        }
     } });
 }
 
@@ -238,7 +245,6 @@ function splice(tree, origins, original, openers, source, engine, writeOptions, 
 }
 
 // The lookbehind keeps a long run of spaces without a line feed linear.
-const LINE_FEEDS = /(?<![ \t])[ \t]*\n[ \t\n]*/g;
 
 /** The node of `tree` at the JSON pointer `path`. */
 function nodeAt(tree, path) {
