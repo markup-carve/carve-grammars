@@ -9,7 +9,7 @@ for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'E
 const { Editor } = await import('@tiptap/core')
 const { CellSelection } = await import('@tiptap/pm/tables')
 const engine = await import('@markup-carve/carve')
-const { CarveKit, carveToProseMirror, proseMirrorPointer, proseMirrorToTreeWithOrigins, serializeToCarve } = await import('@markup-carve/carve-grammars/tiptap')
+const { CarveKit, carveToProseMirror, proseMirrorPointer, proseMirrorToTree, proseMirrorToTreeWithOrigins, serializeToCarve, treeToProseMirror } = await import('@markup-carve/carve-grammars/tiptap')
 const { Step } = await import('@tiptap/pm/transform')
 
 /** Runs `edit` in an editor with `source`, and checks what is saved with and without the source. */
@@ -203,8 +203,8 @@ check('and then bold over it', '| ab |\n', ({ editor, at, lineBreak }) => {
     const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
     editor.commands.selectAll()
     const { from, to } = editor.state.selection
-    const repairs = []
-    editor.on('transaction', ({ appendedTransactions = [] }) => { for (const { steps, docs } of appendedTransactions) repairs.push(...steps.map((step, at) => [step, docs[at]])) })
+    const { transactions } = editor.state.applyTransaction(editor.state.tr.addMark(from, to, editor.schema.marks.bold.create()))
+    const repairs = transactions.slice(1).flatMap(({ steps, docs }) => steps.map((step, at) => [step, docs[at]]))
     editor.commands.toggleBold()
     assert.equal(repairs.length, 1, 'one step for all breaks')
     const [[step, before]] = repairs
@@ -244,6 +244,19 @@ for (const rows of [100, 101]) {
 for (const source of ['| a\\ |\n+ \rb |\n', '| a\\ |\n+ b\r |\n', '| \ra\\ |\n+ b |\n', '| a\\ |\n+ \r |\n']) {
     check(`beside a carriage return: ${JSON.stringify(source)}`, source, () => {})
     check(`above ${JSON.stringify(source)}`, `| x |\n${source}`, ({ at, type }) => { at('x'); type('y') }, `| xy |\n${source}`)
+}
+// A host's own fields on that space stay.
+{
+    const tree = engine.parse('| a\\ |\n+ *b* |\n')
+    const space = tree.children[0].children[0].children[0].children[0].children[0].children[2]
+    if (space.type === 'text') {
+        for (const fields of [{ lang: 'fr' }, { dir: 'rtl' }, { id: 's' }, {}]) {
+            const host = structuredClone(tree)
+            Object.assign(host.children[0].children[0].children[0].children[0].children[0].children[2], fields)
+            const back = proseMirrorToTree(treeToProseMirror(host)).children[0].children[0].children[0].children[0].children[0].children[2]
+            assert.deepEqual(back, { type: 'text', value: ' ', ...fields })
+        }
+    }
 }
 // The space that the engine 0.2.3 reads behind a break is not part of a mark set over it.
 for (const [command, open, close] of [['toggleBold', '*', '*'], ['toggleItalic', '/', '/'], ['toggleCode', '`', '`']]) {

@@ -8,7 +8,7 @@
  * `$`-prefixed keys of `carve` are the kit's own bookkeeping; no tree field starts with `$`.
  */
 
-import { continuationRows } from './cell-breaks.js';
+import { blankText } from './cell-breaks.js';
 import { gridWidths, limitColumns, padRows, sameCells, spanCount, unpadded, writtenColspan } from './table-columns.js';
 import { explicitHeader, placeTableRows } from './table-headers.js';
 import { isUrlAllowed } from './url-policy.js';
@@ -677,17 +677,20 @@ function isDelimited(table) {
     });
 }
 
+// Two halves with one id would be two of it, and a reference is known by its node.
+const staysWhole = (node) => node.attrs?.id !== undefined || node.key !== undefined;
+const isSplitMark = (node) => MARK_TREES.has(node.type) && node.type !== 'inline_extension' && Array.isArray(node.children);
+
 /** Text or code with a hard break for each line feed. A mark around it closes before the break and opens again behind it. */
 function brokenLines(node, ctx) {
     // Each part points at the editor node it comes from.
     const from = (part) => (ctx.from.has(node) ? tag(part, ctx, ctx.from.get(node)) : part);
-    // Two halves with one id would be two of it, and a reference is known by its node.
-    if (node.attrs?.id !== undefined || node.key !== undefined) return [node];
+    if (staysWhole(node)) return [node];
     if (node.type === 'text' || node.type === 'code') {
         if (!node.value.includes('\n')) return [node];
         return node.value.split(/\r?\n/).flatMap((value, at) => [...(at > 0 ? [from({ type: 'hard_break' })] : []), ...(value === '' ? [] : [from({ ...node, value })])]);
     }
-    if (!MARK_TREES.has(node.type) || node.type === 'inline_extension' || !Array.isArray(node.children)) return [node];
+    if (!isSplitMark(node)) return [node];
     const children = node.children.flatMap((child) => brokenLines(child, ctx));
     if (!children.some((child) => child.type === 'hard_break')) return [node];
     const out = [];
@@ -702,7 +705,37 @@ function brokenLines(node, ctx) {
     return out;
 }
 
-/** Whether a row with the cell contents `lines` stays within the empty fragments that the writer gives one (C2-L-035). */
+/** The continuation rows of a cell with the content `brokenLines(children)`: one for each break that content or another break follows. */
+function continuationRows(children) {
+    let rows = 0;
+    let open = false;
+    const next = (isBreak) => {
+        if (open) rows++;
+        open = isBreak;
+    };
+    const readValue = (node, marked) => {
+        const { type, value } = node;
+        for (let at = 0; ;) {
+            const end = value.indexOf('\n', at);
+            const line = end < 0 ? value.slice(at) : value.slice(at, end).replace(/\r$/, '');
+            if (marked || type === 'code' ? line !== '' : !blankText({ type, value: line })) next(false);
+            if (end < 0) return;
+            next(true);
+            at = end + 1;
+        }
+    };
+    const read = (node, marked) => {
+        if (node.type === 'hard_break') next(true);
+        else if (staysWhole(node)) next(false);
+        else if (node.type === 'text' || node.type === 'code') readValue(node, marked);
+        else if (isSplitMark(node)) node.children.forEach((child) => read(child, true));
+        else next(false);
+    };
+    children.forEach((node) => read(node, false));
+    return rows;
+}
+
+/** Whether a row with the cell contents `lines` stays within the empty fragments that the writer gives one (C2-L-035) with a break for each line feed. */
 function fitsRow(lines) {
     const rows = lines.map(continuationRows);
     const most = rows.reduce((most, count) => Math.max(most, count), 0);
@@ -713,9 +746,8 @@ function fitsRow(lines) {
 function trimCells(table, ctx) {
     for (const row of table.children.flatMap((group) => group.children ?? [])) {
         const cells = (row.children ?? []).map(({ children = [] }) => (children.length === 1 && children[0].type === 'cell_paragraph' ? children[0] : null));
-        const broken = cells.map((line) => line?.children.flatMap((child) => brokenLines(child, ctx)) ?? []);
-        const fits = fitsRow(broken);
-        for (const [at, line] of cells.entries()) if (line !== null) line.children = tidyInlines(fits ? broken[at] : line.children, line.type);
+        const fits = fitsRow(cells.map((line) => line?.children ?? []));
+        for (const line of cells) if (line !== null) line.children = tidyInlines(fits ? line.children.flatMap((child) => brokenLines(child, ctx)) : line.children, line.type);
     }
 }
 
@@ -1262,7 +1294,7 @@ const startsRow = (children, at) => children[at - 1]?.type === 'hard_break';
 function joinsRows(children) {
     const starts = children.filter((node, at) => startsRow(children, at));
     const last = children[children.length - 1];
-    return starts.length > 0 && starts.every((node) => node.type === 'text' && node.value.startsWith(' ') && (node.value !== ' ' || (node !== last && !['id', 'data', 'attrs'].some((key) => node[key] !== undefined))));
+    return starts.length > 0 && starts.every((node) => node.type === 'text' && node.value.startsWith(' ') && (node.value !== ' ' || (node !== last && Object.keys(node).every((key) => ['type', 'value', 'pos'].includes(key)))));
 }
 
 const withoutJoins = (children) => children.flatMap((node, at) => {
