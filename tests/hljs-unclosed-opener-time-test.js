@@ -13,7 +13,8 @@ hljs.registerLanguage('carve', carve);
 const run = (source) => hljs.highlight(source, { language: 'carve', ignoreIllegals: true });
 const size = 32768;
 const doc = (unit) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
-const baseline = doc('- a\n');
+// highlight.js skips a bare word outright; at the period rules are tried.
+const baseline = doc('- a.\n');
 const shapes = ['- a\n[a]: /u\n', '- :: t\n[a]: /u\n', 'a /u\n', '- a /u *v\n'];
 
 function cpuMs(source) {

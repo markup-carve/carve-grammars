@@ -1251,15 +1251,17 @@ function isolateResumeMatchers(mode) {
         '(?=\\{\\s*(?:' + ATTR_ITEM + '(?:\\s+' + ATTR_ITEM + ')*\\s*)?\\}[ \\t]+[^ \\t\\n])';
     // A list marker glued to an attribute block, the block consumed.
     const GLUED_MARKER =
-        '(?:[-*] +)*(?:[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. ))'
+        '(?:[-*] +)*(?:[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.))'
         + '\\{\\s*(?:' + ATTR_ITEM + '(?:\\s+' + ATTR_ITEM + ')*\\s*)?\\} +';
     // The markers a block on a marker line may follow: any chain of bullet,
     // ordered and task markers, each optionally glued to an attribute block
     // (`- # T`, `1. - # T`, `-{.c} > x`, carve-grammars#947). An uppercase dot
     // marker needs two spaces (C2-B-040). Read through lookbehinds only.
+    // A lookbehind reads right to left, so a lookahead behind a dot scans the blanks
+    // before the dot is checked: `(?<=\.)` fails first, or a run of spaces is quadratic.
     const GLUED_ATTR_RUN = '\\{\\s*(?:' + ATTR_ITEM + '(?:\\s+' + ATTR_ITEM + ')*\\s*)?\\}';
     const MARKER_LINE_PREFIX = '(?:(?:[-*]|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\\)|(?:[a-z]|[ivxlcdm]{2,9})\\.'
-        + '|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?=(?:' + GLUED_ATTR_RUN + ')? {2})|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. ))'
+        + '|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?=(?:' + GLUED_ATTR_RUN + ')? {2})|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.))'
         + '(?:' + GLUED_ATTR_RUN + ')? +(?:\\[[ xX\\-_>\\/!?]\\] +)?)+';
     // BALANCED BRACKET TEXT - the body of a link label, an image alt text and a
     // bracketed span. See the long note on Prism's `bracketText`, which this
@@ -1538,7 +1540,7 @@ function isolateResumeMatchers(mode) {
     const linkDestinationBeforeAttr = '(?:(?=\\{)(?<=(?<!\\\\)(?:\\\\\\\\){0,32}\\[(?:[^\\[\\]\\\\\\n]|\\\\.){0,4096}\\]\\((?:[^()\\n]|\\([^()\\n]{0,256}\\)|\\([^()\\n]{0,256}\\([^()\\n]{0,256}\\)[^()\\n]{0,256}\\)){0,2048}\\))|(?=\\{)(?<=(?:^(?<![^\\r\\n])|\\n)[^\\[\\]\\n]{0,4096}(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\)\\]\\((?:[^()\\n]|\\([^()\\n]{0,256}\\)|\\([^()\\n]{0,256}\\([^()\\n]{0,256}\\)[^()\\n]{0,256}\\)){0,2048}\\)))';
     const SPAN_ATTRIBUTE = {
         className: 'attr',
-        begin: new RegExp('(?=\\{)(?<=(?<!\\\\)(?:\\\\\\\\){0,32}\\[(?:[^\\]\\n\\\\]|\\\\[^\\n])+\\])(?<!\\!\\[[^\\]\\n]+\\])(?<!\\]\\[[^\\]\\n]+\\])\\{(?=(?:[ \t]*' + ATTR_ITEM + '[ \t]+)*[ \t]*(?:kbd(?=[ \t}])|(?:abbr|time)=))(?=[ \t]*' + ATTR_ITEM + '(?:[ \t]+' + ATTR_ITEM + ')*[ \t]*\\})'),
+        begin: new RegExp('(?=\\{)(?<=(?<!\\\\)(?:\\\\\\\\){0,32}\\[(?:[^\\]\\n\\\\]|\\\\[^\\n])+\\])(?<!\\!\\[[^\\]\\n]+\\])(?<!\\]\\[[^\\]\\n]+\\])\\{(?=[ \t]*(?:' + ATTR_ITEM + '[ \t]+)*(?:kbd(?=[ \t}])|(?:abbr|time)=))(?=[ \t]*' + ATTR_ITEM + '(?:[ \t]+' + ATTR_ITEM + ')*[ \t]*\\})'),
         end: /\}/,
         contains: [
             { className: 'string', begin: /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/ },
@@ -2589,7 +2591,7 @@ function isolateResumeMatchers(mode) {
         definition: true,
         // Anchored `^[ \t]*` on purpose - no container model here, see the
         // indented-block-openers note in the module docblock (carve-grammars#138).
-        begin: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*\*\[[A-Za-z0-9]+\]:(?= +[^\r\n]*[^ \t\r\n])/,
+        begin: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*\*\[[A-Za-z0-9]+\]:(?= [ \t]*[^ \t\r\n])/,
         // Every line below it indented past its `*` continues the expansion; a
         // block line or a comment-only line ends it (C2-B-084).
         end: LINE_BREAK_END,
@@ -3428,7 +3430,7 @@ function isolateResumeMatchers(mode) {
         className: 'symbol',
         definition: true,
         begin: RegExp('(?=\\*\\[)(?<=' + LIST_MARKER_BEFORE_BLOCK + '|^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*' + GLUED_MARKER + ')'
-            + '\\*\\[[A-Za-z0-9]+\\]:(?= +[^\\r\\n]*[^ \\t\\r\\n])'),
+            + '\\*\\[[A-Za-z0-9]+\\]:(?= [ \\t]*[^ \\t\\r\\n])'),
         'on:begin': (m) => {
             m.rule.scope = markerIsParagraphText({ input: m.input, index: lineStartBefore(m.input, m.index) }) ? undefined : 'symbol';
         },
@@ -3895,7 +3897,7 @@ function isolateResumeMatchers(mode) {
     let descriptionColumn = Infinity;
     const DESCRIPTION_MARKER = {
         className: 'punctuation',
-        begin: RegExp('^(?<![^\\r\\n])([ \\t]*)(?=:)' + ':(?= +(?![ \\t]*$(?![^\\r\\n])))'),
+        begin: RegExp('^(?<![^\\r\\n])([ \\t]*)(?=:)' + ':(?= (?![ \\t]*$(?![^\\r\\n])))'),
         'on:begin': (match) => {
             if (!definitionListLines(match.input).markers.has(match.index + match[1].length)) {
                 match.rule.scope = undefined;
@@ -3919,7 +3921,7 @@ function isolateResumeMatchers(mode) {
         return {
             className: 'symbol',
             definition: true,
-            begin: RegExp('(?=\\*\\[)(?<=^(?<![^\\r\\n])' + indent + ': +)\\*\\[[A-Za-z0-9]+\\]:(?= +[^\\r\\n]*[^ \\t\\r\\n])'),
+            begin: RegExp('(?=\\*\\[)(?<=^(?<![^\\r\\n])' + indent + ': +)\\*\\[[A-Za-z0-9]+\\]:(?= [ \\t]*[^ \\t\\r\\n])'),
             starts: expansion,
             'on:begin': (match) => {
                 const marker = match.input.lastIndexOf(':', match.index - 1);
@@ -4620,8 +4622,10 @@ function isolateResumeMatchers(mode) {
     // A trailing comment is left to the container's own modes, so it stays a
     // comment whether the opener holds or folds into the item as text.
     const MARKER_LINE_TAIL_COMMENT = '[ \\t]+%%|[ \\t]*\\{%';
+    // Text up to that comment. A run of blanks is checked once, at its start, and taken whole.
+    const MARKER_LINE_TEXT = '(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[ \\t]+(?![ \\t])|(?!\\{%)[^ \\t\\r\\n])*';
     const DIV_ON_MARKER_LINE_OPENER = '(?:' + DIV_ATTR_OPENER + '|' +
-        '(?: +(?:\\||\\\\|>)[^\\r\\n]*| *[-0-9A-Za-z_]+(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +"(?:\\\\.|[^"\\\\\\n])*"(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*| +\\[[^\\]\\n]*\\]| +(?!' + MARKER_LINE_TAIL_COMMENT + ')\\S(?:(?!' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n])*)?'
+        '(?: +(?:\\||\\\\|>)[^\\r\\n]*| *[-0-9A-Za-z_]+' + MARKER_LINE_TEXT + '| +"(?:\\\\.|[^"\\\\\\n])*"' + MARKER_LINE_TEXT + '| +\\[[^\\]\\n]*\\]| +(?!\\{%)\\S' + MARKER_LINE_TEXT + ')?'
         + '(?=(?:' + MARKER_LINE_TAIL_COMMENT + ')[^\\r\\n]*$(?![^\\r\\n])|[ \\t]*$(?![^\\r\\n])))';
     // The attribute blocks ending a div or figure group opener, which the opener left to the body.
     const DIV_OPENER_ATTRIBUTES = {
@@ -5692,7 +5696,7 @@ function isolateResumeMatchers(mode) {
     };
     const SNIPPET_DEFINITION = {
         begin: [
-            RegExp('(?=\\uFEFF?\\{\\$)^(?<![^\\r\\n])(?<!(?<![^\\r\\n])(?!' + SNIPPET_ABOVE + ')[^\\r\\n]*\\r?\\n)(?:(?<![\\s\\S])\\uFEFF)?\\{\\$'),
+            RegExp('(?=\\uFEFF?\\{\\$)^(?<![^\\r\\n])(?<!(?<![^\\r\\n])(?!' + SNIPPET_ABOVE + ')(?<![^\\r\\n])[^\\r\\n]*\\r?\\n)(?:(?<![\\s\\S])\\uFEFF)?\\{\\$'),
             RegExp(SNIPPET_NAME),
             RegExp('(?:(?: +' + SNIPPET_DEFINITION_PART + ')+ *)?'),
             /\}/,
@@ -5725,12 +5729,13 @@ function isolateResumeMatchers(mode) {
 
     // Keep these sources identical in prism/carve.js and highlightjs/carve.js.
     const PLUS_ITEM_MARKER = '(?:[-*]|[0-9]{1,9}[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})[.)]|\\.)(?:\\{[^}\\r\\n]{0,4096}\\})?';
-    const PLUS_HOST_LINE = '(?:\\uFEFF)?(?:[ \\t]*> [^\\n]*[^ \\t\\r\\n>][^\\n]*|[ \\t]*' + PLUS_ITEM_MARKER + ' [ \\t]*[^ \\t\\r\\n][^\\n]*)';
+    const PLUS_HOST_LINE = '(?:\\uFEFF)?(?:[ \\t]*> [ \\t\\r>]*[^ \\t\\r\\n>][^\\n]*|[ \\t]*' + PLUS_ITEM_MARKER + ' [ \\t]*[^ \\t\\r\\n][^\\n]*)';
     // A line that keeps the host open: an indented or quoted line, or a lazy
     // text line. Blank and `>`-only lines, a lone `+` and a column-0 block
     // opener end the run. (The break alternation is not spelled `-{3,}|...`
     // first: the highlight.js 0.2 wrapper finds its break rule by that text.)
-    const PLUS_HOST_KEEP = '(?![ \\t]*(?:>[ \\t]*)*\\r?$)(?!\\+[ \\t]*\\r?$)(?![`~#|:%{]|(?:\\*{3,}|-{3,}|_{3,})[ \\t]*\\r?$)[^\\n]*';
+    // `(?<![^\\n])` is read first in the lookbehind below, so the lookaheads run once a line.
+    const PLUS_HOST_KEEP = '(?![ \\t]*(?:>[ \\t]*)*\\r?$)(?!\\+[ \\t]*\\r?$)(?![`~#|:%{]|(?:\\*{3,}|-{3,}|_{3,})[ \\t]*\\r?$)(?<![^\\n])[^\\n]*';
     // Lines before the host are read only back to the previous `+` or block end,
     // so every line is read a bounded number of times.
     const PLUS_ATTACH_LINE_SOURCE = '(?=\\+[ \\t]*\\r?$)(?<=(?<![^\\n])' + PLUS_HOST_LINE + '\\n(?:' + PLUS_HOST_KEEP + '\\n)*)(?<![^\\n])\\+';
@@ -6067,18 +6072,20 @@ function isolateResumeMatchers(mode) {
             if (!validLeafLabel(m)) resp.ignoreMatch();
         };
         const ATTRIBUTE_LINE = CONTAINS.find((mode) => mode.className === 'attr' && mode.begin?.source?.startsWith('(?:(?=\\{)(?<=(?:^(?<![^\\r\\n])|\\n))'));
-        const LOOSE_DESCRIPTION = CONTAINS.find((mode) => mode.className === 'punctuation' && mode.begin?.source === '^(?<![^\\r\\n])([ \\t]*)(?=:):(?= +(?![ \\t]*$(?![^\\r\\n])))');
+        const LOOSE_DESCRIPTION = CONTAINS.find((mode) => mode.className === 'punctuation' && mode.begin?.source === '^(?<![^\\r\\n])([ \\t]*)(?=:):(?= (?![ \\t]*$(?![^\\r\\n])))');
         // The common shape, a column-0 text line right above, is refused in the
         // regex: every ignoreMatch makes highlight.js build another matcher.
         const TEXT_ABOVE = '^(?!\\uFEFF?(?:#{1,6}(?: |$)|={1,6} |`{3,}|(?:\\*{3,}|-{3,}|_{3,})[ \\t]*$|\\[\\^?[^\\]\\r\\n]+\\]:|\\*\\[|\\^ |\\+[ \\t]*$))'
             + '(?!\\uFEFF?(?:>[ \\t]*)+\\r?$)\\uFEFF?[^ \\t\\r\\n:%|{][^\\r\\n]*\\r?\\n';
+        // `ahead` opens on a line start where it allows blanks: scanning a run of
+        // blanks from each of its positions is quadratic.
         const refuse = (mode, ahead, above) => {
             mode.begin = RegExp('(?=' + ahead + ')(?<!' + above + ')(?:' + mode.begin.source + ')');
         };
         refuse(ATTRIBUTE_LINE, '\\{', TEXT_ABOVE);
         refuse(INCLUDE_DIRECTIVE, '\\{\\{', TEXT_ABOVE + '[ \\t]*');
-        refuse(DEFINITION_LIST_ENTRY, '[ \\t]*::', TEXT_ABOVE);
-        refuse(LOOSE_DESCRIPTION, '[ \\t]*:', TEXT_ABOVE + '::[^\\r\\n]*\\r?\\n');
+        refuse(DEFINITION_LIST_ENTRY, '^[ \\t]*::', TEXT_ABOVE);
+        refuse(LOOSE_DESCRIPTION, '^[ \\t]*:', TEXT_ABOVE + '::[^\\r\\n]*\\r?\\n');
         for (const mode of [DEFINITION_LIST_ENTRY, INCLUDE_DIRECTIVE, ATTRIBUTE_LINE, LOOSE_DESCRIPTION]) {
             const before = mode['on:begin'];
             mode['on:begin'] = (m, resp) => {
