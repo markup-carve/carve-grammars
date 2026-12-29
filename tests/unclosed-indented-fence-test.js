@@ -71,6 +71,10 @@ for (const info of ['', 'js', '=html', 'js "T" [L] {.a}', ' js']) {
 }
 assert.equal(run(` ${F}\n# b`), `<span class="hljs-code"><span class="hljs-keyword"> ${F}</span>\n# b</span>`);
 
+// A label in a div is text, so its `%%%` opens a comment to the end and no fence follows.
+const comment = `::: tip\n[^a]: %%%\n    x\n    %%%\n\nt\n\n ${F}\ny`;
+assert.ok(!run(comment).includes('hljs-code') && !prism(comment).includes('code-block'));
+
 // Prism reads a div apart from its item, whose end it does not see there.
 assert.match(prism(`- a\n  ::: note\n  ${F}js\n  x\n- b\n:::\n\n# Head`), /token list punctuation">- <\/span>b/);
 
