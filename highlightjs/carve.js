@@ -2943,6 +2943,8 @@ function isolateResumeMatchers(mode) {
             path.push(at);
             const line = lineAt(input, at);
             if (COMMENT_ONLY_LINE.test(line) || (/^\uFEFF?(?:[ \t]|$)/.test(line) && !LIST_ITEM_LINE.test(line))) continue;
+            // A `+` further up may attach this block to an item.
+            if (/^(?:`{3,}|:{3,}|%{3,}|\*{3,}[ \t]*$|\|)/.test(line)) continue;
             held = kindAt(input, at) !== 'boundary' || /^\uFEFF?(?:::? |\[\^|\+[ \t]*$)/.test(line) || ITEM_WITH_ROW.test(line);
             break;
         }
