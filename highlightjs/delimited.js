@@ -13,16 +13,18 @@
     function language(name, separator) {
         return function () {
             var escaped = separator === ',' ? ',' : '\\t';
+            // A lone CR is text of its field, not a line end (C2-B-010, C2-B-226).
+            var text = '(?:[^' + escaped + '\\r\\n]|\\r(?!\\n))+';
             var quoted = {
                 scope: 'string',
-                begin: new RegExp('(?<=^' + (separator === ',' ? '[ \\t]*' : ' *') + '|' + escaped + ')"'),
+                begin: new RegExp('(?<=^(?<![^\\n])' + (separator === ',' ? '[ \\t]*' : ' *') + '|' + escaped + ')"'),
                 // The text's end closes it too: the next fence starts anew.
                 end: /"(?!")|(?![\s\S])/,
                 contains: [{ scope: 'char.escape', match: /""/ }],
             };
             var punctuation = { scope: 'operator', match: new RegExp(escaped) };
-            var indent = { match: separator === ',' ? /^[ \t]+(?=")/ : /^ +(?=")/ };
-            var field = { scope: 'string', match: new RegExp('[^' + escaped + '\\r\\n]+') };
+            var indent = { match: separator === ',' ? /^(?<![^\n])[ \t]+(?=")/ : /^(?<![^\n]) +(?=")/ };
+            var field = { scope: 'string', match: new RegExp(text) };
             // The Carve grammar sets `headerRows` for the next text; without it one row is the header.
             var rows = 1;
             var definition = {
@@ -37,13 +39,13 @@
                             definition.headerRows = undefined;
                             if (rows === 0) response.ignoreMatch();
                         },
-                        end: /\r\n?|\n|(?![\s\S])/,
+                        end: /\r?\n|(?![\s\S])/,
                         'on:end': function (match, response) {
                             if (match[0] !== '' && --rows > 0) response.ignoreMatch();
                         },
                         contains: [indent, quoted, punctuation, {
                             scope: 'attr',
-                            match: new RegExp('[^' + escaped + '\\r\\n]+'),
+                            match: new RegExp(text),
                         }],
                     },
                     indent,
