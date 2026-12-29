@@ -73,6 +73,7 @@ function adaptGrammar(grammar, hljs, shared) {
     // An include of its own, not paragraph text.
     shared.standaloneInclude = (source, start, line) => INCLUDE_LINE.test(strip(line)) && !headingInParagraph(source, start);
     shared.inParagraph = (source, start) => headingInParagraph(source, start);
+    shared.definitionAllowed = (source, start) => definitionAllowed(source, start);
     function headingInParagraph(source, offset) {
         ensureSource(source);
         if (source !== headingCacheSource) {
@@ -2953,7 +2954,7 @@ function isolateResumeMatchers(mode) {
         return held;
     };
     // The starts of the lines inside a div that opens at the top level, read once per document.
-    // A shorter bare colon line opens a div in the open one, any other closes it.
+    // A bare colon line closes the innermost div that is no wider, or else opens one.
     const linesInDivs = (input) => {
         const memo = memoFor(input);
         if (memo.has('divs')) return memo.get('divs');
@@ -2961,20 +2962,29 @@ function isolateResumeMatchers(mode) {
         const widths = [];
         let fence = '';
         let item = false;
-        for (let at = 0; at < input.length; at = nextLineStart(input, lineEndFrom(input, at))) {
+        let blank = false;
+        const body = /^\uFEFF?--- ?[A-Za-z0-9]*[ \t]*\r?\n(?:[^]*?\n)??---[ \t]*(?:\r?\n|$)/.exec(input)?.[0].length ?? 0;
+        for (let at = body; at < input.length; at = nextLineStart(input, lineEndFrom(input, at))) {
             const line = lineAt(input, at).replace(/^\uFEFF/, '');
             if (widths.length > 0) inside.add(at);
-            // An indented line may belong to the item above it.
+            if (/^[ \t]*$/.test(line)) {
+                blank = true;
+                continue;
+            }
+            // An indented line may belong to the item, note or description above it.
             if (item && /^[ \t]/.test(line)) continue;
-            const [, run, rest] = /^[ \t]*(`{3,}|%{3,}|:{3,})(.*)$/.exec(line) ?? [];
+            if (blank) item = false;
+            blank = false;
+            const [, run, rest] = /^[ \t]*(`{3,}(?=[^`]*$)|%{3,}|:{3,}(?=[ \t]|$))(.*)$/.exec(line) ?? [];
             if (fence) {
                 if (run?.startsWith(fence) && rest.trim() === '') fence = '';
             } else if (run?.[0] === ':') {
                 item = false;
-                if (rest.trim() === '' && run.length >= widths.at(-1)) widths.pop();
-                else widths.push(run.length);
+                const closed = rest.trim() === '' ? widths.findLastIndex((width) => width <= run.length) : -1;
+                if (closed === -1) widths.push(run.length);
+                else widths.length = closed;
             } else if (run) fence = run;
-            else if (LIST_ITEM_LINE.test(line)) item = true;
+            else if (LIST_ITEM_LINE.test(line) || /^(?:: |\[\^)/.test(line)) item = true;
         }
         memo.set('divs', inside);
         return inside;
@@ -3004,7 +3014,7 @@ function isolateResumeMatchers(mode) {
                     && !(/^\uFEFF?: /.test(line) && termAbove(input, at))
                     && !(attach !== -1 && PLUS_LINE.test(lineAt(input, attach)) && kindAt(input, attach) !== 'text');
                 // A definition-shaped line in a container is text (C2-B-081).
-                if (kind && FOOTNOTE_LINE.test(line) && input !== quoteText && !linesInDivs(input).has(at)) kind = 'note';
+                if (kind && FOOTNOTE_LINE.test(line) && input !== quoteText && (!linesInDivs(input).has(at) || shared.definitionAllowed(input, at))) kind = 'note';
                 break;
             }
             at = above;
