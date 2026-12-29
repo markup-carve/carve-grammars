@@ -54,6 +54,8 @@ containers.push(
     `-{.red} item\n ${F}\n# Head`, `1.{.r} item\n\n text\n  ${F}\n# Head`, `Hello. World\n\n ${F}\n# Head`,
     // A fence that closes inside its item says nothing about the next one.
     `- a\n    ${F}\n    b\n    ${F}\n\nText\n\n ${F}\n# Head`,
+    // The parser closes these at a line the walk could take for an opener.
+    `\t[^1]: n\n      ${F}\nz\n\t${F}\n\n# Head`, `\t-\n      ${F}\nz\n\t${F}\n\n# Head`, `[^ab]:\n  ${F}\n${F}\n ${F}\n\nx\n  ${F}\`\n# Head`,
     // A closed div before the fence, and one whose closer the fence takes.
     ` ::: note\n :::\n\n ${F}\n# Head`, `::: note\n ${F}\n  x\n:::\n\n# Head`, `:::: note\n::: tip\n  ${F}js\n:::\n::::\n\n# Head`,
 );

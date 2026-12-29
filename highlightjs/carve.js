@@ -3513,7 +3513,7 @@ function isolateResumeMatchers(mode) {
                     if (anyList()) extend(end);
                     continue;
                 }
-                if (fence.column !== undefined) fencesUnsure = true;
+                fencesUnsure = true;
                 fence = null;
             }
             // A term holds the lines indented past its `::`; a comment-only line between is not seen (C2-B-069, C2-B-234).
