@@ -109,6 +109,7 @@ for (const file of [
     'tests/tiptap-html-line-feed-test.js',
     'tests/tiptap-panel-bar-test.js',
     'tests/tiptap-cell-breaks-test.js',
+    'tests/tiptap-cell-line-break-key-test.js',
     'tests/tiptap-content-kept-test.js',
     'tests/tiptap-frontmatter-fields-test.js',
     'tests/tiptap-destination-whitespace-test.js',
