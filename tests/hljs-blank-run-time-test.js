@@ -1,0 +1,68 @@
+/**
+ * highlight.js reads a long run of spaces or tabs in linear time. Two rules
+ * scanned the rest of the run from every position in it, and the list marker
+ * lookbehinds did so for a run in front of `:`, `|`, `%`, `#`, `>` or a backtick.
+ */
+import assert from 'node:assert/strict';
+
+import hljs from 'highlight.js';
+import carve from '../highlightjs/carve.mjs';
+
+hljs.registerLanguage('carve', carve);
+
+const SIZES = [1000, 4000, 16000, 64000];
+const LIMIT = 5;
+const blanks = { spaces: ' ', tabs: '\t', mixed: ' \t' };
+const shapes = {
+    'a blank start': (run) => `${run}x`,
+    'text': (run) => `a${run}x`,
+    'a line end': (run) => `a${run}`,
+    'a dash': (run) => `-${run}x`,
+    'a colon': (run) => `:${run}x`,
+    'a list item': (run) => `- a${run}x`,
+    'a nested item': (run) => `- a\n  - b${run}x`,
+    'a table row': (run) => `| a${run}x | b |`,
+    'a row in an item': (run) => `- | a${run}x |`,
+    'a quote': (run) => `> a${run}x`,
+    'a div': (run) => `::: note\na${run}x\n:::`,
+};
+for (const tail of [': b', ':: b', '| b', '%% c', '# b', '= b', '> b', '`c`', '+']) {
+    shapes[`text before ${tail}`] = (run) => `a${run}${tail}`;
+    shapes[`an item before ${tail}`] = (run) => `- a${run}${tail}`;
+}
+
+// Every size reads the same number of characters, so a short time is not lost in the noise.
+function cpuMs(source, size) {
+    const start = process.cpuUsage();
+    for (let done = 0; done < SIZES.at(-1); done += size) hljs.highlight(source, { language: 'carve' });
+    const { user, system } = process.cpuUsage(start);
+    return (user + system) / 1000 / (SIZES.at(-1) / size);
+}
+
+for (const [blank, unit] of Object.entries(blanks)) {
+    for (const [name, shape] of Object.entries(shapes)) {
+        const source = (size) => shape(unit.repeat(size / unit.length));
+        // Compile the matchers before timing.
+        for (let i = 0; i < 4; i++) hljs.highlight(source(100), { language: 'carve' });
+        for (let i = 1; i < SIZES.length; i++) {
+            const [short, long] = [SIZES[i - 1], SIZES[i]];
+            let shortMs = Infinity;
+            let longMs = Infinity;
+            for (let attempt = 0; attempt < 6 && !(longMs / shortMs < LIMIT); attempt++) {
+                shortMs = Math.min(shortMs, cpuMs(source(short), short));
+                longMs = Math.min(longMs, cpuMs(source(long), long));
+            }
+            assert.ok(longMs / shortMs < LIMIT,
+                `${blank} in ${name}: ${long} took ${(longMs / shortMs).toFixed(1)} times as long as ${short}`);
+        }
+    }
+}
+
+// The run stays plain text, and the mark behind it keeps its reading.
+const html = (source) => hljs.highlight(source, { language: 'carve' }).value;
+const run = ' '.repeat(5000);
+assert.equal(html(`a${run}x`), `a${run}x`);
+assert.equal(html(`a${run}: b`), `a${run}: b`);
+assert.equal(html(`-${run}# b`).replaceAll(run, ' '), html('- # b'));
+assert.equal(html(`:: a\n:${run}b`).replaceAll(run, ' '), html(':: a\n: b'));
+console.log('highlight.js blank runs: linear');

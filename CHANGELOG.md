@@ -18,6 +18,7 @@ All notable changes to `carve-grammars` are documented here.
 - TextMate grammars: a comment or string left open in a metadata block ends at its closing `---`. It used to color the rest of the document. (#1223)
 - The highlight.js and Prism grammars read a lone carriage return as text of its line, as the engine does. A heading, list marker, table row or other block no longer starts behind one, and none ends at one. This includes CSV and TSV fences in highlight.js.
 - highlight.js: more list markers have the color the engine gives them: below indented text, below a `+` line that continues nothing, and lettered markers inside a div. An indented marker such as `2.` or `b.` directly below the text of an item stays plain, because only a bullet, a bare dot or the value 1 opens a list there.
+- highlight.js: a line with a long run of spaces or tabs is highlighted in linear time. It took quadratic time before. The colors are unchanged. (#1234)
 
 ## [0.2.9] - 2026-12-19
 

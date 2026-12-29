@@ -1251,15 +1251,17 @@ function isolateResumeMatchers(mode) {
         '(?=\\{\\s*(?:' + ATTR_ITEM + '(?:\\s+' + ATTR_ITEM + ')*\\s*)?\\}[ \\t]+[^ \\t\\n])';
     // A list marker glued to an attribute block, the block consumed.
     const GLUED_MARKER =
-        '(?:[-*] +)*(?:[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. ))'
+        '(?:[-*] +)*(?:[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.))'
         + '\\{\\s*(?:' + ATTR_ITEM + '(?:\\s+' + ATTR_ITEM + ')*\\s*)?\\} +';
     // The markers a block on a marker line may follow: any chain of bullet,
     // ordered and task markers, each optionally glued to an attribute block
     // (`- # T`, `1. - # T`, `-{.c} > x`, carve-grammars#947). An uppercase dot
     // marker needs two spaces (C2-B-040). Read through lookbehinds only.
+    // A lookbehind reads right to left, so a lookahead behind a dot scans the blanks
+    // before the dot is checked: `(?<=\.)` fails first, or a run of spaces is quadratic.
     const GLUED_ATTR_RUN = '\\{\\s*(?:' + ATTR_ITEM + '(?:\\s+' + ATTR_ITEM + ')*\\s*)?\\}';
     const MARKER_LINE_PREFIX = '(?:(?:[-*]|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\\)|(?:[a-z]|[ivxlcdm]{2,9})\\.'
-        + '|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?=(?:' + GLUED_ATTR_RUN + ')? {2})|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. ))'
+        + '|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?=(?:' + GLUED_ATTR_RUN + ')? {2})|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.))'
         + '(?:' + GLUED_ATTR_RUN + ')? +(?:\\[[ xX\\-_>\\/!?]\\] +)?)+';
     // BALANCED BRACKET TEXT - the body of a link label, an image alt text and a
     // bracketed span. See the long note on Prism's `bracketText`, which this
@@ -5820,13 +5822,15 @@ function isolateResumeMatchers(mode) {
         // regex: every ignoreMatch makes highlight.js build another matcher.
         const TEXT_ABOVE = '^(?!\\uFEFF?(?:#{1,6}(?: |$)|={1,6} |`{3,}|(?:\\*{3,}|-{3,}|_{3,})[ \\t]*$|\\[\\^?[^\\]\\r\\n]+\\]:|\\*\\[|\\^ |\\+[ \\t]*$))'
             + '(?!\\uFEFF?(?:>[ \\t]*)+\\r?$)\\uFEFF?[^ \\t\\r\\n:%|{][^\\r\\n]*\\r?\\n';
+        // `ahead` opens on a line start where it allows blanks: scanning a run of
+        // blanks from each of its positions is quadratic.
         const refuse = (mode, ahead, above) => {
             mode.begin = RegExp('(?=' + ahead + ')(?<!' + above + ')(?:' + mode.begin.source + ')');
         };
         refuse(ATTRIBUTE_LINE, '\\{', TEXT_ABOVE);
         refuse(INCLUDE_DIRECTIVE, '\\{\\{', TEXT_ABOVE + '[ \\t]*');
-        refuse(DEFINITION_LIST_ENTRY, '[ \\t]*::', TEXT_ABOVE);
-        refuse(LOOSE_DESCRIPTION, '[ \\t]*:', TEXT_ABOVE + '::[^\\r\\n]*\\r?\\n');
+        refuse(DEFINITION_LIST_ENTRY, '^[ \\t]*::', TEXT_ABOVE);
+        refuse(LOOSE_DESCRIPTION, '^[ \\t]*:', TEXT_ABOVE + '::[^\\r\\n]*\\r?\\n');
         for (const mode of [DEFINITION_LIST_ENTRY, INCLUDE_DIRECTIVE, ATTRIBUTE_LINE, LOOSE_DESCRIPTION]) {
             const before = mode['on:begin'];
             mode['on:begin'] = (m, resp) => {
