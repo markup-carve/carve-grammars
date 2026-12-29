@@ -90,7 +90,7 @@ for (const [command, open, close] of [['toggleBold', '*', '*'], ['toggleItalic',
     at('ann', 1)
     lineBreak()
 }, `|= name |= address |\n| a\\ | ${open}12 High St${close}\\ |\n+ nn | ${open}London${close} |\n`)
-for (const [value, saved] of [['a\n\nb', '| zz | *a*\\ |\n+ | \\ |\n+ | *b* |'], ['\ny', '| zz | \\ |\n+ | *y* |']]) {
+for (const [value, saved] of [['a\n\nb', '| zz | *a*\\ |\n+ | \\ |\n+ | *b* |'], ['\ny', '| zz | *y* |']]) {
     check(`with bold over ${JSON.stringify(value)} in a CSV cell`, `{table}\n\`\`\`csv\nh,k\nzz,"${value}"\n\`\`\`\n`, ({ editor, at }) => {
         at(value, 0, value.length)
         editor.commands.toggleBold()
@@ -105,6 +105,25 @@ for (const [feeds, broken] of [[490, true], [510, false]]) {
     const saved = serializeToCarve(doc, { engine, source })
     assert.equal(saved.split('\n').length, broken ? feeds + 3 : 3)
     assert.equal(saved.match(/\ba\b/g).length, feeds)
+}
+{
+    const bold = { marks: [{ type: 'bold' }] }
+    const text = (json, cell) => json.content[0].content[1].content[cell].content[0].content
+    const wide = (first, last) => `{table}\n\`\`\`csv\n${Array(21).fill('h').join()}\n"${first}",${'c,'.repeat(19)}"${last}"\n\`\`\`\n`
+    // A mark on only the line feed at the end of a cell goes, and the table stays as it is.
+    for (const first of ['y\n', '\n\n']) {
+        const source = wide(first, `${'a\n'.repeat(600)}b`)
+        const doc = carveToProseMirror(source, { engine })
+        text(doc, 0).splice(0, 1, { type: 'text', text: first.slice(0, 1) }, { type: 'text', text: '\n', ...bold })
+        const saved = serializeToCarve(doc, { engine, source })
+        assert.equal(saved.split('\n').length, source.split('\n').length - 1)
+        assert.ok(saved.startsWith('{table}\n```csv\n'))
+    }
+    // Line feeds that give no row do not count as rows of their cell.
+    const source = `{table}\n\`\`\`csv\nx${',c'.repeat(101)}\n${'"c\n",'.repeat(101)}"${'a\n'.repeat(100)}b"\n\`\`\`\n`
+    const doc = carveToProseMirror(source, { engine })
+    doc.content[0].content[0].content[0].content[0].content[0].marks = bold.marks
+    assert.equal(serializeToCarve(doc, { engine, source }).split('\n').length, 3)
 }
 for (const [mark, attrs, saved] of [['code', {}, '`a b`{#q}'], ['link', { href: 'u' }, '[a b](u){#q}']]) {
     check(`with an id on ${mark} over a line feed in a CSV cell`, '{table}\n```csv\nh,k\nzz,"a\nb"\n```\n', ({ editor, at }) => {

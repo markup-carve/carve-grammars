@@ -700,11 +700,8 @@ function brokenLines(node) {
 
 const breaksIn = (node) => (node.type === 'hard_break' ? 1 : 0) + (typeof node.value === 'string' ? node.value.split('\n').length - 1 : 0) + (node.children ?? []).reduce((sum, child) => sum + breaksIn(child), 0);
 
-/** Whether a row stays within the empty fragments the writer gives one (C2-L-035) with a break for each line feed. */
-function fitsBroken(cells) {
-    const counts = cells.map(breaksIn);
-    return counts.reduce((most, count) => Math.max(most, count), 0) * cells.length - counts.reduce((sum, count) => sum + count, 0) <= 10_000;
-}
+/** Whether a row stays within the empty fragments the writer gives one (C2-L-035) with a break for each line feed, even if only its longest cell has breaks. */
+const fitsBroken = (cells) => cells.reduce((most, cell) => Math.max(most, breaksIn(cell)), 0) * (cells.length - 1) <= 10_000;
 
 /** An edit made the table one that only pipes can spell, so loaded spaces go too, and a line feed becomes a hard break where the row has room for it. */
 function trimCells(table) {
@@ -1836,6 +1833,22 @@ function noteLiteralCr(pm, mapping) {
 /** Whitespace around a line feed in text, which one soft break replaces. */
 const LINE_FEED = /[ \t]*\n[ \t\n]*/;
 
+/** `content` of a data cell without the line feeds at either end that a mark covers. */
+function edgeLineFeedsDropped(content) {
+    // Marked text keeps its other line feeds until `trimCells`.
+    const out = content.map((pm, at) => ({ pm, at })).filter(({ pm }) => pm?.text !== '');
+    const fed = ({ pm } = {}) => pm?.type === 'text' && pm.marks?.length > 0 && !pm.marks.some((mark) => mark.type === 'code');
+    for (const [at, edge] of [[() => 0, /^[ \t\n]+/], [() => out.length - 1, /(?<![ \t\n])[ \t\n]+$/]]) {
+        while (fed(out[at()]) && edge.exec(out[at()].pm.text)?.[0].includes('\n')) {
+            const { pm, at: index } = out[at()];
+            const text = pm.text.replace(edge, '');
+            if (text !== '') out[at()] = { pm: { ...pm, text }, at: index };
+            else out.splice(at(), 1);
+        }
+    }
+    return out;
+}
+
 /**
  * `content` with each line feed in plain text read as a soft break, as the HTML importer reads it.
  * Only the HTML input stream puts one there: it turns a lone CR, which is text (C2-B-010), into a
@@ -1843,12 +1856,13 @@ const LINE_FEED = /[ \t]*\n[ \t\n]*/;
  */
 function withLineFeeds(content, ctx) {
     if (!content.some((pm) => pm?.type === 'text' && pm.text?.includes('\n'))) return null;
+    if (ctx.cell && ctx.dataTable) return edgeLineFeedsDropped(content);
     const out = [];
     for (const [at, pm] of content.entries()) {
         if (pm?.text === '') continue;
-        // Code keeps its line feeds; so does a cell's plain text, which the writer spells as a data table (C2-B-180), and marked text there until `trimCells`.
+        // Code keeps its line feeds; so does a cell's plain text, which the writer spells as a data table (C2-B-180).
         const marks = pm?.marks ?? [];
-        if (pm?.type !== 'text' || !pm.text?.includes('\n') || marks.some((mark) => mark.type === 'code') || (ctx.cell && (marks.length === 0 || ctx.dataTable))) {
+        if (pm?.type !== 'text' || !pm.text?.includes('\n') || marks.some((mark) => mark.type === 'code') || (ctx.cell && marks.length === 0)) {
             out.push({ pm, at });
             continue;
         }
