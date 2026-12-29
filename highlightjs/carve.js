@@ -2978,7 +2978,11 @@ function isolateResumeMatchers(mode) {
             }
             at = above;
         }
-        for (const line of path) memo.set(line, kind);
+        for (const line of path.reverse()) {
+            // An item of a note holds the lines below it.
+            if (kind === 'note' && NOTE_ITEM_LINE.test(lineAt(input, line))) kind = false;
+            memo.set(line, kind);
+        }
         return kind;
     };
     // The kind of the line at `at`, read with the lines above it: a heading, include,
@@ -2988,6 +2992,7 @@ function isolateResumeMatchers(mode) {
     const INDENTED_TEXT = /^\uFEFF?[ \t]+[^ \t]/;
     const LABEL_LINE = /^\uFEFF?(?:(?:#{1,6}|={1,6}|::|\^) +\S|\*\[[A-Za-z0-9]+\]: +\S)/;
     const FOOTNOTE_LINE = /^\uFEFF?\[\^[^\]\r\n]+\]: +\S/;
+    const NOTE_ITEM_LINE = /^\uFEFF?[ \t]+(?:[-*]|\d{1,9}[.)])(?: +[^ \t]|\{)/;
     const SNIPPET_LINE = /^\uFEFF?\{\$[^\r\n]*\}: +\S/;
     // It ends the note above it, whose text it does not continue.
     const DEFINITION_LINE = /^\uFEFF?(?:\[(?!\^)[^\]\r\n]+\]|\*\[[^\]\r\n]+\]): +\S/;
@@ -3117,7 +3122,7 @@ function isolateResumeMatchers(mode) {
         if (kind === 'blank' || kind === 'boundary') return false;
         const outside = outsideAnyItem(m.input, above);
         // An indented marker opens a list in a note, a lettered one does not.
-        return outside === 'note' ? !/^\uFEFF?[ \t]+(?![ \tA-Za-z])/.test(lineAt(m.input, lineStartBefore(m.input, m.index))) : outside;
+        return outside === 'note' ? !NOTE_ITEM_LINE.test(lineAt(m.input, lineStartBefore(m.input, m.index))) : outside;
     };
     // A quoted marker line asks the same of the quote's content: the quoted
     // lines above, prefixes stripped, at most 32 of them (carve-grammars#851).
