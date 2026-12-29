@@ -95,13 +95,13 @@ for (const [name, factory] of [['instance', carve], ['no instance', () => carve(
 }
 
 // In debug mode an error in an embedded language ends the whole call; its documents are released too.
-{
+for (const factory of [carve, () => carve()]) {
     const instance = hljs.newInstance();
     instance.debugMode();
     stores.clear();
     globalThis.Map = WatchedMap;
     try {
-        instance.registerLanguage('carve', carve);
+        instance.registerLanguage('carve', factory);
     } finally {
         globalThis.Map = NativeMap;
     }
@@ -113,5 +113,11 @@ for (const [name, factory] of [['instance', carve], ['no instance', () => carve(
         assert.throws(() => instance.highlight(source, { language: 'carve' }), /broken language/);
     }
     assert.ok(kept() <= 7, `debug mode: ${kept()} documents kept`);
+}
+// Sibling fences with fences of their own, fewer than five levels deep.
+{
+    const inner = (i) => `\`\`\`\`carve\n\`\`\`carve\nx${i}\n\`\`\`\n\`\`\`\``;
+    const value = instanceWith(carve)(`\`\`\`\`\`carve\n${[1, 2, 3, 4].map(inner).join('\n\n')}\n\`\`\`\`\``);
+    assert.equal(value.match(/<span class="hljs-title">carve<\/span>/g).length, 9, 'siblings');
 }
 console.log('highlight.js nested fences: every level is colored and finished documents are released');
