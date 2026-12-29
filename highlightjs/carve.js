@@ -73,7 +73,6 @@ function adaptGrammar(grammar, hljs, shared) {
     // An include of its own, not paragraph text.
     shared.standaloneInclude = (source, start, line) => INCLUDE_LINE.test(strip(line)) && !headingInParagraph(source, start);
     shared.inParagraph = (source, start) => headingInParagraph(source, start);
-    shared.definitionAllowed = (source, start) => definitionAllowed(source, start);
     function headingInParagraph(source, offset) {
         ensureSource(source);
         if (source !== headingCacheSource) {
@@ -2953,6 +2952,33 @@ function isolateResumeMatchers(mode) {
         for (const at of path) memo.set('h' + at, held);
         return held;
     };
+    // The starts of the lines inside a div that opens at the top level, read once per document.
+    // A shorter bare colon line opens a div in the open one, any other closes it.
+    const linesInDivs = (input) => {
+        const memo = memoFor(input);
+        if (memo.has('divs')) return memo.get('divs');
+        const inside = new Set();
+        const widths = [];
+        let fence = '';
+        let item = false;
+        for (let at = 0; at < input.length; at = nextLineStart(input, lineEndFrom(input, at))) {
+            const line = lineAt(input, at).replace(/^\uFEFF/, '');
+            if (widths.length > 0) inside.add(at);
+            // An indented line may belong to the item above it.
+            if (item && /^[ \t]/.test(line)) continue;
+            const [, run, rest] = /^[ \t]*(`{3,}|%{3,}|:{3,})(.*)$/.exec(line) ?? [];
+            if (fence) {
+                if (run?.startsWith(fence) && rest.trim() === '') fence = '';
+            } else if (run?.[0] === ':') {
+                item = false;
+                if (rest.trim() === '' && run.length >= widths.at(-1)) widths.pop();
+                else widths.push(run.length);
+            } else if (run) fence = run;
+            else if (LIST_ITEM_LINE.test(line)) item = true;
+        }
+        memo.set('divs', inside);
+        return inside;
+    };
     // Whether the paragraph holding line `start` sits outside any list item:
     // it opens at column 0 on a line that is no item, and no `+` above it
     // attaches it to one. Inside an item a marker interrupts a paragraph.
@@ -2978,7 +3004,7 @@ function isolateResumeMatchers(mode) {
                     && !(/^\uFEFF?: /.test(line) && termAbove(input, at))
                     && !(attach !== -1 && PLUS_LINE.test(lineAt(input, attach)) && kindAt(input, attach) !== 'text');
                 // A definition-shaped line in a container is text (C2-B-081).
-                if (kind && FOOTNOTE_LINE.test(line) && input !== quoteText && shared.definitionAllowed(input, at)) kind = 'note';
+                if (kind && FOOTNOTE_LINE.test(line) && input !== quoteText && !linesInDivs(input).has(at)) kind = 'note';
                 break;
             }
             at = above;
@@ -2994,11 +3020,11 @@ function isolateResumeMatchers(mode) {
     // The kind of the line at `at`, read with the lines above it: a heading, include,
     // attribute, term or definition line does not interrupt a paragraph (C2-B-024, C2-B-091),
     // and a caption or a snippet definition leaves none open.
-    const NEVER_INTERRUPTS = /^\uFEFF?(?:(?:#{1,6}|={1,6}|::) +\S|\{|\[(?!\^)|\*\[|%%(?!%)(?![ \t]*#(?:region|endregion)\b))/;
+    const NEVER_INTERRUPTS = /^\uFEFF?(?:[ \t]*(?:#{1,6}|={1,6}) +\S|:: +\S|\{|\[(?!\^)|\*\[|%%(?!%)(?![ \t]*#(?:region|endregion)\b))/;
     // An indented definition, attribute or include line is text of the label or paragraph above.
     const NO_INTERRUPTER = /^\uFEFF?[ \t]*(?:\{|\[[^\]\r\n]+\]: )/;
     const INDENTED_TEXT = /^\uFEFF?[ \t]+[^ \t]/;
-    const LABEL_LINE = /^\uFEFF?[ \t]*(?:(?:#{1,6}|={1,6}|::|\^) +\S|\*\[[A-Za-z0-9]+\]: +\S)/;
+    const LABEL_LINE = /^\uFEFF?(?:[ \t]*(?:#{1,6}|={1,6}) +\S|(?:::|\^) +\S|\*\[[A-Za-z0-9]+\]: +\S)/;
     const FOOTNOTE_LINE = /^\uFEFF?\[\^[^\]\r\n]+\]: +\S/;
     // A bullet, a bare dot and the value 1 open a list in an item, a note or a description
     // whose paragraph is open; another value does not (C2-B-015).
@@ -3111,7 +3137,7 @@ function isolateResumeMatchers(mode) {
             if (indented && LABEL_LINE.test(line)) {
                 // The label ends at the first line that is not indented past its marker (C2-B-234).
                 const column = leadColumn(line);
-                const past = path.slice(0, indented).findLastIndex((start) => leadColumn(lineAt(input, start)) <= column);
+                const past = path.slice(0, indented).findLastIndex((start) => INDENTED_TEXT.test(lineAt(input, start)) && leadColumn(lineAt(input, start)) <= column);
                 if (past !== -1) {
                     kind = 'text';
                     path.length = past + 1;
@@ -3140,6 +3166,12 @@ function isolateResumeMatchers(mode) {
     };
     const ENDS_NESTED_PARAGRAPH = /^\uFEFF?[ \t]*(?:$|`{3,}|:{2,}|%{3,}|%%[ \t]*#(?:region|endregion)\b|\*{3,}[ \t]*$|\+[ \t]*$|\||>|\^ )/;
     const MARKERS = /^\uFEFF?[ \t]*(?:(?:[-*]|\.|(?:\d+|[A-Za-z]+)[.)])(?:\{[^{}\r\n]*\})? +)*/;
+    // The last marker of a line holds its paragraph, unless a block stands behind it.
+    const lastMarkerColumn = (line) => {
+        const markers = MARKERS.exec(line)[0];
+        if (lineKind(line.slice(markers.length)) !== 'text') return -1;
+        return columnOf(markers.replace(/^\uFEFF/, '').replace(/[^ \t]+ +$/, ''));
+    };
     // The column of the marker whose paragraph the line at `start` leaves open, or -1.
     const openMarkerColumn = (input, start) => {
         const memo = memoFor(input);
@@ -3155,13 +3187,14 @@ function isolateResumeMatchers(mode) {
             if (ENDS_NESTED_PARAGRAPH.test(line)) break;
         }
         for (const [at, line] of lines.reverse()) {
-            if (/^\uFEFF?[ \t]*: +\S/.test(line) && termAbove(input, at)) column = leadColumn(line);
-            else if (ENDS_NESTED_PARAGRAPH.test(line)) column = -1;
+            const description = /^\uFEFF?[ \t]*: +(?=\S)/.exec(line)?.[0];
+            if (description && termAbove(input, at)) {
+                const body = line.slice(description.length);
+                column = LIST_ITEM_LINE.test(body) ? lastMarkerColumn(' '.repeat(description.replace('\uFEFF', '').length) + body)
+                    : lineKind(body) === 'text' ? leadColumn(line) : -1;
+            } else if (ENDS_NESTED_PARAGRAPH.test(line)) column = -1;
             else if (LIST_ITEM_LINE.test(line) && !(column !== -1 && column < leadColumn(line) && !OPENS_NESTED.test(line))) {
-                const markers = MARKERS.exec(line)[0];
-                const content = line.slice(markers.length);
-                // The last marker of the line holds the paragraph, unless a block stands behind it.
-                column = lineKind(content) === 'text' ? columnOf(markers.replace(/^\uFEFF/, '').replace(/[^ \t]+(?: +)$/, '')) : -1;
+                column = lastMarkerColumn(line);
             }
             memo.set('m' + at, column);
         }

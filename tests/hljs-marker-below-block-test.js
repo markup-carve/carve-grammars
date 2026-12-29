@@ -63,6 +63,18 @@ for (const wrap of [(text) => text, (text) => `::: note\n${text}\n:::`]) {
 assert.ok(!hljs.highlight('[^1]: n\n  2. x\n- last', { language: 'carve' }).value.includes('hljs-bullet'));
 // A definition-shaped line in a div or a quote is text and holds no list (C2-B-081).
 for (const source of ['::: note\n[^1]: n\n  - x\n:::', '> [^1]: n\n>   - x']) assert.ok(!hljs.highlight(source, { language: 'carve' }).value.includes('hljs-bullet'), source);
+// The lines that open a list item, by their number.
+for (const [source, lines] of [
+    ['::: note\nx\n:::\n[^1]: n\n  - a', [5]], ['- a\n  # T\n[^1]: n\n  - x', [1, 4]], ['*[A]: x\n{.a}\n[^1]: n\n  - a', [4]], [' {.a}\n[^1]: n\n  - a', [3]],
+    ['::: a\n::::\n[^1]: n\n  - x', [4]], [':::: a\n:::\n:::\n[^1]: n\n  - x\n::::', []], ['```\n::: a\n```\n[^1]: n\n  - x', [5]], ['::: a\n- b\n  :::\n[^1]: n\n  - x', [2]], ['::: a\n  :::\n[^1]: n\n  - x', [4]],
+    [':: t\n: d\n  2. x', []], ['= T\n    text\n{$v}: x\n- a', [4]],
+    [' *[A]: x\n  text\n- x', []], ['  : d\n  :: t\n    : d\n  b. x', []], ['  :: t\n  {.a}\n    : d\n- a', []], ['  ^ c\n  # T\n   : 2. x\n- x', []],
+    [' b. x\n *[A]: x\n[^1]: n\n   1. x', [1, 4]], ['text\n # h\n- z', []],
+]) {
+    const found = hljs.highlight(source, { language: 'carve' }).value.split('\n').flatMap((line, i) => (line.includes('hljs-bullet') ? [i + 1] : []));
+    assert.deepEqual(found, lines, JSON.stringify(source));
+}
+assert.ok(hljs.highlight(':: t\n: - x\n  2. x', { language: 'carve' }).value.endsWith('hljs-bullet">  2.</span> x'));
 // The text of the quotes above does not push out what is known of the document.
 const quotes = (size) => Array.from({ length: size }, (_, i) => `> - q${i}\n> - | a |\n^ cap\n- z\n`).join('\n');
 const time = (source) => {
@@ -77,7 +89,7 @@ assert.ok(Math.min(time(quotes(2400)), time(quotes(2400))) < small * 8 * 3 + 500
 for (const [above, opens] of [['- | a |\nx\n'.repeat(5000), false], ['> q\n^ c\n'.repeat(5000), true], [`text\n${'- | a |\n'.repeat(5000)}`, false]]) {
     assert.equal(hljs.highlight(`${above}- last`, { language: 'carve' }).value.endsWith('hljs-bullet">-</span> last'), opens);
 }
-for (const lines of ['  more\n', '  more\n\n', '# T\n  more\n', '%% c\n  more\n', '+\n', 'text\n+\n', '> q\n+\n', '- a\n  more\n+\n', '- a\n  2. b\n', '  2. b\n', '  t\n', ' # T\n  {.a}\n  more\n', '> [^1]: n\n>   - x\n\n[^1]: n\n  - x\n']) {
+for (const lines of ['  more\n', '  more\n\n', '# T\n  more\n', '%% c\n  more\n', '+\n', 'text\n+\n', '> q\n+\n', '- a\n  more\n+\n', '- a\n  2. b\n', '  2. b\n', '  t\n', '::: note\n[^1]: n\n', 'x\n  # T\n', ' # T\n  {.a}\n  more\n', '> [^1]: n\n>   - x\n\n[^1]: n\n  - x\n']) {
     time(`${lines.repeat(200)}- z`);
     const few = Math.min(time(`${lines.repeat(500)}- z`), time(`${lines.repeat(500)}- z`));
     assert.ok(Math.min(time(`${lines.repeat(4000)}- z`), time(`${lines.repeat(4000)}- z`)) < few * 8 * 3 + 50000, `not linear: ${JSON.stringify(lines)}`);
