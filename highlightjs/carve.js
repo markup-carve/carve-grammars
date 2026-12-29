@@ -5445,7 +5445,7 @@ function isolateResumeMatchers(mode) {
     };
     const SNIPPET_DEFINITION = {
         begin: [
-            RegExp('(?=\\uFEFF?\\{\\$)^(?<![^\\r\\n])(?<!(?<![^\\r\\n])(?!' + SNIPPET_ABOVE + ')[^\\r\\n]*\\r?\\n)(?:(?<![\\s\\S])\\uFEFF)?\\{\\$'),
+            RegExp('(?=\\uFEFF?\\{\\$)^(?<![^\\r\\n])(?<!(?<![^\\r\\n])(?!' + SNIPPET_ABOVE + ')(?<![^\\r\\n])[^\\r\\n]*\\r?\\n)(?:(?<![\\s\\S])\\uFEFF)?\\{\\$'),
             RegExp(SNIPPET_NAME),
             RegExp('(?:(?: +' + SNIPPET_DEFINITION_PART + ')+ *)?'),
             /\}/,

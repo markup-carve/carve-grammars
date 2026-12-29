@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import hljs from 'highlight.js';
 import carve from '../highlightjs/carve.mjs';
 
+// Without it highlight.js registers an empty language for a grammar that throws.
+hljs.debugMode();
 hljs.registerLanguage('carve', carve);
 
 const SIZES = [1000, 4000, 16000, 64000];
@@ -33,6 +35,8 @@ const shapes = {
     'an empty abbreviation': (run) => `*[A]:${run}`,
     'a bare div in an item': (run) => `- :::${run}`,
     'a div name in an item': (run) => `- ::: x${run}^`,
+    'a heading above a snippet': (run) => `# a${run}x\n{$n}: v`,
+    'a row above a snippet': (run) => `| a${run}x |\n{$n}: v`,
     'a span attribute': (run) => `a [x]{#i${run}}`,
 };
 for (const tail of [': b', ':: b', '| b', '%% c', '# b', '= b', '> b', '`c`', '+']) {
@@ -83,4 +87,5 @@ assert.equal(html(`a${run}x`), `a${run}x`);
 assert.equal(html(`a${run}: b`), `a${run}: b`);
 assert.equal(html(`-${run}# b`).replaceAll(run, ' '), html('- # b'));
 assert.equal(html(`:: a\n:${run}b`).replaceAll(run, ' '), html(':: a\n: b'));
+assert.match(html(`- a${run}*b*`), /hljs-bullet.*hljs-strong/);
 console.log('highlight.js blank runs: linear');
