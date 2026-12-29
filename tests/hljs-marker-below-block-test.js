@@ -101,6 +101,8 @@ for (const source of [
     // A definition line ends the note above it, lazy text included.
     '[^1]: n\n  # T\n[r]: /u\nb. z', '[^1]: n\nw\n[r]: /u\n- z', '[^1]: n\nw\n[^2]: m\n[r]: /u\n- z', '[^1]: n\n+\n[r]: /u\n- z', 'w\n[^1]: n\n= T\n[r]: /u\n- z', '- a\n+\n[^1]: n\n[r]: /u\nw\n- z',
     '[^1]: n\nw\n*[A]: b\n  - z', '- a\n+\n*[A]: b\n  - z', '::: b\n\n[^1]: n\n   a. z', '> q\n^ c\n[^1]: n\n[r]: /u\nb. z', '1. ::: b\n[^1]: n\n - z',
+    '- a\n| a |\n  ^ c\n- z', `- a\n${fence}\nx\n${fence}\n  ^ c\n- z`, '= T\n  ^ c\n- z', 'x\n  ^ c\n- z', 'x\n> q\n%% x\n^ c\n- z', '> # h\n  w\n- z', '> q\n  w\n- z', '>\n  w\n- z',
+    '> q\n| a | x\n+\n- z', '- a\n| a | x\n  w\n- z', '[^1]: n\n# h\n*[A]: b\n  2. z', '[^1]: n\n# h\n[r]: /u\n2. z', '[^1]: n\n{.a}\nw\n[r]: /u\n- z',
 ]) {
     const found = hljs.highlight(source, { language: 'carve' }).value.split('\n').flatMap((line, i) => (line.includes('hljs-bullet') ? [i + 1] : []));
     assert.deepEqual(found, itemLines(source), JSON.stringify(source));

@@ -1059,7 +1059,7 @@ function maskLoneCRs(mode, matcher) {
     matcher.exec = function (source) {
         const text = readLoneCRs(source);
         const found = exec.call(this, text.masked);
-        if (!found || !text.mark) return found;
+        if (!found || !text.mark || !found.some((group) => group?.includes(text.mark))) return found;
         const match = Object.assign([], found, { input: source, masked: found });
         for (let i = 0; i < match.length; i++) match[i] = match[i]?.replaceAll(text.mark, '\r');
         return match;
@@ -2961,9 +2961,10 @@ function isolateResumeMatchers(mode) {
     // ends the item above it unless a `+` attaches it. Undefined for any other line.
     const heldBlockAt = (input, at, line) => {
         if (/^\*{3,}[ \t]*$/.test(line)) return plusAttaches(input, at);
-        if (/^\|.*\|/.test(line)) {
+        const isRow = (text) => text[0] === '|' && TABLE_LINE.test(text);
+        if (isRow(line)) {
             let top = at;
-            for (let above = previousLineStart(input, at); above !== -1 && /^\|.*\|/.test(lineAt(input, above)); above = previousLineStart(input, above)) top = above;
+            for (let above = previousLineStart(input, at); above !== -1 && isRow(lineAt(input, above)); above = previousLineStart(input, above)) top = above;
             return plusAttaches(input, top);
         }
         if (!/^[ \t]*(?:`{3,}|:{3,})/.test(line)) return undefined;
@@ -2993,7 +2994,8 @@ function isolateResumeMatchers(mode) {
                 break;
             }
             const kind = kindAt(input, at);
-            if (/^\uFEFF?(?:::? |\[\^|>)/.test(line) || (kind !== 'text' && PLUS_LINE.test(line)) || ITEM_WITH_BLOCK.test(line)) held = true;
+            if (QUOTE_LINE.test(line)) held = kind !== 'boundary';
+            else if (/^\uFEFF?(?:::? |\[\^)/.test(line) || (kind !== 'text' && PLUS_LINE.test(line)) || ITEM_WITH_BLOCK.test(line)) held = true;
             else if (kind !== 'text') held = kind !== 'boundary' && kind !== 'blank';
             else {
                 // Text at column 0 below a block or a blank line is a paragraph of its own.
@@ -3115,6 +3117,7 @@ function isolateResumeMatchers(mode) {
     // An item that starts with a block leaves no paragraph open.
     const ITEM_WITH_BLOCK = new RegExp('^\\uFEFF?' + MARKER_LINE_PREFIX + '(?:\\|.*\\|(?:\\{[^{}]*\\})?[ \\t]*$|:{3,}(?=[ \\w]|$)|`{3,}[^`]*$|(?:#{1,6}|={1,6}) +\\S)');
     const ITEM_WITH_DIV = new RegExp('^\\uFEFF?' + MARKER_LINE_PREFIX + ':{3,}(?=[ \\w]|$)');
+    const INDENTED_CAPTION = /^\uFEFF?[ \t]+\^ +\S/;
     const CAPTION_LINE = /^\uFEFF?\^ +\S/;
     // Whether the quote above the caption at 'start' continues a paragraph as text.
     const quoteAboveIsText = (input, start) => {
@@ -3217,7 +3220,7 @@ function isolateResumeMatchers(mode) {
                 // One below the text of a note opens the next note.
                 found = opensNote(input, at);
                 if (found) break;
-            } else if (!PLUS_LINE.test(line) && lineKind(line) !== 'text' && !(lineKind(line) === 'item' && /^[^ \t]/.test(line))) break;
+            } else if (!PLUS_LINE.test(line) && lineKind(line) !== 'text' && !(NEVER_INTERRUPTS.test(line) && !DEFINITION_LINE.test(line)) && !(lineKind(line) === 'item' && /^[^ \t]/.test(line))) break;
         }
         for (const at of path) memo.note.set(at, found);
         return found;
@@ -3258,6 +3261,7 @@ function isolateResumeMatchers(mode) {
                 break;
             }
             path.push(at);
+            if (INDENTED_CAPTION.test(line) && captionHost(input, at) && !quoteAboveIsText(input, at)) break;
             if (INDENTED_TEXT.test(line) && lineKind(line) === 'text') {
                 indented = path.length;
                 continue;
@@ -4961,6 +4965,7 @@ function isolateResumeMatchers(mode) {
                 if (host === -1) return false;
                 line = lineAt(input, host);
             }
+            if (QUOTE_LINE.test(line) && quoteAboveIsText(input, nextLineStart(input, lineEndFrom(input, host)))) return false;
             if (!QUOTE_LINE.test(line) && continuesQuote(input, host)) return true;
         }
         if (TABLE_LINE.test(line) || BARE_CODE_FENCE_LINE.test(line)) return true;
