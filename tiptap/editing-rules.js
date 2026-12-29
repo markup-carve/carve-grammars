@@ -4,7 +4,7 @@ import * as View from '@tiptap/pm/view';
 import Link from '@tiptap/extension-link';
 import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
-import { cutKey, cutText, enterLine, lineDepth, copiedText, copySerializer, holdsCells, pasteIntoCells, pasteLine, transformPasted, validLine } from './one-line.js';
+import { cutKey, cutText, enterLine, inCell, lineDepth, copiedText, copySerializer, holdsCells, pasteIntoCells, pasteLine, plainCellBreaks, transformPasted, validLine } from './one-line.js';
 import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineComment, media, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
 import { displayedCaptionNumbers } from './reference-labels.js';
 import { DOMParser, Fragment, Slice } from '@tiptap/pm/model';
@@ -290,6 +290,7 @@ export const CarveEditRepairs = Extension.create({
         new Plugin({ appendTransaction: repairFigures }),
         new Plugin({ appendTransaction: repairNumbers }),
         new Plugin({ appendTransaction: repairExtensionStarts }),
+        new Plugin({ appendTransaction: plainCellBreaks }),
         anchorPlugin(),
     ],
 });
@@ -535,7 +536,8 @@ export const CarveEditingRules = Extension.create({
             'Mod-Delete': remove(1),
             // The other deletion keys of Tiptap's keymap there.
             ...(isMacOS() || isiOS() ? Object.fromEntries([['Ctrl-h', -1], ['Alt-Backspace', -1], ['Ctrl-d', 1], ['Ctrl-Alt-Backspace', 1], ['Alt-Delete', 1], ['Alt-d', 1]].map(([key, dir]) => [key, remove(dir)])) : {}),
-            'Shift-Enter': guarded,
+            // In a table cell Tiptap's own key adds the line break.
+            'Shift-Enter': () => guarded() && !inCell(this.editor.state),
             'Mod-Enter': guarded,
             Enter: () => {
                 const { selection } = this.editor.state;

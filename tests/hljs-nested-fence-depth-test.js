@@ -112,7 +112,10 @@ for (const [name, factory] of [['instance', carve], ['no instance', () => carve(
         const source = `${nested(3, 'x').replace('```carve\nx', '```js\nx')}\n${'t'.repeat(500 - i)}`;
         assert.throws(() => instance.highlight(source, { language: 'carve' }), /broken language/);
     }
-    assert.ok(kept() <= 7, `debug mode: ${kept()} documents kept`);
+    assert.ok(kept() <= 4, `debug mode: ${kept()} documents kept`);
+    const deep = nested(40, 'x').replace('```carve\nx', '```js\nx');
+    assert.throws(() => instance.highlight(deep, { language: 'carve' }), /broken language/);
+    assert.ok(kept() <= 4, `debug mode, 40 levels: ${kept()} documents kept`);
 }
 // One instance highlights a document, then a part of it: each result is a fresh instance's.
 for (const factory of [carve, () => carve()]) {
