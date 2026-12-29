@@ -73,6 +73,7 @@ function adaptGrammar(grammar, hljs, shared) {
     // An include of its own, not paragraph text.
     shared.standaloneInclude = (source, start, line) => INCLUDE_LINE.test(strip(line)) && !headingInParagraph(source, start);
     shared.inParagraph = (source, start) => headingInParagraph(source, start);
+    shared.definitionAllowed = (source, start) => definitionAllowed(source, start);
     function headingInParagraph(source, offset) {
         ensureSource(source);
         if (source !== headingCacheSource) {
@@ -2853,6 +2854,7 @@ function isolateResumeMatchers(mode) {
         for (const ch of lead) col = ch === '\t' ? col + 4 - (col % 4) : col + 1;
         return col;
     };
+    const leadColumn = (line) => columnOf(/^\uFEFF?([ \t]*)/.exec(line)[1]);
     // A fence, a table row, a `***` break or a block comment ends a label even when indented (C2-B-234).
     const LABEL_END_LINE = /^[ \t]*(?:`{3,}|:{3,}|%|\|[^\r\n]*\||\*{3,}[ \t]*$)/;
     const COMMENT_ONLY_LINE = /^[ \t]*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
@@ -2975,14 +2977,15 @@ function isolateResumeMatchers(mode) {
                 kind = (lineKind(line) === 'text' || FOOTNOTE_LINE.test(line) || (PLUS_LINE.test(line) && kindAt(input, at) === 'text')) && !(/^\uFEFF?[ \t]/.test(line) && mayBeHeld(input, at))
                     && !(/^\uFEFF?: /.test(line) && termAbove(input, at))
                     && !(attach !== -1 && PLUS_LINE.test(lineAt(input, attach)) && kindAt(input, attach) !== 'text');
-                if (kind && FOOTNOTE_LINE.test(line)) kind = 'note';
+                // A definition-shaped line in a container is text (C2-B-081).
+                if (kind && FOOTNOTE_LINE.test(line) && input !== quoteText && shared.definitionAllowed(input, at)) kind = 'note';
                 break;
             }
             at = above;
         }
         for (const line of path.reverse()) {
             // An item of a note holds the lines below it, up to the next note.
-            if (kind === 'note' && NOTE_ITEM_LINE.test(lineAt(input, line))) kind = 'listed';
+            if (kind === 'note' && OPENS_NESTED.test(lineAt(input, line)) && LIST_ITEM_LINE.test(lineAt(input, line))) kind = 'listed';
             else if (kind === 'listed' && FOOTNOTE_LINE.test(lineAt(input, line))) kind = 'note';
             memo.set(line, kind);
         }
@@ -2992,10 +2995,14 @@ function isolateResumeMatchers(mode) {
     // attribute, term or definition line does not interrupt a paragraph (C2-B-024, C2-B-091),
     // and a caption or a snippet definition leaves none open.
     const NEVER_INTERRUPTS = /^\uFEFF?(?:(?:#{1,6}|={1,6}|::) +\S|\{|\[(?!\^)|\*\[|%%(?!%)(?![ \t]*#(?:region|endregion)\b))/;
+    // An indented definition, attribute or include line is text of the label or paragraph above.
+    const NO_INTERRUPTER = /^\uFEFF?[ \t]*(?:\{|\[[^\]\r\n]+\]: )/;
     const INDENTED_TEXT = /^\uFEFF?[ \t]+[^ \t]/;
-    const LABEL_LINE = /^\uFEFF?(?:(?:#{1,6}|={1,6}|::|\^) +\S|\*\[[A-Za-z0-9]+\]: +\S)/;
+    const LABEL_LINE = /^\uFEFF?[ \t]*(?:(?:#{1,6}|={1,6}|::|\^) +\S|\*\[[A-Za-z0-9]+\]: +\S)/;
     const FOOTNOTE_LINE = /^\uFEFF?\[\^[^\]\r\n]+\]: +\S/;
-    const NOTE_ITEM_LINE = /^\uFEFF?[ \t]+(?:[-*]|\d{1,9}[.)])(?: +[^ \t]|\{)/;
+    // A bullet, a bare dot and the value 1 open a list in an item, a note or a description
+    // whose paragraph is open; another value does not (C2-B-015).
+    const OPENS_NESTED = /^\uFEFF?[ \t]+(?:[-*]|\.|(?:0*1|[aiAI])\)|(?:0*1|[ai])\.|[AI]\.(?= {2}|\{))(?: |\{)/;
     const SNIPPET_LINE = /^\uFEFF?\{\$[^\r\n]*\}: +\S/;
     // It ends the note above it, whose text it does not continue.
     const DEFINITION_LINE = /^\uFEFF?(?:\[(?!\^)[^\]\r\n]+\]|\*\[[^\]\r\n]+\]): +\S/;
@@ -3076,6 +3083,10 @@ function isolateResumeMatchers(mode) {
         let indented = 0;
         for (; at !== -1; at = previousLineStart(input, at)) {
             const line = lineAt(input, at);
+            if (indented && /^\uFEFF?[ \t]/.test(line) && !LABEL_LINE.test(line) && NO_INTERRUPTER.test(line) && !memo.has('k' + at)) {
+                path.push(at);
+                continue;
+            }
             if (indented && !(INDENTED_TEXT.test(line) && lineKind(line) === 'text') && !LABEL_LINE.test(line) && !COMMENT_ONLY_LINE.test(line) && !FOOTNOTE_LINE.test(line)) {
                 kind = 'text';
                 // A comment above the text is no part of it.
@@ -3097,7 +3108,17 @@ function isolateResumeMatchers(mode) {
                 continue;
             }
             if (COMMENT_ONLY_LINE.test(line)) continue;
-            if (LABEL_LINE.test(line)) indented = 0;
+            if (indented && LABEL_LINE.test(line)) {
+                // The label ends at the first line that is not indented past its marker (C2-B-234).
+                const column = leadColumn(line);
+                const past = path.slice(0, indented).findLastIndex((start) => leadColumn(lineAt(input, start)) <= column);
+                if (past !== -1) {
+                    kind = 'text';
+                    path.length = past + 1;
+                    break;
+                }
+                indented = 0;
+            }
             if (NEVER_INTERRUPTS.test(line) && (lineKind(line) === 'boundary' || SNIPPET_LINE.test(line))) continue;
             kind = FOOTNOTE_LINE.test(line) ? 'text' : lineKind(line);
             if (FOOTNOTE_LINE.test(line)) {
@@ -3117,15 +3138,51 @@ function isolateResumeMatchers(mode) {
         for (const line of path) memo.set('k' + line, kind);
         return kind;
     };
+    const ENDS_NESTED_PARAGRAPH = /^\uFEFF?[ \t]*(?:$|`{3,}|:{2,}|%{3,}|%%[ \t]*#(?:region|endregion)\b|\*{3,}[ \t]*$|\+[ \t]*$|\||>|\^ )/;
+    const MARKERS = /^\uFEFF?[ \t]*(?:(?:[-*]|\.|(?:\d+|[A-Za-z]+)[.)])(?:\{[^{}\r\n]*\})? +)*/;
+    // The column of the marker whose paragraph the line at `start` leaves open, or -1.
+    const openMarkerColumn = (input, start) => {
+        const memo = memoFor(input);
+        const lines = [];
+        let column = -1;
+        for (let at = start; at !== -1; at = previousLineStart(input, at)) {
+            if (memo.has('m' + at)) {
+                column = memo.get('m' + at);
+                break;
+            }
+            const line = lineAt(input, at);
+            lines.push([at, line]);
+            if (ENDS_NESTED_PARAGRAPH.test(line)) break;
+        }
+        for (const [at, line] of lines.reverse()) {
+            if (/^\uFEFF?[ \t]*: +\S/.test(line) && termAbove(input, at)) column = leadColumn(line);
+            else if (ENDS_NESTED_PARAGRAPH.test(line)) column = -1;
+            else if (LIST_ITEM_LINE.test(line) && !(column !== -1 && column < leadColumn(line) && !OPENS_NESTED.test(line))) {
+                const markers = MARKERS.exec(line)[0];
+                const content = line.slice(markers.length);
+                // The last marker of the line holds the paragraph, unless a block stands behind it.
+                column = lineKind(content) === 'text' ? columnOf(markers.replace(/^\uFEFF/, '').replace(/[^ \t]+(?: +)$/, '')) : -1;
+            }
+            memo.set('m' + at, column);
+        }
+        return column;
+    };
+    // An ordered marker of another value than 1 is text of the paragraph it is nested below.
+    const nestedMarkerIsText = (input, start, above) => {
+        const line = lineAt(input, start);
+        if (!/^\uFEFF?[ \t]/.test(line) || OPENS_NESTED.test(line) || !LIST_ITEM_LINE.test(line)) return false;
+        const column = openMarkerColumn(input, above);
+        return column !== -1 && column < leadColumn(line);
+    };
     // A marker line continues an open paragraph that no list item holds.
     const markerIsParagraphText = (m) => {
         const above = previousLineStart(m.input, m.index);
         if (above === -1) return false;
+        if (nestedMarkerIsText(m.input, m.index, above)) return true;
         const kind = kindAt(m.input, above);
         if (kind === 'blank' || kind === 'boundary') return false;
         const outside = outsideAnyItem(m.input, above);
-        // An indented marker opens a list in a note, a lettered one does not.
-        return outside === 'note' ? !NOTE_ITEM_LINE.test(lineAt(m.input, lineStartBefore(m.input, m.index))) : outside;
+        return outside === 'note' ? !OPENS_NESTED.test(lineAt(m.input, lineStartBefore(m.input, m.index))) : outside;
     };
     // A quoted marker line asks the same of the quote's content: the quoted
     // lines above, prefixes stripped, at most 32 of them (carve-grammars#851).

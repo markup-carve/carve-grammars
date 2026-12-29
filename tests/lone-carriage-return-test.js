@@ -34,6 +34,7 @@ assert.equal(run['highlight.js']('a\r\r\n\r\n# b'), 'a\r\r\n\r\n<span class="hlj
 assert.match(run['highlight.js']('```js\n// a\rx = 1\n```'), /<span class="hljs-comment">\/\/ a<\/span>\rx/);
 assert.match(run['highlight.js']('```carve\n# a\rx\n```\n# c\rd'), /hljs-section"># a\rx<\/span>\n.*hljs-section"># c\rd<\/span>$/s);
 assert.match(run.Prism('---\n# c\rkey: 1\n---\n# T\rx'), /comment"># c<\/span>\r.*key.*T\rx<\/span>$/s);
+assert.match(run.Prism('x\n\n---yaml\n# c\rkey: 1\n---\n# T\rx'), /comment"># c<\/span>\r.*key.*T\rx<\/span>$/s);
 // It is text of a CSV or TSV field and ends no header row.
 assert.match(run['highlight.js']('```csv\na,b\r"c",d\ne,f\n```'), /hljs-attr">b\r&quot;c&quot;<\/span>.*hljs-attr">d<\/span>\n<span class="hljs-string">e/s);
 assert.match(run['highlight.js']('```tsv\na\tb\rc\n```'), /hljs-attr">b\rc<\/span>/);

@@ -5558,7 +5558,7 @@ if (Prism?.languages.carve) {
                 return token.replaceAll(text.mark, '\r');
             }
             if (Array.isArray(token)) return token.map(restore);
-            if (token.type === 'front-matter') {
+            if (token.type === 'front-matter' || token.type === 'metadata-block') {
                 // YAML, TOML and JSON have line ends of their own.
                 const source = env.code.slice(offset, offset += token.length);
                 const rule = carve['front-matter'].find(({ pattern }) => RegExp(pattern.source, pattern.flags).test(source.replace(/\r(?!\n)/g, text.mark)));

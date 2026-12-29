@@ -42,6 +42,27 @@ for (const [above, opens] of shapes) {
 for (const source of ['[^1]: n\n  - w', '[^1]: n\n+\n  - w']) assert.ok(hljs.highlight(source, { language: 'carve' }).value.endsWith('hljs-bullet">  -</span> w'), source);
 for (const source of ['[^1]: n\n  b. w', '[^1]: a\n  b. x\n  c. y', '[^1]: n\n%% c\n  b) w']) assert.ok(!hljs.highlight(source, { language: 'carve' }).value.includes('hljs-bullet'), source);
 assert.ok(hljs.highlight('[^1]: a\n\n  b. x', { language: 'carve' }).value.includes('hljs-bullet'));
+// The label of an indented marker ends at the first line not indented past it (C2-B-234).
+for (const [above, opens] of [[' # T\n  more', true], ['  # T\n   more\n    more', true], ['# T\n  {.a}\n  more', true], ['  # T\n  more', false], [' # T\n  more\n x', false], [' # T\n  %% c\n  more', true]]) {
+    assert.equal(hljs.highlight(`${above}\n- last`, { language: 'carve' }).value.endsWith('hljs-bullet">-</span> last'), opens, JSON.stringify(above));
+}
+// Below open text only a bullet, a bare dot and the value 1 open a nested list (C2-B-015).
+for (const wrap of [(text) => text, (text) => `::: note\n${text}\n:::`]) {
+    for (const host of ['- item', '- item\nlazy', '- item\n  {.a}', '- item\n  2. x', '- - item', ...(wrap('') === '' ? ['[^1]: n'] : [])]) {
+        for (const [marker, opens] of [['1.', true], ['01)', true], ['a.', true], ['i)', true], ['A. ', true], ['.', true], ['-', true], ['2.', false], ['0.', false], ['b.', false], ['c)', false], ['ii.', false], ['B. ', false]]) {
+            const source = wrap(`${host}\n    ${marker} last`);
+            assert.equal(/hljs-bullet"> {4}[^<]*<\/span> +last/.test(hljs.highlight(source, { language: 'carve' }).value), opens, JSON.stringify(source));
+        }
+    }
+    // Next to an open list, below a block or a blank line any value opens one.
+    for (const host of ['- item\n  1. x', '- item\n  - x\n    t', '- item\n\n', '- item\n  ***', '- # h', '- item\n    - x']) {
+        const source = wrap(`${host}\n  2. last`);
+        assert.ok(hljs.highlight(source, { language: 'carve' }).value.includes('hljs-bullet">  2.</span> last'), JSON.stringify(source));
+    }
+}
+assert.ok(!hljs.highlight('[^1]: n\n  2. x\n- last', { language: 'carve' }).value.includes('hljs-bullet'));
+// A definition-shaped line in a div or a quote is text and holds no list (C2-B-081).
+for (const source of ['::: note\n[^1]: n\n  - x\n:::', '> [^1]: n\n>   - x']) assert.ok(!hljs.highlight(source, { language: 'carve' }).value.includes('hljs-bullet'), source);
 // The text of the quotes above does not push out what is known of the document.
 const quotes = (size) => Array.from({ length: size }, (_, i) => `> - q${i}\n> - | a |\n^ cap\n- z\n`).join('\n');
 const time = (source) => {
@@ -56,7 +77,7 @@ assert.ok(Math.min(time(quotes(2400)), time(quotes(2400))) < small * 8 * 3 + 500
 for (const [above, opens] of [['- | a |\nx\n'.repeat(5000), false], ['> q\n^ c\n'.repeat(5000), true], [`text\n${'- | a |\n'.repeat(5000)}`, false]]) {
     assert.equal(hljs.highlight(`${above}- last`, { language: 'carve' }).value.endsWith('hljs-bullet">-</span> last'), opens);
 }
-for (const lines of ['  more\n', '  more\n\n', '# T\n  more\n', '%% c\n  more\n', '+\n', 'text\n+\n', '> q\n+\n', '- a\n  more\n+\n']) {
+for (const lines of ['  more\n', '  more\n\n', '# T\n  more\n', '%% c\n  more\n', '+\n', 'text\n+\n', '> q\n+\n', '- a\n  more\n+\n', '- a\n  2. b\n', '  2. b\n', '  t\n', ' # T\n  {.a}\n  more\n', '> [^1]: n\n>   - x\n\n[^1]: n\n  - x\n']) {
     time(`${lines.repeat(200)}- z`);
     const few = Math.min(time(`${lines.repeat(500)}- z`), time(`${lines.repeat(500)}- z`));
     assert.ok(Math.min(time(`${lines.repeat(4000)}- z`), time(`${lines.repeat(4000)}- z`)) < few * 8 * 3 + 50000, `not linear: ${JSON.stringify(lines)}`);
