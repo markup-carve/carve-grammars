@@ -96,6 +96,16 @@ for (const [value, saved] of [['a\n\nb', '| zz | *a*\\ |\n+ | \\ |\n+ | *b* |'],
         editor.commands.toggleBold()
     }, `|= h |= k |\n${saved}\n`)
 }
+// A row with too many empty fragments for the writer keeps its text on one line.
+for (const [feeds, broken] of [[490, true], [510, false]]) {
+    const cells = Array.from({ length: 20 }, (_, at) => `c${at}`)
+    const source = `{table}\n\`\`\`csv\n${cells.join()},z\n${cells.join()},"${'a\n'.repeat(feeds)}b"\n\`\`\`\n`
+    const doc = carveToProseMirror(source, { engine })
+    doc.content[0].content[1].content[0].content[0].content[0].marks = [{ type: 'bold' }]
+    const saved = serializeToCarve(doc, { engine, source })
+    assert.equal(saved.split('\n').length, broken ? feeds + 3 : 3)
+    assert.equal(saved.match(/\ba\b/g).length, feeds)
+}
 for (const [mark, attrs, saved] of [['code', {}, '`a b`{#q}'], ['link', { href: 'u' }, '[a b](u){#q}']]) {
     check(`with an id on ${mark} over a line feed in a CSV cell`, '{table}\n```csv\nh,k\nzz,"a\nb"\n```\n', ({ editor, at }) => {
         at('a\nb', 0, 3)

@@ -698,12 +698,21 @@ function brokenLines(node) {
     return out;
 }
 
-/** An edit made the table one that only pipes can spell, so loaded spaces go too, and a line feed becomes a hard break. */
+const breaksIn = (node) => (node.type === 'hard_break' ? 1 : 0) + (typeof node.value === 'string' ? node.value.split('\n').length - 1 : 0) + (node.children ?? []).reduce((sum, child) => sum + breaksIn(child), 0);
+
+/** Whether a row stays within the empty fragments the writer gives one (C2-L-035) with a break for each line feed. */
+function fitsBroken(cells) {
+    const counts = cells.map(breaksIn);
+    return counts.reduce((most, count) => Math.max(most, count), 0) * cells.length - counts.reduce((sum, count) => sum + count, 0) <= 10_000;
+}
+
+/** An edit made the table one that only pipes can spell, so loaded spaces go too, and a line feed becomes a hard break where the row has room for it. */
 function trimCells(table) {
     for (const row of table.children.flatMap((group) => group.children ?? [])) {
+        const fits = fitsBroken(row.children ?? []);
         for (const { children = [] } of row.children ?? []) {
             const [line] = children;
-            if (children.length === 1 && line.type === 'cell_paragraph') line.children = tidyInlines(line.children.flatMap(brokenLines), line.type);
+            if (children.length === 1 && line.type === 'cell_paragraph') line.children = tidyInlines(fits ? line.children.flatMap(brokenLines) : line.children, line.type);
         }
     }
 }
