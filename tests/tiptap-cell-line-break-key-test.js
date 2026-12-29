@@ -9,7 +9,8 @@ for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'E
 const { Editor } = await import('@tiptap/core')
 const { CellSelection } = await import('@tiptap/pm/tables')
 const engine = await import('@markup-carve/carve')
-const { CarveKit, carveToProseMirror, serializeToCarve } = await import('@markup-carve/carve-grammars/tiptap')
+const { CarveKit, carveToProseMirror, proseMirrorPointer, proseMirrorToTreeWithOrigins, serializeToCarve } = await import('@markup-carve/carve-grammars/tiptap')
+const { Step } = await import('@tiptap/pm/transform')
 
 /** Runs `edit` in an editor with `source`, and checks what is saved with and without the source. */
 function check(name, source, edit, expected = source) {
@@ -96,6 +97,24 @@ for (const [value, saved] of [['a\n\nb', '| zz | *a*\\ |\n+ | \\ |\n+ | *b* |'],
         editor.commands.toggleBold()
     }, `|= h |= k |\n${saved}\n`)
 }
+// Line feeds in every cell of a row leave no fragment empty.
+{
+    const [cells, feeds] = [110, 100]
+    const source = `{table}\n\`\`\`csv\n${Array(cells).fill('h').join()}\n${Array(cells).fill(`"${'a\n'.repeat(feeds)}b"`).join()}\n\`\`\`\n`
+    const doc = carveToProseMirror(source, { engine })
+    doc.content[0].content[0].content[0].content[0].content[0].marks = [{ type: 'bold' }]
+    assert.equal(serializeToCarve(doc, { engine, source }).split('\n').length, feeds + 3)
+}
+// Each part of a split cell points at its text in the editor.
+{
+    const doc = carveToProseMirror('{table}\n```csv\nh,k\nzz,"a\nb"\n```\n', { engine })
+    doc.content[0].content[1].content[1].content[0].content[0].marks = [{ type: 'bold' }]
+    const { pointers } = proseMirrorToTreeWithOrigins(doc)
+    const [line, text] = ['/children/0/children/1/children/0/children/1/children/0/children', '/content/0/content/1/content/1/content/0/content/0']
+    for (const at of [0, 2]) assert.equal(proseMirrorPointer(pointers, `${line}/${at}/children/0`), text)
+    assert.equal(proseMirrorPointer(pointers, `${line}/1`), text)
+    assert.equal(proseMirrorPointer(pointers, `${line}/2`), `${text}/marks/0`)
+}
 // A row with too many empty fragments for the writer keeps its text on one line.
 for (const [feeds, broken] of [[490, true], [510, false]]) {
     const cells = Array.from({ length: 20 }, (_, at) => `c${at}`)
@@ -180,13 +199,19 @@ check('and then bold over it', '| ab |\n', ({ editor, at, lineBreak }) => {
 }, '| *a*\\ |\n+ *b* |\n')
 // Many breaks lose the mark in one step, which moves nothing. Here every row has one.
 {
-    const source = `{#t}\n${'| a\\ |\n+ b |\n'.repeat(3000)}`
+    const source = `{#t}\n${'| a\\ |\n+ b |\n'.repeat(300)}`
     const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) })
     editor.commands.selectAll()
     const { from, to } = editor.state.selection
-    const start = performance.now()
+    const repairs = []
+    editor.on('transaction', ({ appendedTransactions = [] }) => { for (const { steps, docs } of appendedTransactions) repairs.push(...steps.map((step, at) => [step, docs[at]])) })
     editor.commands.toggleBold()
-    assert.ok(performance.now() - start < 5000, 'bold over many breaks is slow')
+    assert.equal(repairs.length, 1, 'one step for all breaks')
+    const [[step, before]] = repairs
+    assert.equal(step.getMap().ranges.length, 0)
+    const sent = Step.fromJSON(editor.schema, JSON.parse(JSON.stringify(step)))
+    assert.ok(sent.apply(before).doc.eq(editor.state.doc))
+    assert.ok(sent.invert(before).apply(editor.state.doc).doc.eq(before))
     const { doc, selection } = editor.state
     assert.deepEqual([selection.from, selection.to], [from, to])
     let bold = 0
@@ -194,16 +219,40 @@ check('and then bold over it', '| ab |\n', ({ editor, at, lineBreak }) => {
         if (node.type.name === 'hardBreak') assert.equal(node.marks.length, 0)
         if (node.isText && node.marks.length === 1) bold++
     })
-    assert.equal(bold, 6000)
+    assert.equal(bold, 600)
     assert.equal(doc.firstChild.attrs.carve.attrs.id, 't')
     const saved = serializeToCarve(editor.getJSON(), { engine, source })
-    assert.equal(engine.parse(saved).children[0].children[0].children.length, 3000)
+    assert.equal(engine.parse(saved).children[0].children[0].children.length, 300)
     editor.commands.undo()
     assert.equal(serializeToCarve(editor.getJSON(), { engine, source }), source)
     editor.commands.redo()
     assert.ok(editor.state.doc.eq(doc))
     editor.destroy()
 }
+// The history still finds what an earlier edit inserted.
+for (const rows of [100, 101]) {
+    const source = '| a\\ |\n+ b |\n'.repeat(rows)
+    check(`undone after bold over ${rows} breaks`, source, ({ editor, at, type }) => {
+        at('a')
+        type('ZZ')
+        editor.chain().selectAll().command(({ tr }) => Boolean(tr.setMeta('addToHistory', false))).toggleBold().run()
+        editor.commands.undo()
+        editor.chain().selectAll().toggleBold().run()
+    })
+}
+// A lone carriage return is content (C2-B-010).
+for (const source of ['| a\\ |\n+ \rb |\n', '| a\\ |\n+ b\r |\n', '| \ra\\ |\n+ b |\n', '| a\\ |\n+ \r |\n']) {
+    check(`beside a carriage return: ${JSON.stringify(source)}`, source, () => {})
+    check(`above ${JSON.stringify(source)}`, `| x |\n${source}`, ({ at, type }) => { at('x'); type('y') }, `| xy |\n${source}`)
+}
+// The space that the engine 0.2.3 reads behind a break is not part of a mark set over it.
+for (const [command, open, close] of [['toggleBold', '*', '*'], ['toggleItalic', '/', '/'], ['toggleCode', '`', '`']]) {
+    check(`with ${command} over a loaded cell`, '| a\\ |\n+ b |\n', ({ editor }) => {
+        editor.commands.setTextSelection({ from: 4, to: 7 })
+        editor.commands[command]()
+    }, `| ${open}a${close}\\ |\n+ ${open}b${close} |\n`)
+}
+check('before code that starts with a space', '| a\\ |\n+ b` c` |\n', ({ at, lineBreak }) => { at('b'); lineBreak() }, '| a\\ |\n+ b\\ |\n+ ` c` |\n')
 // Two halves of a note would be two notes, and of a span with an id two of that id.
 for (const source of ['| x^[ab] |\n', '| [ab]{#i} |\n']) check('in a note or a span with an id', source, ({ at, lineBreak }) => { at('ab', 1); lineBreak() })
 

@@ -45,7 +45,15 @@ function flattenLines(node) {
     (Array.isArray(node.children) ? node.children : []).forEach(flattenLines);
 }
 
-const blankText = (node) => node.type === 'text' && /^[ \t\r\n]*$/.test(node.value);
+// A lone carriage return is content (C2-B-010).
+const LEADING_SPACE = /^(?:[ \t\n]|\r\n)+/;
+const blankText = (node) => node.type === 'text' && node.value.replace(LEADING_SPACE, '') === '';
+
+/** The continuation rows that the hard breaks in the line `children` of a cell start: those with content behind them (C2-L-035). */
+export function continuationRows(children) {
+    const last = children.findLastIndex((child) => !blankText(child));
+    return children.slice(0, Math.max(last, 0)).filter((child) => child.type === 'hard_break').length;
+}
 
 /**
  * Gives the content behind each hard break in the cells of `tree` the form its continuation row reads back as in
@@ -73,7 +81,7 @@ export function fitCellBreaks(tree, engine) {
             let next = child;
             // Neither the cell nor a row starts with a space of its own.
             if (child.type === 'text' && (behind || out.length === 0)) {
-                const value = child.value.replace(/^[ \t\r\n]+/, '');
+                const value = child.value.replace(LEADING_SPACE, '');
                 if (value === '') continue;
                 if (value !== child.value) next = { ...child, value };
             }
