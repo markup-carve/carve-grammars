@@ -84,6 +84,12 @@ check('in a CSV table, which becomes a pipe table', '{table}\n```csv\nab,c\n```\
 const CSV = '{table}\n```csv\nname,address\nann,"12 High St\nLondon"\n```\n'
 check('in a CSV table with a line feed in another cell', CSV, ({ at, lineBreak }) => { at('ann', 2); lineBreak() }, '|= name |= address |\n| an\\ | 12 High St\\ |\n+ n | London |\n')
 check('in a CSV cell with a line feed', CSV, ({ at, lineBreak }) => { at('12', 2); lineBreak() }, '|= name |= address |\n| ann | 12\\ |\n+ | High St\\ |\n+ | London |\n')
+for (const [command, open, close] of [['toggleBold', '*', '*'], ['toggleItalic', '/', '/'], ['toggleCode', '`', '`']]) check(`with ${command} over a line feed in a CSV cell`, CSV, ({ editor, at, lineBreak }) => {
+    at('12', 0, 17)
+    editor.commands[command]()
+    at('ann', 1)
+    lineBreak()
+}, `|= name |= address |\n| a\\ | ${open}12 High St${close}\\ |\n+ nn | ${open}London${close} |\n`)
 check('beside a line feed in a CSV cell', CSV, ({ at, lineBreak }) => { at('High St'); lineBreak() }, '|= name |= address |\n| ann | 12 High St\\ |\n+ | \\ |\n+ | London |\n')
 check('beside an image that gets an alt text with a line feed', '| zz ![i](u) |\n', ({ editor, at, lineBreak }) => {
     at('zz', 1)

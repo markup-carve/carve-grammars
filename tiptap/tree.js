@@ -675,10 +675,26 @@ function isDelimited(table) {
     });
 }
 
-/** Text with a hard break for each line feed. */
+/** Text or code with a hard break for each line feed. A mark around it closes before the break and opens again behind it. */
 function brokenLines(node) {
-    if (node.type !== 'text' || !node.value.includes('\n')) return [node];
-    return node.value.split(/\r?\n/).flatMap((value, at) => [...(at > 0 ? [{ type: 'hard_break' }] : []), ...(value === '' ? [] : [{ ...node, value }])]);
+    if (node.type === 'text' || node.type === 'code') {
+        if (!node.value.includes('\n')) return [node];
+        return node.value.split(/\r?\n/).flatMap((value, at) => [...(at > 0 ? [{ type: 'hard_break' }] : []), ...(value === '' ? [] : [{ ...node, value }])]);
+    }
+    // Two halves with one id would be two of it, and a reference is known by its node.
+    if (!MARK_TREES.has(node.type) || node.type === 'inline_extension' || node.attrs?.id !== undefined || node.key !== undefined || !Array.isArray(node.children)) return [node];
+    const children = node.children.flatMap(brokenLines);
+    if (!children.some((child) => child.type === 'hard_break')) return [node];
+    const out = [];
+    let part = null;
+    for (const child of children) {
+        if (child.type === 'hard_break') {
+            out.push(child);
+            part = null;
+        } else if (part === null) out.push(part = { ...node, children: [child] });
+        else part.children.push(child);
+    }
+    return out;
 }
 
 /** An edit made the table one that only pipes can spell, so loaded spaces go too, and a line feed becomes a hard break. */
@@ -1131,11 +1147,11 @@ function saveBlockOf(pm, ctx, ptr) {
     }
 }
 
-/** `children` with each soft break read from a line feed (`withLineFeeds`) as a space: a cell or a title has one line. */
-function spaced(children, ctx) {
+/** `children` with each soft break read from a line feed (`withLineFeeds`) as `space`: a cell or a title has one line. In a data table it stays a line feed for `trimCells`. */
+function spaced(children, ctx, space = ' ') {
     return children.map((node) => {
-        if (ctx.lineFeeds.has(node)) return { type: 'text', value: ' ' };
-        return Array.isArray(node.children) ? Object.assign(node, { children: spaced(node.children, ctx) }) : node;
+        if (ctx.lineFeeds.has(node)) return { type: 'text', value: space };
+        return Array.isArray(node.children) ? Object.assign(node, { children: spaced(node.children, ctx, space) }) : node;
     });
 }
 
@@ -1689,7 +1705,7 @@ function saveCell(pm, ctx, ptr) {
             node.type = 'cell_paragraph';
             delete node.role;
         }
-        if (node.type === 'cell_paragraph' && ctx.fed) node.children = spaced(node.children, ctx);
+        if (node.type === 'cell_paragraph' && ctx.fed) node.children = spaced(node.children, ctx, ctx.dataTable ? '\n' : ' ');
         children.push(...saved);
     }
     // A cell the editor created empty still needs content; an empty cell reads as one empty cell paragraph.
