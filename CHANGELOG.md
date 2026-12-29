@@ -18,6 +18,7 @@ All notable changes to `carve-grammars` are documented here.
 - The Prism, highlight.js and TextMate grammars highlight a line with many single-letter or Roman numeral list markers quickly. Which markers are matched is unchanged.
 - The TextMate grammars keep the scopes of a quoted line with about twenty or more such markers. The regex engine gave up on the line before and left it uncolored.
 - Tiptap kit: switching a tab or code group panel moves a selection out of the panel it hides, so the next edit no longer changes unseen text. The add, remove and move buttons do the same.
+- highlight.js and Prism color an unclosed code fence as code when it is indented outside a list item. Its body was colored as Carve text.
 - highlight.js grammar: a comment, string or other scope left open in a code fence or metadata block ends with it. It used to color the next fence of the same language. (#1223)
 - TextMate grammars: a comment or string left open in a metadata block ends at its closing `---`. It used to color the rest of the document. (#1223)
 - highlight.js grammar: documents with `carve` code fences nested five or more levels deep, or with several nested ones side by side, are highlighted. They used to turn into plain text. (#1232)
