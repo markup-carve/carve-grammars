@@ -150,6 +150,7 @@
   },
   "repository": {
     "frontmatter": {
+      "comment": "The outer rule owns the closer; the inner one ends whatever the payload left open when the closer comes, as in #fenced_code_languages.",
       "patterns": [
         {
           "begin": "\\A\\x{FEFF}?(---)(?: ?)(json)[ \\t]*$",
@@ -171,7 +172,13 @@
           },
           "patterns": [
             {
-              "include": "source.json"
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
+              "patterns": [
+                {
+                  "include": "source.json"
+                }
+              ]
             }
           ]
         },
@@ -195,7 +202,13 @@
           },
           "patterns": [
             {
-              "include": "source.toml"
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
+              "patterns": [
+                {
+                  "include": "source.toml"
+                }
+              ]
             }
           ]
         },
@@ -220,7 +233,13 @@
           },
           "patterns": [
             {
-              "include": "source.yaml"
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
+              "patterns": [
+                {
+                  "include": "source.yaml"
+                }
+              ]
             }
           ]
         },
@@ -244,35 +263,41 @@
           },
           "patterns": [
             {
-              "name": "support.type.property-name.json",
-              "match": "\"(?:\\\\.|[^\"\\\\])*\"(?=\\s*:)"
-            },
-            {
-              "name": "string.quoted.double.json",
-              "begin": "\"",
-              "end": "\"",
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
               "patterns": [
                 {
-                  "name": "constant.character.escape.json",
-                  "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9A-Fa-f]{4})"
+                  "name": "support.type.property-name.json",
+                  "match": "\"(?:\\\\.|[^\"\\\\])*\"(?=\\s*:)"
+                },
+                {
+                  "name": "string.quoted.double.json",
+                  "begin": "\"",
+                  "end": "\"",
+                  "patterns": [
+                    {
+                      "name": "constant.character.escape.json",
+                      "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9A-Fa-f]{4})"
+                    }
+                  ]
+                },
+                {
+                  "name": "constant.language.json",
+                  "match": "\\b(?:false|null|true)\\b"
+                },
+                {
+                  "name": "constant.numeric.json",
+                  "match": "-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[Ee][+-]?\\d+)?"
+                },
+                {
+                  "name": "punctuation.separator.dictionary.pair.json",
+                  "match": ":"
+                },
+                {
+                  "name": "punctuation.definition.dictionary.json",
+                  "match": "[{}\\[\\],]"
                 }
               ]
-            },
-            {
-              "name": "constant.language.json",
-              "match": "\\b(?:false|null|true)\\b"
-            },
-            {
-              "name": "constant.numeric.json",
-              "match": "-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[Ee][+-]?\\d+)?"
-            },
-            {
-              "name": "punctuation.separator.dictionary.pair.json",
-              "match": ":"
-            },
-            {
-              "name": "punctuation.definition.dictionary.json",
-              "match": "[{}\\[\\],]"
             }
           ]
         },
@@ -296,41 +321,47 @@
           },
           "patterns": [
             {
-              "name": "comment.line.number-sign.toml",
-              "begin": "#",
-              "end": "$"
-            },
-            {
-              "name": "entity.name.section.toml",
-              "match": "^\\s*\\[\\[?.*?\\]\\]?\\s*$"
-            },
-            {
-              "name": "support.type.property-name.toml",
-              "match": "^[ \\t]*[A-Za-z_][\\w.-]*(?=[ \\t]*=)"
-            },
-            {
-              "name": "string.quoted.double.toml",
-              "begin": "\"",
-              "end": "\"",
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
               "patterns": [
                 {
-                  "name": "constant.character.escape.toml",
-                  "match": "\\\\."
+                  "name": "comment.line.number-sign.toml",
+                  "begin": "#",
+                  "end": "$"
+                },
+                {
+                  "name": "entity.name.section.toml",
+                  "match": "^\\s*\\[\\[?.*?\\]\\]?\\s*$"
+                },
+                {
+                  "name": "support.type.property-name.toml",
+                  "match": "^[ \\t]*[A-Za-z_][\\w.-]*(?=[ \\t]*=)"
+                },
+                {
+                  "name": "string.quoted.double.toml",
+                  "begin": "\"",
+                  "end": "\"",
+                  "patterns": [
+                    {
+                      "name": "constant.character.escape.toml",
+                      "match": "\\\\."
+                    }
+                  ]
+                },
+                {
+                  "name": "string.quoted.single.toml",
+                  "begin": "'",
+                  "end": "'"
+                },
+                {
+                  "name": "constant.language.toml",
+                  "match": "\\b(?:false|true)\\b"
+                },
+                {
+                  "name": "constant.numeric.toml",
+                  "match": "\\b[+-]?(?:0x[\\dA-Fa-f_]+|0o[0-7_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[Ee][+-]?\\d[\\d_]*)?)\\b"
                 }
               ]
-            },
-            {
-              "name": "string.quoted.single.toml",
-              "begin": "'",
-              "end": "'"
-            },
-            {
-              "name": "constant.language.toml",
-              "match": "\\b(?:false|true)\\b"
-            },
-            {
-              "name": "constant.numeric.toml",
-              "match": "\\b[+-]?(?:0x[\\dA-Fa-f_]+|0o[0-7_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[Ee][+-]?\\d[\\d_]*)?)\\b"
             }
           ]
         },
@@ -355,41 +386,47 @@
           },
           "patterns": [
             {
-              "name": "comment.line.number-sign.yaml",
-              "begin": "#",
-              "end": "$"
-            },
-            {
-              "name": "entity.name.tag.yaml",
-              "match": "^[ \\t]*[A-Za-z_][\\w.-]*(?=\\s*:)"
-            },
-            {
-              "name": "string.quoted.double.yaml",
-              "begin": "\"",
-              "end": "\"",
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
               "patterns": [
                 {
-                  "name": "constant.character.escape.yaml",
-                  "match": "\\\\."
+                  "name": "comment.line.number-sign.yaml",
+                  "begin": "#",
+                  "end": "$"
+                },
+                {
+                  "name": "entity.name.tag.yaml",
+                  "match": "^[ \\t]*[A-Za-z_][\\w.-]*(?=\\s*:)"
+                },
+                {
+                  "name": "string.quoted.double.yaml",
+                  "begin": "\"",
+                  "end": "\"",
+                  "patterns": [
+                    {
+                      "name": "constant.character.escape.yaml",
+                      "match": "\\\\."
+                    }
+                  ]
+                },
+                {
+                  "name": "string.quoted.single.yaml",
+                  "begin": "'",
+                  "end": "'"
+                },
+                {
+                  "name": "constant.language.yaml",
+                  "match": "\\b(?:false|null|true)\\b"
+                },
+                {
+                  "name": "constant.numeric.yaml",
+                  "match": "\\b[+-]?(?:0x[\\dA-Fa-f]+|\\d*\\.?\\d+(?:[Ee][+-]?\\d+)?)\\b"
+                },
+                {
+                  "name": "punctuation.separator.key-value.yaml",
+                  "match": ":"
                 }
               ]
-            },
-            {
-              "name": "string.quoted.single.yaml",
-              "begin": "'",
-              "end": "'"
-            },
-            {
-              "name": "constant.language.yaml",
-              "match": "\\b(?:false|null|true)\\b"
-            },
-            {
-              "name": "constant.numeric.yaml",
-              "match": "\\b[+-]?(?:0x[\\dA-Fa-f]+|\\d*\\.?\\d+(?:[Ee][+-]?\\d+)?)\\b"
-            },
-            {
-              "name": "punctuation.separator.key-value.yaml",
-              "match": ":"
             }
           ]
         },
@@ -415,6 +452,7 @@
       ]
     },
     "metadata_block": {
+      "comment": "The outer rule owns the closer; the inner one ends whatever the payload left open when the closer comes, as in #fenced_code_languages.",
       "patterns": [
         {
           "begin": "^(---)(?: ?)(json)[ \\t]*$",
@@ -436,7 +474,13 @@
           },
           "patterns": [
             {
-              "include": "source.json"
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
+              "patterns": [
+                {
+                  "include": "source.json"
+                }
+              ]
             }
           ]
         },
@@ -460,7 +504,13 @@
           },
           "patterns": [
             {
-              "include": "source.toml"
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
+              "patterns": [
+                {
+                  "include": "source.toml"
+                }
+              ]
             }
           ]
         },
@@ -485,7 +535,13 @@
           },
           "patterns": [
             {
-              "include": "source.yaml"
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
+              "patterns": [
+                {
+                  "include": "source.yaml"
+                }
+              ]
             }
           ]
         },
@@ -509,35 +565,41 @@
           },
           "patterns": [
             {
-              "name": "support.type.property-name.json",
-              "match": "\"(?:\\\\.|[^\"\\\\])*\"(?=\\s*:)"
-            },
-            {
-              "name": "string.quoted.double.json",
-              "begin": "\"",
-              "end": "\"",
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
               "patterns": [
                 {
-                  "name": "constant.character.escape.json",
-                  "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9A-Fa-f]{4})"
+                  "name": "support.type.property-name.json",
+                  "match": "\"(?:\\\\.|[^\"\\\\])*\"(?=\\s*:)"
+                },
+                {
+                  "name": "string.quoted.double.json",
+                  "begin": "\"",
+                  "end": "\"",
+                  "patterns": [
+                    {
+                      "name": "constant.character.escape.json",
+                      "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9A-Fa-f]{4})"
+                    }
+                  ]
+                },
+                {
+                  "name": "constant.language.json",
+                  "match": "\\b(?:false|null|true)\\b"
+                },
+                {
+                  "name": "constant.numeric.json",
+                  "match": "-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[Ee][+-]?\\d+)?"
+                },
+                {
+                  "name": "punctuation.separator.dictionary.pair.json",
+                  "match": ":"
+                },
+                {
+                  "name": "punctuation.definition.dictionary.json",
+                  "match": "[{}\\[\\],]"
                 }
               ]
-            },
-            {
-              "name": "constant.language.json",
-              "match": "\\b(?:false|null|true)\\b"
-            },
-            {
-              "name": "constant.numeric.json",
-              "match": "-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[Ee][+-]?\\d+)?"
-            },
-            {
-              "name": "punctuation.separator.dictionary.pair.json",
-              "match": ":"
-            },
-            {
-              "name": "punctuation.definition.dictionary.json",
-              "match": "[{}\\[\\],]"
             }
           ]
         },
@@ -561,41 +623,47 @@
           },
           "patterns": [
             {
-              "name": "comment.line.number-sign.toml",
-              "begin": "#",
-              "end": "$"
-            },
-            {
-              "name": "entity.name.section.toml",
-              "match": "^\\s*\\[\\[?.*?\\]\\]?\\s*$"
-            },
-            {
-              "name": "support.type.property-name.toml",
-              "match": "^[ \\t]*[A-Za-z_][\\w.-]*(?=[ \\t]*=)"
-            },
-            {
-              "name": "string.quoted.double.toml",
-              "begin": "\"",
-              "end": "\"",
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
               "patterns": [
                 {
-                  "name": "constant.character.escape.toml",
-                  "match": "\\\\."
+                  "name": "comment.line.number-sign.toml",
+                  "begin": "#",
+                  "end": "$"
+                },
+                {
+                  "name": "entity.name.section.toml",
+                  "match": "^\\s*\\[\\[?.*?\\]\\]?\\s*$"
+                },
+                {
+                  "name": "support.type.property-name.toml",
+                  "match": "^[ \\t]*[A-Za-z_][\\w.-]*(?=[ \\t]*=)"
+                },
+                {
+                  "name": "string.quoted.double.toml",
+                  "begin": "\"",
+                  "end": "\"",
+                  "patterns": [
+                    {
+                      "name": "constant.character.escape.toml",
+                      "match": "\\\\."
+                    }
+                  ]
+                },
+                {
+                  "name": "string.quoted.single.toml",
+                  "begin": "'",
+                  "end": "'"
+                },
+                {
+                  "name": "constant.language.toml",
+                  "match": "\\b(?:false|true)\\b"
+                },
+                {
+                  "name": "constant.numeric.toml",
+                  "match": "\\b[+-]?(?:0x[\\dA-Fa-f_]+|0o[0-7_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[Ee][+-]?\\d[\\d_]*)?)\\b"
                 }
               ]
-            },
-            {
-              "name": "string.quoted.single.toml",
-              "begin": "'",
-              "end": "'"
-            },
-            {
-              "name": "constant.language.toml",
-              "match": "\\b(?:false|true)\\b"
-            },
-            {
-              "name": "constant.numeric.toml",
-              "match": "\\b[+-]?(?:0x[\\dA-Fa-f_]+|0o[0-7_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[Ee][+-]?\\d[\\d_]*)?)\\b"
             }
           ]
         },
@@ -620,41 +688,47 @@
           },
           "patterns": [
             {
-              "name": "comment.line.number-sign.yaml",
-              "begin": "#",
-              "end": "$"
-            },
-            {
-              "name": "entity.name.tag.yaml",
-              "match": "^[ \\t]*[A-Za-z_][\\w.-]*(?=\\s*:)"
-            },
-            {
-              "name": "string.quoted.double.yaml",
-              "begin": "\"",
-              "end": "\"",
+              "begin": "^",
+              "while": "^(?!---[ \\t]*$)",
               "patterns": [
                 {
-                  "name": "constant.character.escape.yaml",
-                  "match": "\\\\."
+                  "name": "comment.line.number-sign.yaml",
+                  "begin": "#",
+                  "end": "$"
+                },
+                {
+                  "name": "entity.name.tag.yaml",
+                  "match": "^[ \\t]*[A-Za-z_][\\w.-]*(?=\\s*:)"
+                },
+                {
+                  "name": "string.quoted.double.yaml",
+                  "begin": "\"",
+                  "end": "\"",
+                  "patterns": [
+                    {
+                      "name": "constant.character.escape.yaml",
+                      "match": "\\\\."
+                    }
+                  ]
+                },
+                {
+                  "name": "string.quoted.single.yaml",
+                  "begin": "'",
+                  "end": "'"
+                },
+                {
+                  "name": "constant.language.yaml",
+                  "match": "\\b(?:false|null|true)\\b"
+                },
+                {
+                  "name": "constant.numeric.yaml",
+                  "match": "\\b[+-]?(?:0x[\\dA-Fa-f]+|\\d*\\.?\\d+(?:[Ee][+-]?\\d+)?)\\b"
+                },
+                {
+                  "name": "punctuation.separator.key-value.yaml",
+                  "match": ":"
                 }
               ]
-            },
-            {
-              "name": "string.quoted.single.yaml",
-              "begin": "'",
-              "end": "'"
-            },
-            {
-              "name": "constant.language.yaml",
-              "match": "\\b(?:false|null|true)\\b"
-            },
-            {
-              "name": "constant.numeric.yaml",
-              "match": "\\b[+-]?(?:0x[\\dA-Fa-f]+|\\d*\\.?\\d+(?:[Ee][+-]?\\d+)?)\\b"
-            },
-            {
-              "name": "punctuation.separator.key-value.yaml",
-              "match": ":"
             }
           ]
         },
