@@ -73,4 +73,13 @@ for (const [name, highlight] of Object.entries(run)) {
     const small = Math.min(time(highlight, text(150)), time(highlight, text(150)));
     assert.ok(Math.min(time(highlight, text(1200)), time(highlight, text(1200))) < small * 8 * 3 + 50000, `${name}: not linear`);
 }
+{
+    // Carve fences four deep, the most highlight.js reads: every level keeps its text.
+    let nested = '# a\rb\n';
+    for (const fence of ['```', '````', '`````', '``````']) nested = `${fence}carve\n${nested}${fence}\n# b\rc\n`;
+    const highlight = run['highlight.js'];
+    time(highlight, nested.repeat(100));
+    const small = Math.min(time(highlight, nested.repeat(400)), time(highlight, nested.repeat(400)));
+    assert.ok(Math.min(time(highlight, nested.repeat(3200)), time(highlight, nested.repeat(3200))) < small * 8 * 3 + 50000, 'nested fences: not linear');
+}
 console.log(`Lone carriage returns: ${checked} inputs read as text in highlight.js and Prism`);

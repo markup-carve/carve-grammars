@@ -18,6 +18,8 @@ const shapes = [
     // Indented text continues a label or the paragraph of an item, or is a paragraph.
     ['b. a\n  more\n{{ x.crv }}\n[^1]: n', true], ['b. a\n  more\n{.a}', true], ['  more', false], ['  more\n{.a}', false], ['# T\n  more\n[r]: /u', true],
     ['# T\n\n  more', false], ['%% c\n  more\n{.a}\ntext', false], ['# T\n%% c\n  more', true], ['- a\n\n  more', true], ['::: note', true], ['::: note\n+', false], ['***\n+', false], ['# T\n+', false], ['- a\n+\n```\n\nx\n```\n+', true], ['text\n::: note', true],
+    ['- a\n  %% c\n  more\ntext', true], ['- a\n  %% c\n{.a}\n  more', true], ['- a\n  | a |\n  more\n^ cap', true],
+    ['> q\n- a\n  more\n+', true], ['- a\n\n  %% c\n+', true], ['[^1]: n\n+', false],
     // A `+` that continues no item or quote is paragraph text.
     ['+', false], ['+\n+', false], ['text\n+', false], ['- a\n\n+', false], ['- a\n+', true], ['> q\n+', true], ['> q\ntext\n+', true], [': d\n+', false],
 ];
@@ -34,6 +36,8 @@ for (const [above, opens] of shapes) {
         assert.equal(hljs.highlight(source, { language: 'carve' }).value.includes(`hljs-bullet">${marker}</span> last`), opens, JSON.stringify(source));
     }
 }
+// An indented marker opens a list in a note.
+for (const source of ['[^1]: n\n  - w', '[^1]: n\n+\n  - w']) assert.ok(hljs.highlight(source, { language: 'carve' }).value.endsWith('hljs-bullet">  -</span> w'), source);
 // The text of the quotes above does not push out what is known of the document.
 const quotes = (size) => Array.from({ length: size }, (_, i) => `> - q${i}\n> - | a |\n^ cap\n- z\n`).join('\n');
 const time = (source) => {

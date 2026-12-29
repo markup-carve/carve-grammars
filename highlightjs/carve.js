@@ -1041,7 +1041,8 @@ const loneCRTexts = [];
 let loneCRText = null;
 function readLoneCRs(raw) {
     if (loneCRText?.raw === raw) return loneCRText;
-    // A few texts at once: a fence that holds Carve is read in the middle of its document.
+    // Several texts at once: a fence that holds Carve is read in the middle of its document,
+    // and highlight.js nests such fences no deeper than this holds.
     const known = loneCRTexts.findIndex((text) => text.raw === raw);
     loneCRText = known === -1 ? { raw, masked: raw, mark: '' } : loneCRTexts.splice(known, 1)[0];
     if (known === -1 && /\r(?!\n)/.test(raw)) {
@@ -1049,7 +1050,7 @@ function readLoneCRs(raw) {
         if (loneCRText.mark) loneCRText.masked = raw.replace(/\r(?!\n)/g, loneCRText.mark);
     }
     loneCRTexts.unshift(loneCRText);
-    loneCRTexts.length = Math.min(loneCRTexts.length, 4);
+    loneCRTexts.length = Math.min(loneCRTexts.length, 8);
     return loneCRText;
 }
 function maskLoneCRs(mode, matcher) {
@@ -2972,6 +2973,7 @@ function isolateResumeMatchers(mode) {
                 kind = (lineKind(line) === 'text' || FOOTNOTE_LINE.test(line) || (PLUS_LINE.test(line) && kindAt(input, at) === 'text')) && !(/^\uFEFF?[ \t]/.test(line) && mayBeHeld(input, at))
                     && !(/^\uFEFF?: /.test(line) && termAbove(input, at))
                     && !(attach !== -1 && PLUS_LINE.test(lineAt(input, attach)) && kindAt(input, attach) !== 'text');
+                if (kind && FOOTNOTE_LINE.test(line)) kind = 'note';
                 break;
             }
             at = above;
@@ -3020,16 +3022,21 @@ function isolateResumeMatchers(mode) {
         if (/^\uFEFF?:{3,} *[\w"]/.test(lineAt(input, above))) return true;
         // Up to a blank line no item or quote stands above a `+` that is text. The nearest `+` above
         // has the answer: these lines are read from the top down. A closed fence may hold blank lines.
+        let hosted = false;
         for (let at = above; ; at = previousLineStart(input, at)) {
-            if (at === -1) return true;
-            const line = lineAt(input, at);
-            if (/^\uFEFF?[ \t]*$/.test(line)) return true;
+            const line = at === -1 ? '' : lineAt(input, at);
+            if (/^\uFEFF?[ \t]*$/.test(line)) {
+                if (!hosted) return true;
+                break;
+            }
             if (PLUS_LINE.test(line)) {
                 if (kindAt(input, at) === 'text') return true;
                 break;
             }
             if (QUOTE_LINE.test(line)) return false;
-            if (LIST_ITEM_LINE.test(line) || /^[ \t]*(?:`{3,}|:{3,}|%{3,})/.test(line)) break;
+            if (/^[ \t]*(?:`{3,}|:{3,}|%{3,})/.test(line)) break;
+            // An indented line may belong to an item above the blank line.
+            hosted ||= LIST_ITEM_LINE.test(line) || /^[ \t]/.test(line);
         }
         return kindAt(input, above) === 'text' && outsideAnyItem(input, above);
     };
@@ -3061,7 +3068,7 @@ function isolateResumeMatchers(mode) {
         let indented = 0;
         for (; at !== -1; at = previousLineStart(input, at)) {
             const line = lineAt(input, at);
-            if (indented && !INDENTED_TEXT.test(line) && !LABEL_LINE.test(line) && !COMMENT_ONLY_LINE.test(line) && !FOOTNOTE_LINE.test(line)) {
+            if (indented && !(INDENTED_TEXT.test(line) && lineKind(line) === 'text') && !LABEL_LINE.test(line) && !COMMENT_ONLY_LINE.test(line) && !FOOTNOTE_LINE.test(line)) {
                 kind = 'text';
                 // A comment above the text is no part of it.
                 path.length = indented;
@@ -3081,6 +3088,7 @@ function isolateResumeMatchers(mode) {
                 indented = path.length;
                 continue;
             }
+            if (COMMENT_ONLY_LINE.test(line)) continue;
             if (LABEL_LINE.test(line)) indented = 0;
             if (NEVER_INTERRUPTS.test(line) && (lineKind(line) === 'boundary' || SNIPPET_LINE.test(line))) continue;
             kind = FOOTNOTE_LINE.test(line) ? 'text' : lineKind(line);
@@ -3106,7 +3114,10 @@ function isolateResumeMatchers(mode) {
         const above = previousLineStart(m.input, m.index);
         if (above === -1) return false;
         const kind = kindAt(m.input, above);
-        return kind !== 'blank' && kind !== 'boundary' && outsideAnyItem(m.input, above);
+        if (kind === 'blank' || kind === 'boundary') return false;
+        const outside = outsideAnyItem(m.input, above);
+        // An indented marker opens a list in a note.
+        return outside === 'note' ? !/^\uFEFF?[ \t]/.test(lineAt(m.input, lineStartBefore(m.input, m.index))) : outside;
     };
     // A quoted marker line asks the same of the quote's content: the quoted
     // lines above, prefixes stripped, at most 32 of them (carve-grammars#851).
