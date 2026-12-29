@@ -99,7 +99,7 @@ for (const name of ['carve', 'carve.compact']) {
         for (const [format, body] of [['yaml', 'a: "x'], ['yaml', "a: 'x\n\nb: 1"], ['json', '/*'], ['json', '{"a": "x'], ['toml', 'x = [']]) {
             const block = (text) => `${lead}---${format}\n${text}\n---\n`;
             const scopes = below(block(body));
-            assert.ok(scopes[1].includes('markup.heading.1.carve'), `${name} metadata ${format} ${JSON.stringify(body)}`);
+            assert.ok(scopes[1].includes('markup.heading.carve'), `${name} metadata ${format} ${JSON.stringify(body)}`);
             assert.deepEqual(scopes, below(block('')), `${name} metadata ${format} ${JSON.stringify(body)}`);
         }
     }
