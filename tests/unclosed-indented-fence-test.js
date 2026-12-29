@@ -49,6 +49,14 @@ for (const above of [
 ]) {
     for (const body of ['', '{#x}\n']) containers.push(`${above} ${F}\n${body}# Head`);
 }
+containers.push(
+    // An item with attributes on its marker holds the fence; a word before a period opens none.
+    `-{.red} item\n ${F}\n# Head`, `1.{.r} item\n\n text\n  ${F}\n# Head`, `Hello. World\n\n ${F}\n# Head`,
+    // A fence that closes inside its item says nothing about the next one.
+    `- a\n    ${F}\n    b\n    ${F}\n\nText\n\n ${F}\n# Head`,
+    // A closed div before the fence, and one whose closer the fence takes.
+    ` ::: note\n :::\n\n ${F}\n# Head`, `::: note\n ${F}\n  x\n:::\n\n# Head`, `:::: note\n::: tip\n  ${F}js\n:::\n::::\n\n# Head`,
+);
 let headings = 0;
 for (const source of [...everywhere, ...containers]) {
     for (const text of [source, source.replaceAll('\n', '\r\n')]) {

@@ -3379,17 +3379,19 @@ function isolateResumeMatchers(mode) {
         var endedItem = -1;
         // Past a fence the engine pairs otherwise, open and close may be swapped.
         var fencesUnsure = false;
+        var itemLine = /^[ \t]*(?:[-*.]|[0-9]+[.)]|(?:[a-z]|[ivxlcdm]{2,})[.)]|(?:[A-Z]|[IVXLCDM]{2,})(?:\)|\.(?= {2}|\{)))(?:\{[^\r\n]*\})? /;
 
         function mayHoldItem(column) {
             endedItem = endedItem === -1 ? column : Math.min(endedItem, column);
         }
-        // The walk misses some items the engine opens, such as `- <TAB>a`.
-        function noteMarker(line) {
-            var lead = /^([ \t]*)(?:[-*.]|[0-9]+[.)]|[A-Za-z]+[.)]) /.exec(line);
-            if (!lead) return;
+        function leadColumn(line) {
             var column = 0;
-            for (var c = 0; c < lead[1].length; c++) column = lead[1].charAt(c) === '\t' ? column + 4 - (column % 4) : column + 1;
-            mayHoldItem(column);
+            for (var c = 0; line.charAt(c) === ' ' || line.charAt(c) === '\t'; c++) column = line.charAt(c) === '\t' ? column + 4 - (column % 4) : column + 1;
+            return column;
+        }
+        // The walk misses some items the engine opens, such as `- <TAB>a` and `-{.x} a`.
+        function noteMarker(line) {
+            if (endedItem !== 0 && itemLine.test(line)) mayHoldItem(leadColumn(line));
         }
 
         function closeTo(depth) {
@@ -3499,16 +3501,19 @@ function isolateResumeMatchers(mode) {
                     ? /^%{3,}/.test(rest) && /^%+/.exec(rest)[0].length === fence.len
                     : reached === fence.owner && /^(`{3,}|~{3,})[ \t]*$/.test(rest)
                         && rest.charAt(0) === fence.ch && /^[`~]+/.exec(rest)[0].length >= fence.len;
+                if (fence.column !== undefined && !blank && leadColumn(line) < fence.column) fence.column = Infinity;
                 if (reached >= fence.owner || closes) {
                     if (!blank) fence.run.end = end;
                     if (closes) {
                         fence.run.closed = true;
+                        if (fence.column === Infinity) fencesUnsure = true;
                         fence = null;
                     }
                     result.fenced.add(at);
                     if (anyList()) extend(end);
                     continue;
                 }
+                if (fence.column !== undefined) fencesUnsure = true;
                 fence = null;
             }
             // A term holds the lines indented past its `::`; a comment-only line between is not seen (C2-B-069, C2-B-234).
@@ -3598,8 +3603,10 @@ function isolateResumeMatchers(mode) {
                 continue;
             }
             closeTo(reached);
-            if (belowBlank && reached === 0 && indent <= endedItem) endedItem = -1;
-            noteMarker(line);
+            if (belowBlank && reached === 0 && indent <= endedItem) {
+                endedItem = -1;
+                noteMarker(line);
+            }
             if (!anyList()) region = null;
 
             // S3: read the line's form in its owner, opening containers in turn.
@@ -3689,7 +3696,12 @@ function isolateResumeMatchers(mode) {
                     if (fenceOpen[1].charAt(0) !== '%') endList(owner);
                     fence = { owner: depth, ch: fenceOpen[1].charAt(0), len: fenceOpen[1].length };
                     fence.run = { at: restAt, end: end, ch: fence.ch, closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: depth, inItem: fencesUnsure || (endedItem !== -1 && indent > endedItem) };
-                    if (fence.run.inItem || fence.ch === '~' || (fence.ch === '%' && owner.kind === 'footnote')) fencesUnsure = true;
+                    if (fence.ch === '~' || (fence.ch === '%' && owner.kind === 'footnote')) fencesUnsure = true;
+                    // Every reading pairs a fence that closes with no line left of its opener.
+                    if (fence.run.inItem) {
+                        if (/^[ \t]*$/.test(line.slice(0, restAt - at))) fence.column = leadColumn(line);
+                        else fencesUnsure = true;
+                    }
                     var shiftedFrame = false;
                     for (var sf = 0; sf <= depth; sf++) if (frames[sf].shift !== undefined) shiftedFrame = true;
                     if (!shiftedFrame && !(lineBlock && frames[lineBlock.owner] === lineBlock.frame && lineBlock.owner <= depth)) result.fences.push(fence.run);
