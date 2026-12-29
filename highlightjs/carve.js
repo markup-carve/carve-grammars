@@ -3116,8 +3116,8 @@ function isolateResumeMatchers(mode) {
         const kind = kindAt(m.input, above);
         if (kind === 'blank' || kind === 'boundary') return false;
         const outside = outsideAnyItem(m.input, above);
-        // An indented marker opens a list in a note.
-        return outside === 'note' ? !/^\uFEFF?[ \t]/.test(lineAt(m.input, lineStartBefore(m.input, m.index))) : outside;
+        // An indented marker opens a list in a note, a lettered one does not.
+        return outside === 'note' ? !/^\uFEFF?[ \t]+(?![ \tA-Za-z])/.test(lineAt(m.input, lineStartBefore(m.input, m.index))) : outside;
     };
     // A quoted marker line asks the same of the quote's content: the quoted
     // lines above, prefixes stripped, at most 32 of them (carve-grammars#851).

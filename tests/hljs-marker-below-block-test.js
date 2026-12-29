@@ -38,6 +38,8 @@ for (const [above, opens] of shapes) {
 }
 // An indented marker opens a list in a note.
 for (const source of ['[^1]: n\n  - w', '[^1]: n\n+\n  - w']) assert.ok(hljs.highlight(source, { language: 'carve' }).value.endsWith('hljs-bullet">  -</span> w'), source);
+for (const source of ['[^1]: n\n  b. w', '[^1]: a\n  b. x\n  c. y', '[^1]: n\n%% c\n  b) w']) assert.ok(!hljs.highlight(source, { language: 'carve' }).value.includes('hljs-bullet'), source);
+assert.ok(hljs.highlight('[^1]: a\n\n  b. x', { language: 'carve' }).value.includes('hljs-bullet'));
 // The text of the quotes above does not push out what is known of the document.
 const quotes = (size) => Array.from({ length: size }, (_, i) => `> - q${i}\n> - | a |\n^ cap\n- z\n`).join('\n');
 const time = (source) => {
