@@ -77,6 +77,34 @@ for (const [source, lines] of [
     assert.deepEqual(found, lines, JSON.stringify(source));
 }
 assert.ok(hljs.highlight(':: t\n: - x\n  2. x', { language: 'carve' }).value.endsWith('hljs-bullet">  2.</span> x'));
+// The lines that open a list item, as the engine reads them.
+const itemLines = (source) => {
+    const lines = new Set();
+    (function walk(node) {
+        if (node.type === 'list_item') lines.add(node.pos.startLine);
+        node.children?.forEach(walk);
+    })(parse(source, { positions: true }));
+    return [...lines].sort((a, b) => a - b);
+};
+const fence = '`'.repeat(3);
+for (const source of [
+    // A block at column 0 ends the item above it unless a `+` attaches it, and a div holds what follows its opener.
+    ...['::: b', '::: b\n:::', ':::', '***', '| x |', `${fence}\nx\n${fence}`].flatMap((block) => ['- a\n', '- a\n+\n', 'x\n', ':: t\n: d\n', ''].flatMap((above) => [`${above}${block}\n  w\n- z`, `${above}${block}\n+\n- z`])),
+    '- a\n  ::: b\n+\n- z', '::: b\n# T\n+\n- z', '::: b\n- a\n# T\n+\n- z', '::: b\n  w\nb. z', ':::\nw\n\n   w\nb. z', '\t:::\n+\na. z',
+    // An item that starts with a block leaves no paragraph open.
+    '- ::: b\nw\n- z', '- # h\nw\n- z', `- ${fence}\nw\n- z`, '- - ::: b\nw\nb. z', '- ::: b\n  w\nx\n- z', 'x\n- ::: b\nw\n- z', '- ::: b\n+\n- z', '> q\n2. ::: b\n+\n1. z',
+    // A quote line and a caption without a host are text of the open paragraph.
+    '- a\n> q\n    b. z', '- a\n>\n  2. z', '- a\n> q\n  - z', '- a\n\n> q\n    2. z', '- a\n^ c\n  2. z', '- a\n  | a |\n  ^ c\n  2. z',
+    // A caption stands below the lazy text of a quote, and below comments.
+    '> q\nw\n^ c\n- z', '> - q\nw\n^ c\n- z', '> q\n# h\n^ c\n- z', '>\nw\n^ c\n- z', '> # h\nw\n^ c\n- z', 'x\n> q\nw\n^ c\n- z', '> q\nw\n\n^ c\n- z', '> q\n^ c\nw\n^ d\n- z',
+    '| a |\n%% x\n^ c\n- z', '| a |\n\n%% x\n^ c\n- z', '> q\n^ c\n+\n- z', '- a\n+\n> q\n^ c\n+\n- z',
+    // A definition line ends the note above it, lazy text included.
+    '[^1]: n\n  # T\n[r]: /u\nb. z', '[^1]: n\nw\n[r]: /u\n- z', '[^1]: n\nw\n[^2]: m\n[r]: /u\n- z', '[^1]: n\n+\n[r]: /u\n- z', 'w\n[^1]: n\n= T\n[r]: /u\n- z', '- a\n+\n[^1]: n\n[r]: /u\nw\n- z',
+    '[^1]: n\nw\n*[A]: b\n  - z', '- a\n+\n*[A]: b\n  - z', '::: b\n\n[^1]: n\n   a. z', '> q\n^ c\n[^1]: n\n[r]: /u\nb. z', '1. ::: b\n[^1]: n\n - z',
+]) {
+    const found = hljs.highlight(source, { language: 'carve' }).value.split('\n').flatMap((line, i) => (line.includes('hljs-bullet') ? [i + 1] : []));
+    assert.deepEqual(found, itemLines(source), JSON.stringify(source));
+}
 // The text of the quotes above does not push out what is known of the document.
 const quotes = (size) => Array.from({ length: size }, (_, i) => `> - q${i}\n> - | a |\n^ cap\n- z\n`).join('\n');
 const time = (source) => {
@@ -91,7 +119,7 @@ assert.ok(Math.min(time(quotes(2400)), time(quotes(2400))) < small * 8 * 3 + 500
 for (const [above, opens] of [['- | a |\nx\n'.repeat(5000), false], ['> q\n^ c\n'.repeat(5000), true], [`text\n${'- | a |\n'.repeat(5000)}`, false]]) {
     assert.equal(hljs.highlight(`${above}- last`, { language: 'carve' }).value.endsWith('hljs-bullet">-</span> last'), opens);
 }
-for (const lines of ['  more\n', '  more\n\n', '# T\n  more\n', '%% c\n  more\n', '+\n', 'text\n+\n', '> q\n+\n', '- a\n  more\n+\n', '- a\n  2. b\n', '  2. b\n', '  t\n', '::: note\n[^1]: n\n', 'x\n  # T\n', ' # T\n  {.a}\n  more\n', '> [^1]: n\n>   - x\n\n[^1]: n\n  - x\n']) {
+for (const lines of ['  more\n', '  more\n\n', '# T\n  more\n', '%% c\n  more\n', '+\n', 'text\n+\n', '> q\n+\n', '- a\n  more\n+\n', '- a\n  2. b\n', '  2. b\n', '  t\n', '::: note\n[^1]: n\n', 'x\n  # T\n', ' # T\n  {.a}\n  more\n', '> [^1]: n\n>   - x\n\n[^1]: n\n  - x\n', '> q\nw\n^ c\n', '[^1]: n\nw\n[r]: /u\n', '::: a\n+\n:::\n', '| a |\n  w\n', '- ::: a\nw\n', '%% c\n^ c\n']) {
     time(`${lines.repeat(200)}- z`);
     const few = Math.min(time(`${lines.repeat(500)}- z`), time(`${lines.repeat(500)}- z`));
     assert.ok(Math.min(time(`${lines.repeat(4000)}- z`), time(`${lines.repeat(4000)}- z`)) < few * 8 * 3 + 50000, `not linear: ${JSON.stringify(lines)}`);
