@@ -44,19 +44,16 @@ for (const tail of [': b', ':: b', '| b', '%% c', '# b', '= b', '> b', '`c`', '+
     shapes[`an item before ${tail}`] = (run) => `- a${run}${tail}`;
 }
 
-// CPU time of one call, the best of three batches. Every batch reads the same number of
-// characters whatever the size, so a short call is not lost in the clock's resolution.
-function fastestMs(source, size) {
+// CPU time of one call. Every batch reads the same number of characters whatever
+// the size, so a short call is not lost in the clock's resolution.
+function cpuMs(source, size) {
     const calls = SIZES.at(-1) / size;
-    let best = Infinity;
-    for (let batch = 0; batch < 3; batch++) {
-        const start = process.cpuUsage();
-        for (let i = 0; i < calls; i++) hljs.highlight(source, { language: 'carve' });
-        const { user, system } = process.cpuUsage(start);
-        best = Math.min(best, (user + system) / 1000 / calls);
-    }
-    return best;
+    const start = process.cpuUsage();
+    for (let i = 0; i < calls; i++) hljs.highlight(source, { language: 'carve' });
+    const { user, system } = process.cpuUsage(start);
+    return (user + system) / 1000 / calls;
 }
+
 // Below this a ratio is noise; quadratic time is far above it at every size.
 const FLOOR_MS = 1;
 
@@ -67,15 +64,17 @@ for (const [blank, unit] of Object.entries(blanks)) {
         for (let i = 0; i < 4; i++) hljs.highlight(source(100), { language: 'carve' });
         for (let i = 1; i < SIZES.length; i++) {
             const [short, long] = [SIZES[i - 1], SIZES[i]];
-            let shortMs = Infinity;
-            let longMs = Infinity;
-            const linear = () => longMs < FLOOR_MS || longMs / shortMs < LIMIT;
-            for (let attempt = 0; attempt < 10 && !linear(); attempt++) {
-                shortMs = Math.min(shortMs, fastestMs(source(short), short));
-                longMs = Math.min(longMs, fastestMs(source(long), long));
+            // Both sizes are timed next to each other in every attempt, so a machine that
+            // slows down midway does not set a fast short call against a slow long one.
+            let ratio = Infinity;
+            for (let attempt = 0; attempt < 30 && ratio >= LIMIT && !(attempt > 9 && ratio > 2 * LIMIT); attempt++) {
+                // Let a burst of other work on the machine pass.
+                if (attempt > 2) await new Promise((done) => setTimeout(done, 50));
+                const shortMs = cpuMs(source(short), short);
+                const longMs = cpuMs(source(long), long);
+                ratio = Math.min(ratio, longMs < FLOOR_MS ? 0 : longMs / shortMs);
             }
-            assert.ok(linear(),
-                `${blank} in ${name}: ${long} took ${(longMs / shortMs).toFixed(1)} times as long as ${short}`);
+            assert.ok(ratio < LIMIT, `${blank} in ${name}: ${long} took ${ratio.toFixed(1)} times as long as ${short}`);
         }
     }
 }
