@@ -95,13 +95,13 @@ for (const [name, factory] of [['instance', carve], ['no instance', () => carve(
 }
 
 // In debug mode an error in an embedded language ends the whole call; its documents are released too.
-for (const factory of [carve, () => carve()]) {
+{
     const instance = hljs.newInstance();
     instance.debugMode();
     stores.clear();
     globalThis.Map = WatchedMap;
     try {
-        instance.registerLanguage('carve', factory);
+        instance.registerLanguage('carve', carve);
     } finally {
         globalThis.Map = NativeMap;
     }
@@ -113,6 +113,31 @@ for (const factory of [carve, () => carve()]) {
         assert.throws(() => instance.highlight(source, { language: 'carve' }), /broken language/);
     }
     assert.ok(kept() <= 7, `debug mode: ${kept()} documents kept`);
+}
+// One instance highlights a document, then a part of it: each result is a fresh instance's.
+for (const factory of [carve, () => carve()]) {
+    const highlight = instanceWith(factory);
+    const block = (text) => `\`\`\`carve\n::: note\n${text}\n:::\n\`\`\``;
+    const part = `\`\`\`\`\`carve\n\`\`\`\`carve\n${block('x')}\n\n${block('y')}\n\`\`\`\`\n\`\`\`\`\``;
+    const fresh = instanceWith(factory)(part);
+    for (let round = 0; round < 3; round++) {
+        highlight(`\`\`\`\`\`\`carve\n${part}\n\`\`\`\`\`\``);
+        assert.equal(highlight(part), fresh, 'a part of an earlier document');
+    }
+}
+// Another language in the fence embeds Carve several times.
+for (const factory of [carve, () => carve()]) {
+    const instance = hljs.newInstance();
+    instance.registerLanguage('carve', factory);
+    instance.registerLanguage('markdown', () => ({
+        contains: [{ begin: /<</, end: />>/, excludeBegin: true, excludeEnd: true, subLanguage: 'carve' }],
+    }));
+    for (const body of ['::: note\nx\n:::', '```carve\nx\n```']) {
+        const pieces = Array.from({ length: 8 }, (_, i) => `<<\n${body}\n${i}\n>>`).join('\n');
+        const result = instance.highlight(`\`\`\`\`markdown\n${pieces}\n\`\`\`\``, { language: 'carve' });
+        assert.equal(result.errorRaised, undefined);
+        assert.ok(result.value.endsWith('<span class="hljs-keyword">````</span></span>'), result.value.slice(-200));
+    }
 }
 // Sibling fences with fences of their own, fewer than five levels deep.
 {

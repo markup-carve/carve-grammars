@@ -1778,9 +1778,8 @@ function isolateResumeMatchers(mode) {
     // each comes from a host language that only passes the text on, whose run has no
     // open modes yet. The host is registered for that call alone.
     const BODY_HOST = 'carve-embedded-body';
-    const HAS_INSTANCE = Boolean(hljs?.registerLanguage && hljs.unregisterLanguage && hljs.listLanguages);
     const startsAfresh = (name) => {
-        if (!HAS_INSTANCE) return name;
+        if (!hljs?.registerLanguage || !hljs.unregisterLanguage || !hljs.listLanguages) return name;
         const host = { name: 'Carve embedded body', disableAutodetect: true, contains: [], subLanguage: name };
         const list = [name];
         // The first filter gets the language lookup of the instance that highlights.
@@ -3798,7 +3797,7 @@ function isolateResumeMatchers(mode) {
         end: /\n(?=([ \t]*)(`{3,}|~{3,})[ \t]*$(?![^\r\n]))/,
         'on:end': (m, resp) => {
             // The embedded language runs between this match and the closer's.
-            if (closesFence(m)) docState(m).embeds = m.index + m[0].length;
+            if (closesFence(m)) docState(m).embeds = true;
             else resp.ignoreMatch();
         },
         // Without a language the payload is inert: it contains nothing.
@@ -3946,7 +3945,9 @@ function isolateResumeMatchers(mode) {
     const docState = (m) => {
         let state = DOCS.get(m.input);
         if (!state || m.index < state.at) {
-            state = { at: m.index, stack: [], closed: null, embeds: 0 };
+            state = { at: m.index, stack: [], closed: null, embeds: false };
+            // A text seen before moves to the end: the order is the order of nesting.
+            DOCS.delete(m.input);
             DOCS.set(m.input, state);
             releaseDocs(m.input);
         }
@@ -3954,19 +3955,9 @@ function isolateResumeMatchers(mode) {
         return state;
     };
     // Keeps four documents, the oldest going first, plus every document that waits
-    // for the body it embeds (`embeds` is where that body ends): those enclose the
-    // `current` one, so they are longer.
+    // for the body it embeds: those enclose the `current` one, so they are longer.
     const releaseDocs = (current) => {
         if (DOCS.size <= 4) return;
-        if (!HAS_INSTANCE) {
-            // Nothing reports an aborted body here, so the text tells: a waiting document
-            // whose body does not end with the current one is left over from an older call.
-            for (const [input, state] of [...DOCS].reverse()) {
-                if (!state.embeds || input === current) continue;
-                if (input.endsWith(current, state.embeds)) break;
-                state.embeds = 0;
-            }
-        }
         for (const [input, state] of DOCS) {
             if (input === current || (state.embeds && input.length > current.length)) continue;
             DOCS.delete(input);
@@ -3975,14 +3966,14 @@ function isolateResumeMatchers(mode) {
     };
     // At the closer the body has been highlighted, and so has every document in it.
     const bodyDone = (m) => {
-        docState(m).embeds = 0;
+        docState(m).embeds = false;
         releaseDocs(m.input);
     };
     // An error that leaves the body (highlight.js in debug mode) skips the closer. Each
     // level passes it on, so the innermost waiting document is the one to let go.
     const bodyAborted = () => {
         const waiting = [...DOCS.values()].filter((state) => state.embeds).pop();
-        if (waiting) waiting.embeds = 0;
+        if (waiting) waiting.embeds = false;
     };
     const BARE_COLON_FENCE = /^\uFEFF?[ \t]*:{3,}[ \t]*$(?![^\r\n])/;
     const colonFenceKind = (line) => {
