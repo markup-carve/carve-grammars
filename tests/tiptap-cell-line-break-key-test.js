@@ -90,6 +90,18 @@ for (const [command, open, close] of [['toggleBold', '*', '*'], ['toggleItalic',
     at('ann', 1)
     lineBreak()
 }, `|= name |= address |\n| a\\ | ${open}12 High St${close}\\ |\n+ nn | ${open}London${close} |\n`)
+for (const [value, saved] of [['a\n\nb', '| zz | *a*\\ |\n+ | \\ |\n+ | *b* |'], ['\ny', '| zz | \\ |\n+ | *y* |']]) {
+    check(`with bold over ${JSON.stringify(value)} in a CSV cell`, `{table}\n\`\`\`csv\nh,k\nzz,"${value}"\n\`\`\`\n`, ({ editor, at }) => {
+        at(value, 0, value.length)
+        editor.commands.toggleBold()
+    }, `|= h |= k |\n${saved}\n`)
+}
+for (const [mark, attrs, saved] of [['code', {}, '`a b`{#q}'], ['link', { href: 'u' }, '[a b](u){#q}']]) {
+    check(`with an id on ${mark} over a line feed in a CSV cell`, '{table}\n```csv\nh,k\nzz,"a\nb"\n```\n', ({ editor, at }) => {
+        at('a\nb', 0, 3)
+        editor.commands.setMark(mark, { ...attrs, carve: { attrs: { id: 'q' } } })
+    }, `|= h |= k |\n| zz | ${saved} |\n`)
+}
 check('beside a line feed in a CSV cell', CSV, ({ at, lineBreak }) => { at('High St'); lineBreak() }, '|= name |= address |\n| ann | 12 High St\\ |\n+ | \\ |\n+ | London |\n')
 check('beside an image that gets an alt text with a line feed', '| zz ![i](u) |\n', ({ editor, at, lineBreak }) => {
     at('zz', 1)

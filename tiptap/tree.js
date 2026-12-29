@@ -677,12 +677,13 @@ function isDelimited(table) {
 
 /** Text or code with a hard break for each line feed. A mark around it closes before the break and opens again behind it. */
 function brokenLines(node) {
+    // Two halves with one id would be two of it, and a reference is known by its node.
+    if (node.attrs?.id !== undefined || node.key !== undefined) return [node];
     if (node.type === 'text' || node.type === 'code') {
         if (!node.value.includes('\n')) return [node];
         return node.value.split(/\r?\n/).flatMap((value, at) => [...(at > 0 ? [{ type: 'hard_break' }] : []), ...(value === '' ? [] : [{ ...node, value }])]);
     }
-    // Two halves with one id would be two of it, and a reference is known by its node.
-    if (!MARK_TREES.has(node.type) || node.type === 'inline_extension' || node.attrs?.id !== undefined || node.key !== undefined || !Array.isArray(node.children)) return [node];
+    if (!MARK_TREES.has(node.type) || node.type === 'inline_extension' || !Array.isArray(node.children)) return [node];
     const children = node.children.flatMap(brokenLines);
     if (!children.some((child) => child.type === 'hard_break')) return [node];
     const out = [];
@@ -1147,11 +1148,11 @@ function saveBlockOf(pm, ctx, ptr) {
     }
 }
 
-/** `children` with each soft break read from a line feed (`withLineFeeds`) as `space`: a cell or a title has one line. In a data table it stays a line feed for `trimCells`. */
-function spaced(children, ctx, space = ' ') {
+/** `children` with each soft break read from a line feed (`withLineFeeds`) as a space: a cell or a title has one line. */
+function spaced(children, ctx) {
     return children.map((node) => {
-        if (ctx.lineFeeds.has(node)) return { type: 'text', value: space };
-        return Array.isArray(node.children) ? Object.assign(node, { children: spaced(node.children, ctx, space) }) : node;
+        if (ctx.lineFeeds.has(node)) return { type: 'text', value: ' ' };
+        return Array.isArray(node.children) ? Object.assign(node, { children: spaced(node.children, ctx) }) : node;
     });
 }
 
@@ -1705,7 +1706,7 @@ function saveCell(pm, ctx, ptr) {
             node.type = 'cell_paragraph';
             delete node.role;
         }
-        if (node.type === 'cell_paragraph' && ctx.fed) node.children = spaced(node.children, ctx, ctx.dataTable ? '\n' : ' ');
+        if (node.type === 'cell_paragraph' && ctx.fed) node.children = spaced(node.children, ctx);
         children.push(...saved);
     }
     // A cell the editor created empty still needs content; an empty cell reads as one empty cell paragraph.
@@ -1836,9 +1837,9 @@ function withLineFeeds(content, ctx) {
     const out = [];
     for (const [at, pm] of content.entries()) {
         if (pm?.text === '') continue;
-        // Code keeps its line feeds; so does a cell's plain text, which the writer spells as a data table (C2-B-180).
+        // Code keeps its line feeds; so does a cell's plain text, which the writer spells as a data table (C2-B-180), and marked text there until `trimCells`.
         const marks = pm?.marks ?? [];
-        if (pm?.type !== 'text' || !pm.text?.includes('\n') || marks.some((mark) => mark.type === 'code') || (ctx.cell && marks.length === 0)) {
+        if (pm?.type !== 'text' || !pm.text?.includes('\n') || marks.some((mark) => mark.type === 'code') || (ctx.cell && (marks.length === 0 || ctx.dataTable))) {
             out.push({ pm, at });
             continue;
         }
