@@ -1803,6 +1803,9 @@ function isolateResumeMatchers(mode) {
                 // highlight.js puts the plain text first and takes the first after sorting.
                 results.sort = () => results.reverse();
                 return results;
+            } catch (error) {
+                bodyAborted();
+                throw error;
             } finally {
                 hljs.unregisterLanguage(hostName);
             }
@@ -3963,6 +3966,12 @@ function isolateResumeMatchers(mode) {
     const bodyDone = (m) => {
         docState(m).embeds = false;
         releaseDocs(m.input);
+    };
+    // An error that leaves the body (highlight.js in debug mode) skips the closer. Each
+    // level passes it on, so the innermost waiting document is the one to let go.
+    const bodyAborted = () => {
+        const waiting = [...DOCS.values()].filter((state) => state.embeds).pop();
+        if (waiting) waiting.embeds = false;
     };
     const BARE_COLON_FENCE = /^\uFEFF?[ \t]*:{3,}[ \t]*$(?![^\r\n])/;
     const colonFenceKind = (line) => {

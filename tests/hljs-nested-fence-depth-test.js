@@ -93,4 +93,25 @@ for (const [name, factory] of [['instance', carve], ['no instance', () => carve(
     assert.ok(most <= 5, `${name}: ${most} documents at once`);
     assert.ok(kept() <= 4, `${name}: ${kept()} documents kept`);
 }
+
+// In debug mode an error in an embedded language ends the whole call; its documents are released too.
+{
+    const instance = hljs.newInstance();
+    instance.debugMode();
+    stores.clear();
+    globalThis.Map = WatchedMap;
+    try {
+        instance.registerLanguage('carve', carve);
+    } finally {
+        globalThis.Map = NativeMap;
+    }
+    instance.registerLanguage('javascript', () => ({
+        contains: [{ begin: /x/, 'on:begin': () => { throw new Error('broken language'); } }],
+    }));
+    for (let i = 0; i < 100; i++) {
+        const source = `${nested(3, 'x').replace('```carve\nx', '```js\nx')}\n${'t'.repeat(500 - i)}`;
+        assert.throws(() => instance.highlight(source, { language: 'carve' }), /broken language/);
+    }
+    assert.ok(kept() <= 7, `debug mode: ${kept()} documents kept`);
+}
 console.log('highlight.js nested fences: every level is colored and finished documents are released');
