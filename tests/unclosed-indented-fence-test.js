@@ -43,6 +43,7 @@ for (const indent of ['', ' ', '  ', '   ', '    ', '\t']) {
 const containers = [];
 for (const above of [
     '- a\n', '- a\n\n', '1. a\n', '- a\n# b\n', '- a\n---\n', '- a\n> q\n', '- a\n  - b\n', '[^1]: n\n', ':: t\n: d\n', // the item holds the fence
+    '1. a\n  - b\n\n ', '1. a\n  - b\n ', '- a\n^ c\n  - b\n', '*[HTML]: x\n- b\n ', // a sub-list short of the content, a list under a definition
     '- a\n\ntext\n\n', '- a\n\n# b\n', '> q\n', '# b\n', '::: note\n', '> - a\n', // the document or div holds it
 ]) {
     for (const body of ['', '{#x}\n']) containers.push(`${above} ${F}\n${body}# Head`);

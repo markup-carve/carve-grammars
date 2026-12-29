@@ -3110,13 +3110,19 @@ function isolateResumeMatchers(mode) {
         // Closerless front matter runs to the end of the text.
         var frontMatter = start === lineRe.lastIndex && /^---(?:[ \t][^\r\n]*)?(?:\r\n|\r|\n|$)/.test(text.slice(start));
 
-        // The marker column of the last outermost item that ended. Until a line
-        // at that column follows a blank one, the item may still be open: the
-        // walk ends it at lines the engine reads as its lazy text.
+        // The least marker column of an item that ended or that the walk read as
+        // text. Until a line at that column follows a blank one, the engine may
+        // still hold it open: it reads more lines as lazy text than the walk.
         var endedItem = -1;
+        // Past a fence the engine pairs otherwise, open and close may be swapped.
+        var fencesUnsure = false;
+
+        function mayHoldItem(column) {
+            endedItem = endedItem === -1 ? column : Math.min(endedItem, column);
+        }
 
         function closeTo(depth) {
-            if (depth === 0 && frames.length > 1 && frames[1].kind !== 'quote') endedItem = frames[1].column;
+            if (depth === 0 && frames.length > 1 && frames[1].kind !== 'quote') mayHoldItem(frames[1].column);
             while (frames.length - 1 > depth) frames.pop();
             if (para > depth) para = -1;
         }
@@ -3358,6 +3364,7 @@ function isolateResumeMatchers(mode) {
                     para = -1;
                     break;
                 }
+                if (item && depth === 0 && para === 0) mayHoldItem(indent);
                 if (item && !((owner.kind === 'document' || owner.kind === 'quote') && para === depth)) {
                     endList(owner);
                     frames.push({ kind: 'item', width: indent + item[0].length, column: indent, list: null });
@@ -3409,7 +3416,8 @@ function isolateResumeMatchers(mode) {
                     // A `%%%` comment span is invisible to the list around it.
                     if (fenceOpen[1].charAt(0) !== '%') endList(owner);
                     fence = { owner: depth, ch: fenceOpen[1].charAt(0), len: fenceOpen[1].length };
-                    fence.run = { at: restAt, end: end, ch: fence.ch, closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: depth, inItem: endedItem !== -1 && indent > endedItem };
+                    fence.run = { at: restAt, end: end, ch: fence.ch, closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: depth, inItem: fencesUnsure || (endedItem !== -1 && indent > endedItem) };
+                    if (fence.run.inItem || fence.ch === '~') fencesUnsure = true;
                     var shiftedFrame = false;
                     for (var sf = 0; sf <= depth; sf++) if (frames[sf].shift !== undefined) shiftedFrame = true;
                     if (!shiftedFrame && !(lineBlock && frames[lineBlock.owner] === lineBlock.frame && lineBlock.owner <= depth)) result.fences.push(fence.run);
