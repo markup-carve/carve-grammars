@@ -2973,6 +2973,14 @@ function isolateResumeMatchers(mode) {
         if (openers.has(at)) return false;
         return closed.has(at) ? plusAttaches(input, closed.get(at)) : undefined;
     };
+    // The same for the caption at `start`: it goes with the table, code or quote above it.
+    const heldCaptionAt = (input, start) => {
+        let top = previousLineStart(input, start);
+        const line = lineAt(input, top);
+        if (line[0] !== '>') return heldBlockAt(input, top, line);
+        for (let above = previousLineStart(input, top); above !== -1 && lineAt(input, above)[0] === '>'; above = previousLineStart(input, above)) top = above;
+        return plusAttaches(input, top);
+    };
     // Whether the indented line at `start` may belong to an item, a note or a description:
     // not where the first line above it that is not indented is a block of its own.
     const mayBeHeld = (input, start) => {
@@ -2986,6 +2994,11 @@ function isolateResumeMatchers(mode) {
             }
             path.push(at);
             const line = lineAt(input, at);
+            const captioned = isIndentedCaption(input, at, line) ? heldCaptionAt(input, at) : undefined;
+            if (captioned !== undefined) {
+                held = captioned;
+                break;
+            }
             if (COMMENT_ONLY_LINE.test(line) || (/^\uFEFF?(?:[ \t]|$)/.test(line) && !LIST_ITEM_LINE.test(line))) continue;
             if (/^%{3,}/.test(line)) continue;
             const block = heldBlockAt(input, at, line);
@@ -3118,7 +3131,9 @@ function isolateResumeMatchers(mode) {
     const ITEM_WITH_BLOCK = new RegExp('^\\uFEFF?' + MARKER_LINE_PREFIX + '(?:\\|.*\\|(?:\\{[^{}]*\\})?[ \\t]*$|:{3,}(?=[ \\w]|$)|`{3,}[^`]*$|(?:#{1,6}|={1,6}) +\\S)');
     const ITEM_WITH_DIV = new RegExp('^\\uFEFF?' + MARKER_LINE_PREFIX + ':{3,}(?=[ \\w]|$)');
     const INDENTED_CAPTION = /^\uFEFF?[ \t]+\^ +\S/;
-    const isIndentedCaption = (input, at, line) => INDENTED_CAPTION.test(line) && !blankAbove(input, at) && captionHost(input, at) && !quoteAboveIsText(input, at);
+    // Not below an image or math, which may be text of a longer paragraph.
+    const isIndentedCaption = (input, at, line) => INDENTED_CAPTION.test(line) && !blankAbove(input, at)
+        && !/^[ \t]*(?:!\[|\$\$)/.test(lineAt(input, previousLineStart(input, at))) && captionHost(input, at) && !quoteAboveIsText(input, at);
     const CAPTION_LINE = /^\uFEFF?\^ +\S/;
     // Whether the quote above the caption at 'start' continues a paragraph as text.
     const quoteAboveIsText = (input, start) => {
@@ -3262,7 +3277,14 @@ function isolateResumeMatchers(mode) {
                 break;
             }
             path.push(at);
-            if (path.length === 1 && isIndentedCaption(input, at, line)) break;
+            if (isIndentedCaption(input, at, line)) {
+                // Indented text below the caption is a paragraph.
+                if (indented) {
+                    kind = 'text';
+                    path.length = indented;
+                }
+                break;
+            }
             if (INDENTED_TEXT.test(line) && lineKind(line) === 'text') {
                 indented = path.length;
                 continue;
@@ -3360,7 +3382,7 @@ function isolateResumeMatchers(mode) {
             // Indented lines continue the text of an abbreviation, here one that ends a note or a caption.
             if (!ABBREVIATION_LINE.test(lineAt(m.input, above)) || !/^[ \t]/.test(lineAt(m.input, lineStartBefore(m.input, m.index)))) return false;
             const before = previousLineStart(m.input, above);
-            return before !== -1 && (CAPTION_LINE.test(lineAt(m.input, before)) || continuesNote(m.input, before));
+            return before !== -1 && (CAPTION_LINE.test(lineAt(m.input, before)) || INDENTED_CAPTION.test(lineAt(m.input, before)) || continuesNote(m.input, before));
         }
         if (kind === 'blank') return false;
         const outside = outsideAnyItem(m.input, above);

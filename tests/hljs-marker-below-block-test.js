@@ -103,6 +103,8 @@ for (const source of [
     '[^1]: n\nw\n*[A]: b\n  - z', '- a\n+\n*[A]: b\n  - z', '::: b\n\n[^1]: n\n   a. z', '> q\n^ c\n[^1]: n\n[r]: /u\nb. z', '1. ::: b\n[^1]: n\n - z',
     '- a\n| a |\n  ^ c\n- z', `- a\n${fence}\nx\n${fence}\n  ^ c\n- z`, '= T\n  ^ c\n- z', 'x\n  ^ c\n- z', 'x\n> q\n%% x\n^ c\n- z', '> # h\n  w\n- z', '> q\n  w\n- z', '>\n  w\n- z',
     '> q\n  ^ c\n  w\n- z', '| a |\n  ^ c\n  w\n- z', '| a |\n  ^ c\n+\n- z', '> q\n  ^ c\n  > q\n- z', '| a |\n\n  ^ c\n- z', '> q\n- a\n> | a |\n  2. z', '> | a |\n[^1]: n\n*[A]: b\n- z', '> q\n[^2]: b\n[r]: /u\n- z',
+    '- a\n| a |\n  ^ c\n[r]: /u\n- z', '> q\n| a |\n  ^ c\n{.a}\n- z', '| a |\n  ^ c\n%% x\n2. z', '[^1]: n\n![i](u)\n  ^ c\n- z',
+    '| a |\n   ^ c\n*[A]: b\n  - z', '> q\n  ^ c\n*[A]: b\n  2. z',
     '> q\n| a | x\n+\n- z', '- a\n| a | x\n  w\n- z', '[^1]: n\n# h\n*[A]: b\n  2. z', '[^1]: n\n# h\n[r]: /u\n2. z', '[^1]: n\n{.a}\nw\n[r]: /u\n- z',
 ]) {
     const found = hljs.highlight(source, { language: 'carve' }).value.split('\n').flatMap((line, i) => (line.includes('hljs-bullet') ? [i + 1] : []));
