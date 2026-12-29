@@ -40,16 +40,21 @@ for (const tail of [': b', ':: b', '| b', '%% c', '# b', '= b', '> b', '`c`', '+
     shapes[`an item before ${tail}`] = (run) => `- a${run}${tail}`;
 }
 
-// The fastest of several calls: load on the machine slows some calls, never all of them.
+// CPU time of one call, the best of three batches. Every batch reads the same number of
+// characters whatever the size, so a short call is not lost in the clock's resolution.
 function fastestMs(source, size) {
+    const calls = SIZES.at(-1) / size;
     let best = Infinity;
-    for (let done = 0; done < 2 * SIZES.at(-1); done += size) {
-        const start = performance.now();
-        hljs.highlight(source, { language: 'carve' });
-        best = Math.min(best, performance.now() - start);
+    for (let batch = 0; batch < 3; batch++) {
+        const start = process.cpuUsage();
+        for (let i = 0; i < calls; i++) hljs.highlight(source, { language: 'carve' });
+        const { user, system } = process.cpuUsage(start);
+        best = Math.min(best, (user + system) / 1000 / calls);
     }
     return best;
 }
+// Below this a ratio is noise; quadratic time is far above it at every size.
+const FLOOR_MS = 1;
 
 for (const [blank, unit] of Object.entries(blanks)) {
     for (const [name, shape] of Object.entries(shapes)) {
@@ -60,11 +65,12 @@ for (const [blank, unit] of Object.entries(blanks)) {
             const [short, long] = [SIZES[i - 1], SIZES[i]];
             let shortMs = Infinity;
             let longMs = Infinity;
-            for (let attempt = 0; attempt < 20 && !(attempt > 3 && longMs / shortMs > 2 * LIMIT) && !(longMs / shortMs < LIMIT); attempt++) {
+            const linear = () => longMs < FLOOR_MS || longMs / shortMs < LIMIT;
+            for (let attempt = 0; attempt < 10 && !linear(); attempt++) {
                 shortMs = Math.min(shortMs, fastestMs(source(short), short));
                 longMs = Math.min(longMs, fastestMs(source(long), long));
             }
-            assert.ok(longMs / shortMs < LIMIT,
+            assert.ok(linear(),
                 `${blank} in ${name}: ${long} took ${(longMs / shortMs).toFixed(1)} times as long as ${short}`);
         }
     }
