@@ -52,6 +52,23 @@ assert.ok(highlight(fence('js', code)).relevance > highlight(fence('txt', code))
 
 // No helper language stays registered, and plugins see the document alone.
 assert.deepEqual(hljs.listLanguages(), languages);
+// A consumer's language under the helper's name, or an alias of it, stays.
+const taken = hljs.newInstance();
+taken.registerLanguage('javascript', hljs.getLanguage('javascript').rawDefinition);
+taken.registerLanguage('carve', carve);
+taken.registerLanguage('carve-embedded-body', () => ({ name: 'Mine', aliases: ['carve-embedded-body-'], contains: [] }));
+const mine = taken.getLanguage('carve-embedded-body');
+const nestedOpen = `\`${F}carve\n${fence('js', '/*')}\`${F}\n\n${fence('js', 'const a = 1')}`;
+for (const source of [fence('js', 'const a = 1'), `${fence('js', '/*')}\n${fence('js', 'const a = 1')}`, nestedOpen]) {
+    assert.equal(taken.highlight(source, { language: 'carve' }).value, run(source), source);
+    assert.equal(taken.getLanguage('carve-embedded-body'), mine);
+    assert.equal(taken.getLanguage('carve-embedded-body-'), mine);
+    assert.deepEqual(taken.listLanguages(), ['javascript', 'carve', 'carve-embedded-body']);
+}
+// Nor does a lookup that always finds something keep the search for a free name going.
+const lookup = taken.getLanguage;
+taken.getLanguage = (name) => lookup(name) ?? lookup('carve-embedded-body');
+assert.equal(taken.highlight(fence('js', 'const a = 1'), { language: 'carve' }).value, run(fence('js', 'const a = 1')));
 const seen = [];
 const plugin = { 'before:highlight': ({ language }) => seen.push(language) };
 hljs.addPlugin(plugin);

@@ -1779,8 +1779,8 @@ function isolateResumeMatchers(mode) {
     // open modes yet. The host is registered for that call alone.
     const BODY_HOST = 'carve-embedded-body';
     const startsAfresh = (name) => {
-        if (!hljs?.registerLanguage || !hljs.unregisterLanguage) return name;
-        const host = { name: BODY_HOST, disableAutodetect: true, contains: [], subLanguage: name };
+        if (!hljs?.registerLanguage || !hljs.unregisterLanguage || !hljs.listLanguages) return name;
+        const host = { name: 'Carve embedded body', disableAutodetect: true, contains: [], subLanguage: name };
         const list = [name];
         // The first filter gets the language lookup of the instance that highlights.
         let find;
@@ -1789,18 +1789,22 @@ function isolateResumeMatchers(mode) {
             return { filter: () => list };
         };
         list.map = (highlight) => {
-            hljs.registerLanguage(BODY_HOST, () => host);
+            // A name nobody holds: a consumer's own, or an outer body's that is still running.
+            let hostName = BODY_HOST;
+            const taken = hljs.listLanguages();
+            while (taken.includes(hostName)) hostName += '-';
+            hljs.registerLanguage(hostName, () => host);
             try {
                 let results = [];
                 // Unnamed, so the host adds no element of its own.
-                if (find(BODY_HOST) === host) results = [Object.assign(highlight(BODY_HOST), { language: undefined })];
+                if (find(hostName) === host) results = [Object.assign(highlight(hostName), { language: undefined })];
                 // Built with another instance: the language itself, or plain text where it calls the body illegal.
                 else if (find(name)) results = [highlight(name)].filter((result) => !result.illegal);
                 // highlight.js puts the plain text first and takes the first after sorting.
                 results.sort = () => results.reverse();
                 return results;
             } finally {
-                hljs.unregisterLanguage(BODY_HOST);
+                hljs.unregisterLanguage(hostName);
             }
         };
         return list;
