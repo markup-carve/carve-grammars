@@ -71,6 +71,11 @@ check('beside spaces at the edges of a loaded cell', '| a\\ |\n+ bcd |\n', ({ at
     at('bcd', 0); type(' ')
     at('bcd', 1); type('x')
 }, '| a\\ |\n+ bxcd |\n')
+for (const [source, before, saved] of [
+    ['| say "hi"\\ |\n+ there |\n', 'hi', '| say "hi\\ |\n+ "\\ |\n+ there |\n'],
+    ["| it's 5\\ |\n+ there |\n", 'it', "| it\\ |\n+ 's 5\\ |\n+ there |\n"],
+    ['| the "big" one\\ |\n+ there |\n', 'big', '| the "big\\ |\n+ " one\\ |\n+ there |\n'],
+]) check(`beside a quote in a loaded cell with a break: ${source}`, source, ({ at, lineBreak }) => { at(before); lineBreak() }, saved)
 check('in a table with a caption', '| ab |\n^ Cap\n', ({ at, lineBreak }) => { at('ab', 1); lineBreak() }, '| a\\ |\n+ b |\n^ Cap\n')
 check('in a quote in a list', '- > | ab |\n', ({ at, lineBreak }) => { at('ab', 1); lineBreak() }, '- > | a\\ |\n  > + b |\n')
 check('in a cell of two columns', '|= A |= B |\n| ab | < |\n', ({ at, lineBreak }) => { at('ab', 1); lineBreak() }, '|= A |= B |\n| a\\ | < |\n+ b | |\n')
@@ -98,6 +103,13 @@ for (const [name, source, saved] of [
     editor.commands.setNodeSelection(image)
     editor.commands.updateAttributes('image', { alt: 'a\nb' })
 }, saved)
+// Another value that needs its line feed is refused, as in a table without a break: a LaTeX comment ends there.
+{
+    const source = '| zz\\ | $`m` |\n+ y | |\n'
+    const json = JSON.stringify(carveToProseMirror(source, { engine })).replace('"value":"m"', '"value":"a % c\\nb"')
+    assert.ok(json.includes('% c'))
+    assert.throws(() => serializeToCarve(JSON.parse(json), { engine, source }), engine.CarveWriteError)
+}
 // Text typed behind a break at the end of a note is not part of it.
 for (const [source, saved] of [['x^[ab]', 'x^[ab]\\'], ['[ab]{#i}', '[ab]{#i}\\'], [':kbd[ab]', ':kbd[ab]\\']]) {
     check(`at the end of ${source}`, `| ${source} |\n`, ({ at, lineBreak, type }) => { at('ab'); lineBreak(); type('c'); type('d') }, `| ${saved} |\n+ cd |\n`)

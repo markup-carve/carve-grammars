@@ -40,7 +40,8 @@ const cellLines = (node) => (node.type === 'cell_paragraph' ? [node] : (node.chi
 
 /** A table with a line break in a cell is written with pipes, where a line feed in text, code or an alt text is a space. */
 function flattenLines(node) {
-    for (const key of ['value', 'alt']) if (typeof node[key] === 'string') node[key] = node[key].replace(LINE_FEEDS, ' ');
+    const key = { text: 'value', code: 'value', image: 'alt' }[node.type];
+    if (typeof node[key] === 'string') node[key] = node[key].replace(LINE_FEEDS, ' ');
     (Array.isArray(node.children) ? node.children : []).forEach(flattenLines);
 }
 

@@ -487,7 +487,9 @@ function loadTextblock(node, state, extra = {}) {
     const carve = { ...fields(node, ['children', ...owned]), ...extra };
     // A loaded empty paragraph is content; only one the editor made is a placeholder.
     if ((node.children ?? []).length === 0 && (NEEDS_CONTENT.has(name) || Object.keys(carve).length === 0)) carve.$empty = true;
-    if (isLoose(node.children ?? [], carve.$type ?? node.type, state.caption)) carve.$loose = true;
+    const joined = carve.$type === 'cell_paragraph' && joinsRows(node.children ?? []);
+    if (isLoose(node.children ?? [], carve.$type ?? node.type, state.caption, joined)) carve.$loose = true;
+    else if (joined) carve.$joined = true;
     // No source spells this role, so only its tree tells it from a comment added in the editor.
     if (node.role !== undefined && (node.children ?? []).some((child) => child.type === 'comment' && child.form !== 'line')) carve.$anyForm = true;
     const attrs = { carve: carveAttr(carve) };
@@ -1218,19 +1220,22 @@ function saveTextblock(pm, ctx, ptr) {
     const saved = [pm, ...pm.content ?? []];
     // Outside its cell it is spelled as any other paragraph.
     if (carve.$loose === true && (carve.$type !== 'cell_paragraph' || type === 'cell_paragraph')) ctx.whole.add(node);
-    else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved) || (ctx.cellLine === pm && ctx.dataTable), ctx.caption);
+    else node.children = tidyInlines(node.children, ctx.cellLine === pm ? 'cell_paragraph' : type, loadedInline(saved) || (ctx.cellLine === pm && ctx.dataTable), ctx.caption, carve.$joined === true && type === 'cell_paragraph');
     if (node.type !== 'paragraph') return node;
     const out = withRole(node, ctx.caption || loadedInline(saved), ctx.figureLine === pm || (carve.$anyForm === true && node.role !== undefined), ctx.figureLine === pm);
     if (ctx.caption) ctx.captions.add(out);
     return out;
 }
 
-/** Inline content as Carve can spell it. A line of verse keeps its spaces. */
-function tidyInlines(children, type, spaces = false, caption = false) {
+/** Whether a cell comes from an engine that joins its rows with a space, also behind a hard break (C2-B-184). */
+const joinsRows = (children) => children.some((node, at) => node.type === 'hard_break' && children[at + 1]?.type === 'text' && children[at + 1].value.startsWith(' '));
+
+/** Inline content as Carve can spell it. A line of verse keeps its spaces, and a cell that `joinsRows` those behind a hard break. */
+function tidyInlines(children, type, spaces = false, caption = false, joined = false) {
     // Only a data fence can hold a cell that ends in a space, so a typed one would rewrite the whole table.
     if (type === 'cell_paragraph' && !spaces) dropTrailingSpaces(children);
     // Before the comments: a space that goes anyway is no reason to brace one.
-    const tidy = spaces || type === 'line' ? children : withoutEdgeSpaces(children);
+    const tidy = spaces || type === 'line' ? children : withoutEdgeSpaces(children, false, joined);
     closeLineComments(tidy);
     separateInlines(tidy);
     if (type === 'paragraph' && !caption && tidy[0]?.type === 'comment' && tidy[0].form === 'line') brace(tidy[0]);
@@ -1374,11 +1379,11 @@ function breakAbbreviations(children) {
 }
 
 /** Whether loaded content is spelled some other way (a caption that starts with a comment, a host's own tree), so a save keeps it. */
-function isLoose(children, type, caption) {
+function isLoose(children, type, caption, joined = false) {
     if (type === 'line' && hasInnerBreak({ children })) return true;
     const suspect = (nodes) => nodes.some((node, at) => ['comment', 'abbreviation', 'code', 'raw_inline', 'tag', 'mention', 'symbol', 'smart_punctuation'].includes(node.type) || (['soft_break', 'hard_break'].includes(node.type) && nodes[at + 1]?.type === 'soft_break') || (node.type === 'text' && /^[ \t]|[ \t]$|^$/.test(node.value)) ||
         (Array.isArray(node.children) && suspect(node.children)));
-    return suspect(children) && JSON.stringify(tidyInlines(clean(children), type, false, caption)) !== JSON.stringify(clean(children));
+    return suspect(children) && JSON.stringify(tidyInlines(clean(children), type, false, caption, joined)) !== JSON.stringify(clean(children));
 }
 
 function tidyTitle(title) {
@@ -1399,7 +1404,7 @@ function dropTrailingSpaces(children) {
 }
 
 /** Spaces typed at the start of a source line are no content there, and neither is a line of nothing else. */
-function withoutEdgeSpaces(children, nested = false) {
+function withoutEdgeSpaces(children, nested = false, joined = false) {
     const out = [];
     for (const [at, node] of children.entries()) {
         const before = out[out.length - 1];
@@ -1408,7 +1413,7 @@ function withoutEdgeSpaces(children, nested = false) {
         if (node.type === 'soft_break' && starts) continue;
         // A mark holds the spaces at its own edges.
         if (MARK_TREES.has(node.type) && Array.isArray(node.children)) node.children = withoutEdgeSpaces(node.children, true);
-        if (node.type === 'text' && starts) {
+        if (node.type === 'text' && starts && !(joined && before?.type === 'hard_break')) {
             const value = node.value.replace(/^[ \t]+/, '');
             if (value === '') continue;
             node.value = value;
