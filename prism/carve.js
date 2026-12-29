@@ -1258,8 +1258,8 @@
         // Closerless front matter runs to the end of the text.
         var frontMatter = start === lineRe.lastIndex && /^\uFEFF?---(?: ?[A-Za-z0-9]+)?[ \t]*(?:\r\n|\r|\n|$)/.test(text.slice(start));
 
-        // The least marker column of an item that ended or that the walk read as
-        // text. Until a line at that column follows a blank one, the engine may
+        // The least marker column of an item that ended or of a line that may
+        // open one. Until a line at that column follows a blank one, the engine may
         // still hold it open: it reads more lines as lazy text than the walk.
         var endedItem = -1;
         // Past a fence the engine pairs otherwise, open and close may be swapped.
@@ -1267,6 +1267,14 @@
 
         function mayHoldItem(column) {
             endedItem = endedItem === -1 ? column : Math.min(endedItem, column);
+        }
+        // The walk misses some items the engine opens, such as `- <TAB>a`.
+        function noteMarker(line) {
+            var lead = /^([ \t]*)(?:[-*.]|[0-9]+[.)]|[A-Za-z]+[.)]) /.exec(line);
+            if (!lead) return;
+            var column = 0;
+            for (var c = 0; c < lead[1].length; c++) column = lead[1].charAt(c) === '\t' ? column + 4 - (column % 4) : column + 1;
+            mayHoldItem(column);
         }
 
         function closeTo(depth) {
@@ -1429,6 +1437,7 @@
                 continue;
             }
             var belowBlank = blanks > 0;
+            noteMarker(line);
             blanks = 0;
             var owner = frames[reached];
             var term = /^::( +)(?![ \t]*$)(?!:)/.test(rest);
@@ -1474,7 +1483,8 @@
                 continue;
             }
             closeTo(reached);
-            if (belowBlank && indent <= endedItem) endedItem = -1;
+            if (belowBlank && reached === 0 && indent <= endedItem) endedItem = -1;
+            noteMarker(line);
             if (!anyList()) region = null;
 
             // S3: read the line's form in its owner, opening containers in turn.
@@ -1512,7 +1522,6 @@
                     para = -1;
                     break;
                 }
-                if (item && depth === 0 && para === 0) mayHoldItem(indent);
                 if (item && !((owner.kind === 'document' || owner.kind === 'quote') && para === depth)) {
                     endList(owner);
                     frames.push({ kind: 'item', width: indent + item[0].length, column: indent, list: null });
@@ -1727,6 +1736,11 @@
     function containerFenceMatcher(test, inDocument) {
         var matcher = /(?:)/g;
         matcher.exec = function (text) {
+            // An indented div is read apart from the item that may hold it.
+            if (inDocument && /^[ \t]+:{3}/.test(text)) {
+                this.lastIndex = 0;
+                return null;
+            }
             var lines = definitionListLines(text);
             var runs = lines.fences;
             if (!lines.fenceStarts) lines.fenceStarts = runs.map(function (run) { return run.at; });

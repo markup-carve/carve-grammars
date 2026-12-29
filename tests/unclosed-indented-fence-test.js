@@ -44,6 +44,7 @@ const containers = [];
 for (const above of [
     '- a\n', '- a\n\n', '1. a\n', '- a\n# b\n', '- a\n---\n', '- a\n> q\n', '- a\n  - b\n', '[^1]: n\n', ':: t\n: d\n', // the item holds the fence
     '1. a\n  - b\n\n ', '1. a\n  - b\n ', '- a\n^ c\n  - b\n', '*[HTML]: x\n- b\n ', // a sub-list short of the content, a list under a definition
+    '- a\n> q\n>\n> q\n\n ', '1. a\n  [^1]: n\n\n    b\n', '- \ta\n\n\t', '  - a\n> q\n- b\n\n ', '> > q\n+  \n- a\n',
     '- a\n\ntext\n\n', '- a\n\n# b\n', '> q\n', '# b\n', '::: note\n', '> - a\n', // the document or div holds it
 ]) {
     for (const body of ['', '{#x}\n']) containers.push(`${above} ${F}\n${body}# Head`);
@@ -69,6 +70,9 @@ for (const info of ['', 'js', '=html', 'js "T" [L] {.a}', ' js']) {
     }
 }
 assert.equal(run(` ${F}\n# b`), `<span class="hljs-code"><span class="hljs-keyword"> ${F}</span>\n# b</span>`);
+
+// Prism reads a div apart from its item, whose end it does not see there.
+assert.match(prism(`- a\n  ::: note\n  ${F}js\n  x\n- b\n:::\n\n# Head`), /token list punctuation">- <\/span>b/);
 
 // A closer past the lookahead still ends the fence.
 const long = run(` ${F}\n${'x y z\n'.repeat(8000)}${F}\n\n# Head`);
