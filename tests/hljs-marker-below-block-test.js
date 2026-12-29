@@ -19,7 +19,7 @@ const shapes = [
     ['b. a\n  more\n{{ x.crv }}\n[^1]: n', true], ['b. a\n  more\n{.a}', true], ['  more', false], ['  more\n{.a}', false], ['# T\n  more\n[r]: /u', true],
     ['# T\n\n  more', false], ['%% c\n  more\n{.a}\ntext', false], ['# T\n%% c\n  more', true], ['- a\n\n  more', true], ['::: note', true], ['::: note\n+', false], ['***\n+', false], ['# T\n+', false], ['- a\n+\n```\n\nx\n```\n+', true], ['text\n::: note', true],
     ['- a\n  %% c\n  more\ntext', true], ['- a\n  %% c\n{.a}\n  more', true], ['- a\n  | a |\n  more\n^ cap', true],
-    ['> q\n- a\n  more\n+', true], ['- a\n\n  %% c\n+', true], ['[^1]: n\n+', false], ['[^1]: n\n  - a', true], ['[^1]: n\n  - a\n  %% c', true],
+    ['> q\n- a\n  more\n+', true], ['- a\n\n  %% c\n+', true], ['[^1]: n\n+', false], ['[^1]: n\n  - a\n[^2]: m', false], ['- a\n\n%% c\n+', true], ['[^1]: n\n  - a', true], ['[^1]: n\n  - a\n  %% c', true],
     ['[^1]: n\n+\n  - a', true], ['[^1]: n\n  %% c\n  1. a\n  more', true],
     // A `+` that continues no item or quote is paragraph text.
     ['+', false], ['+\n+', false], ['text\n+', false], ['- a\n\n+', false], ['- a\n+', true], ['> q\n+', true], ['> q\ntext\n+', true], [': d\n+', false],

@@ -2979,11 +2979,12 @@ function isolateResumeMatchers(mode) {
             at = above;
         }
         for (const line of path.reverse()) {
-            // An item of a note holds the lines below it.
-            if (kind === 'note' && NOTE_ITEM_LINE.test(lineAt(input, line))) kind = false;
+            // An item of a note holds the lines below it, up to the next note.
+            if (kind === 'note' && NOTE_ITEM_LINE.test(lineAt(input, line))) kind = 'listed';
+            else if (kind === 'listed' && FOOTNOTE_LINE.test(lineAt(input, line))) kind = 'note';
             memo.set(line, kind);
         }
-        return kind;
+        return kind === 'listed' ? false : kind;
     };
     // The kind of the line at `at`, read with the lines above it: a heading, include,
     // attribute, term or definition line does not interrupt a paragraph (C2-B-024, C2-B-091),
@@ -3040,8 +3041,8 @@ function isolateResumeMatchers(mode) {
             }
             if (QUOTE_LINE.test(line)) return false;
             if (/^[ \t]*(?:`{3,}|:{3,}|%{3,})/.test(line)) break;
-            // An indented line may belong to an item above the blank line.
-            hosted ||= LIST_ITEM_LINE.test(line) || /^[ \t]/.test(line);
+            // An indented line may belong to an item above the blank line, and so may a comment.
+            hosted ||= LIST_ITEM_LINE.test(line) || /^[ \t]/.test(line) || COMMENT_ONLY_LINE.test(line);
         }
         return kindAt(input, above) === 'text' && outsideAnyItem(input, above);
     };
