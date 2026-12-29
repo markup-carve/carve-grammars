@@ -66,7 +66,7 @@ for (const [name, run] of Object.entries(highlighters)) {
         // times that on a run of definitions.
         // highlight.js skips words and spaces outright, so its prose holds
         // periods, where rules are tried.
-        const words = name === 'hljs' ? 'a. b. c. ' : 'a b c ';
+        const words = name === 'hljs' ? 'ab. cd. ef. ' : 'a b c ';
         const prose = words.repeat(Math.ceil(long.length / words.length)).slice(0, long.length);
         run(prose);
         let overProse = Infinity;
