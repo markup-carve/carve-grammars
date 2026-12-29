@@ -75,9 +75,13 @@ export function plainCellBreaks(transactions, old, state) {
     const end = Math.max(start, old.doc.content.findDiffEnd(state.doc.content).b);
     const { tr } = state;
     const marked = [];
+    let cellEnd = 0;
     state.doc.nodesBetween(start, end, (node, pos) => {
-        if (cells.has(node.type.name)) return oneBlock(node);
-        if (node.type.name === 'hardBreak' && node.marks.length && cells.has(state.doc.resolve(pos).node(-1)?.type.name)) marked.push(pos);
+        if (cells.has(node.type.name)) {
+            cellEnd = pos + node.nodeSize;
+            return oneBlock(node);
+        }
+        if (node.type.name === 'hardBreak' && node.marks.length && pos < cellEnd) marked.push(pos);
         return true;
     });
     if (marked.length > 100) {

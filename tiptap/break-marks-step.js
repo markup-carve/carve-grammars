@@ -31,7 +31,14 @@ export class BreakMarksStep extends Step {
     }
 
     invert(doc) {
-        return new BreakMarksStep(this.breaks.map(({ pos }) => ({ pos, marks: doc.nodeAt(pos).marks })));
+        // One walk: a lookup by position scans the rows of the table each time.
+        const { breaks } = this;
+        const before = [];
+        doc.descendants((node, pos) => {
+            if (breaks[before.length]?.pos === pos) before.push({ pos, marks: node.marks });
+            return before.length < breaks.length && breaks[before.length].pos < pos + node.nodeSize;
+        });
+        return new BreakMarksStep(before);
     }
 
     map(mapping) {
