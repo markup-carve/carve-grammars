@@ -15,6 +15,11 @@ const shapes = [
     ['text\n%% #region foo', true], ['text\n%% #endregion', true], ['%% c\ntext', false],
     ['text\n> q\n^ cap', false], ['text\n> q\n> r\n^ cap', false], ['# T\n> q\n^ cap', true], ['> q\n\n^ cap', false], ['> q\n^ cap\n> r\n^ cap', true],
     ['- | a |\n>', true], ['> q\n>', true], ['text\n>', false], ['text\n> q\n>', false], ['- | a |\n> x', false],
+    // Indented text continues a label or the paragraph of an item, or is a paragraph.
+    ['b. a\n  more\n{{ x.crv }}\n[^1]: n', true], ['b. a\n  more\n{.a}', true], ['  more', false], ['  more\n{.a}', false], ['# T\n  more\n[r]: /u', true],
+    ['# T\n\n  more', false], ['%% c\n  more\n{.a}\ntext', false], ['# T\n%% c\n  more', true], ['- a\n\n  more', true], ['::: note', true], ['::: note\n+', false], ['***\n+', false], ['# T\n+', false], ['- a\n+\n```\n\nx\n```\n+', true], ['text\n::: note', true],
+    // A `+` that continues no item or quote is paragraph text.
+    ['+', false], ['+\n+', false], ['text\n+', false], ['- a\n\n+', false], ['- a\n+', true], ['> q\n+', true], ['> q\ntext\n+', true], [': d\n+', false],
 ];
 for (const [above, opens] of shapes) {
     for (const marker of ['1.', 'b.', '-']) {
@@ -42,5 +47,10 @@ assert.ok(Math.min(time(quotes(2400)), time(quotes(2400))) < small * 8 * 3 + 500
 // Long runs neither overflow the stack nor lose the reading at their end.
 for (const [above, opens] of [['- | a |\nx\n'.repeat(5000), false], ['> q\n^ c\n'.repeat(5000), true], [`text\n${'- | a |\n'.repeat(5000)}`, false]]) {
     assert.equal(hljs.highlight(`${above}- last`, { language: 'carve' }).value.endsWith('hljs-bullet">-</span> last'), opens);
+}
+for (const lines of ['  more\n', '  more\n\n', '# T\n  more\n', '%% c\n  more\n', '+\n', 'text\n+\n', '> q\n+\n', '- a\n  more\n+\n']) {
+    time(`${lines.repeat(200)}- z`);
+    const few = Math.min(time(`${lines.repeat(500)}- z`), time(`${lines.repeat(500)}- z`));
+    assert.ok(Math.min(time(`${lines.repeat(4000)}- z`), time(`${lines.repeat(4000)}- z`)) < few * 8 * 3 + 50000, `not linear: ${JSON.stringify(lines)}`);
 }
 console.log(`List markers below a block: ${shapes.length * 3} shapes`);

@@ -22,7 +22,7 @@ function highlightHeading(source) {
 
 for (const opener of ['---', '---yaml', '---toml', '---json', '---custom']) {
     for (const marker of ['=', '#']) {
-        for (const eol of ['\n', '\r\n', '\r']) {
+        for (const eol of ['\n', '\r\n']) {
             for (const closer of ['---', '--- ', '---  ']) {
                 for (const title of Array.from({ length: 12 }, (_, i) => `title: x${i}`)) {
                     const source = [opener, title, closer, `${marker} No blank`, ''].join(eol);
@@ -35,7 +35,7 @@ for (const opener of ['---', '---yaml', '---toml', '---json', '---custom']) {
         }
     }
 }
-for (const eol of ['\n', '\r\n', '\r']) {
+for (const eol of ['\n', '\r\n']) {
     const source = ['ordinary prose', '---', '= No blank', ''].join(eol);
     assert.ok(!highlightHeading(source), `literal delimiter stays prose: ${JSON.stringify(source)}`);
 }
