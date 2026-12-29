@@ -1782,12 +1782,20 @@ function isolateResumeMatchers(mode) {
         if (!hljs?.registerLanguage || !hljs.unregisterLanguage) return name;
         const host = { name: BODY_HOST, disableAutodetect: true, contains: [], subLanguage: name };
         const list = [name];
-        list.filter = () => list;
+        // The first filter gets the language lookup of the instance that highlights.
+        let find;
+        list.filter = (getLanguage) => {
+            find = getLanguage;
+            return { filter: () => list };
+        };
         list.map = (highlight) => {
             hljs.registerLanguage(BODY_HOST, () => host);
             try {
+                let results = [];
                 // Unnamed, so the host adds no element of its own.
-                const results = [Object.assign(highlight(BODY_HOST), { language: undefined })];
+                if (find(BODY_HOST)) results = [Object.assign(highlight(BODY_HOST), { language: undefined })];
+                // Built with another instance: the language itself, or plain text where it calls the body illegal.
+                else if (find(name)) results = [highlight(name)].filter((result) => !result.illegal);
                 // highlight.js puts the plain text first and takes the first after sorting.
                 results.sort = () => results.reverse();
                 return results;

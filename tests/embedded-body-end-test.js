@@ -65,6 +65,16 @@ bare.registerLanguage('carve', carve);
 assert.equal(bare.highlight(fence('js', 'const a = 1'), { language: 'carve' }).value,
     '<span class="hljs-code"><span class="hljs-keyword">```</span><span class="hljs-title">js</span>\nconst a = 1\n<span class="hljs-keyword">```</span></span>\n');
 
+// A definition built with one instance also works in another.
+const other = hljs.newInstance();
+other.registerLanguage('javascript', hljs.getLanguage('javascript').rawDefinition);
+other.registerLanguage('carve', () => carve(bare));
+for (const source of [`${fence('js', '/*')}\n${fence('js', 'const a = 1')}`, fence('py', 'x = 1')]) {
+    const expected = source.includes('py') ? '\nx = 1\n' : run(source);
+    assert.ok(other.highlight(source, { language: 'carve' }).value.includes(expected), source);
+}
+assert.ok(other.highlight(fence('js', '# const a'), { language: 'carve' }).value.includes('\n# const a\n'));
+
 const embedded = new Map();
 for (const name of ['javascript', 'html', 'css', 'php', 'python', 'yaml', 'json', 'toml']) {
     for (const language of (await bundledLanguages[name]()).default) embedded.set(language.scopeName, language);
