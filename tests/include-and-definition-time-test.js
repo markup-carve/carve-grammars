@@ -64,7 +64,10 @@ for (const [name, run] of Object.entries(highlighters)) {
         // A capped window grows linearly too, so the long input is also held
         // to plain prose of its length: Prism's capped closer scan cost 21
         // times that on a run of definitions.
-        const prose = 'a b c '.repeat(Math.ceil(long.length / 6)).slice(0, long.length);
+        // highlight.js skips words and spaces outright, so its prose holds
+        // periods, where rules are tried.
+        const words = name === 'hljs' ? 'ab. cd. ef. ' : 'a b c ';
+        const prose = words.repeat(Math.ceil(long.length / words.length)).slice(0, long.length);
         run(prose);
         let overProse = Infinity;
         for (let retry = 0; retry < 3 && overProse >= 8; retry++) {

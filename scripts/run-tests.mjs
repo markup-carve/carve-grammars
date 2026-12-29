@@ -32,6 +32,7 @@ for (const file of [
     'tests/lone-carriage-return-test.js',
     'tests/hljs-unclosed-opener-time-test.js',
     'tests/hljs-crlf-run-time-test.js',
+    'tests/hljs-blank-run-time-test.js',
     'tests/first-column-span-mark-test.js',
     'tests/table-row-marks-test.js',
     'tests/hljs-container-table-test.js',
