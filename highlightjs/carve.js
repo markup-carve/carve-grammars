@@ -1778,8 +1778,8 @@ function isolateResumeMatchers(mode) {
     // each comes from a host language that only passes the text on, whose run has no
     // open modes yet. The host is registered for that call alone.
     const BODY_HOST = 'carve-embedded-body';
-    // `aborted` is called when an error leaves the body.
-    const startsAfresh = (name, aborted = () => {}) => {
+    // `owner` gives the state of the document the body stands in (see `docState`).
+    const startsAfresh = (name, owner) => {
         if (!hljs?.registerLanguage || !hljs.unregisterLanguage || !hljs.listLanguages) return name;
         const host = { name: 'Carve embedded body', disableAutodetect: true, contains: [], subLanguage: name };
         const list = [name];
@@ -1790,6 +1790,7 @@ function isolateResumeMatchers(mode) {
             return { filter: () => list };
         };
         list.map = (highlight) => {
+            const waiting = owner?.();
             // A name nobody holds: a consumer's own, or an outer body's that is still running.
             let hostName = BODY_HOST;
             const taken = hljs.listLanguages();
@@ -1805,7 +1806,8 @@ function isolateResumeMatchers(mode) {
                 results.sort = () => results.reverse();
                 return results;
             } catch (error) {
-                aborted();
+                // Highlight.js in debug mode: the closer that ends the wait is never reached.
+                if (waiting) waiting.embeds = false;
                 throw error;
             } finally {
                 hljs.unregisterLanguage(hostName);
@@ -3802,7 +3804,7 @@ function isolateResumeMatchers(mode) {
             else resp.ignoreMatch();
         },
         // Without a language the payload is inert: it contains nothing.
-        ...(subLanguage ? { subLanguage: startsAfresh(subLanguage, () => bodyAborted()) } : { contains: [] }),
+        ...(subLanguage ? { subLanguage: startsAfresh(subLanguage, () => lastState) } : { contains: [] }),
         ...(subLanguage === 'csv' || subLanguage === 'tsv' ? {
             'on:begin': (m) => {
                 const language = hljs?.getLanguage?.(subLanguage);
@@ -3943,6 +3945,8 @@ function isolateResumeMatchers(mode) {
      * call highlights a second document in the middle of the first.
      */
     const DOCS = new Map();
+    // Of the document read last: a fence reads its own right before its body is highlighted.
+    let lastState;
     const docState = (m) => {
         let state = DOCS.get(m.input);
         if (!state || m.index < state.at) {
@@ -3953,6 +3957,7 @@ function isolateResumeMatchers(mode) {
             releaseDocs(m.input);
         }
         state.at = m.index;
+        lastState = state;
         return state;
     };
     // Keeps four documents, the oldest going first, plus every document that waits
@@ -3969,12 +3974,6 @@ function isolateResumeMatchers(mode) {
     const bodyDone = (m) => {
         docState(m).embeds = false;
         releaseDocs(m.input);
-    };
-    // An error that leaves the body (highlight.js in debug mode) skips the closer. Each
-    // level passes it on, so the innermost waiting document is the one to let go.
-    const bodyAborted = () => {
-        const waiting = [...DOCS.values()].filter((state) => state.embeds).pop();
-        if (waiting) waiting.embeds = false;
     };
     const BARE_COLON_FENCE = /^\uFEFF?[ \t]*:{3,}[ \t]*$(?![^\r\n])/;
     const colonFenceKind = (line) => {
