@@ -1837,16 +1837,20 @@ const LINE_FEED = /[ \t]*\n[ \t\n]*/;
 function edgeLineFeedsDropped(content) {
     // Marked text keeps its other line feeds until `trimCells`.
     const out = content.map((pm, at) => ({ pm, at })).filter(({ pm }) => pm?.text !== '');
-    const fed = ({ pm } = {}) => pm?.type === 'text' && pm.marks?.length > 0 && !pm.marks.some((mark) => mark.type === 'code');
-    for (const [at, edge] of [[() => 0, /^[ \t\n]+/], [() => out.length - 1, /(?<![ \t\n])[ \t\n]+$/]]) {
-        while (fed(out[at()]) && edge.exec(out[at()].pm.text)?.[0].includes('\n')) {
-            const { pm, at: index } = out[at()];
-            const text = pm.text.replace(edge, '');
-            if (text !== '') out[at()] = { pm: { ...pm, text }, at: index };
-            else out.splice(at(), 1);
-        }
-    }
-    return out;
+    const fed = ({ pm }) => pm?.type === 'text' && pm.marks?.length > 0 && !pm.marks.some((mark) => mark.type === 'code');
+    let start = 0;
+    let end = out.length;
+    // Whether the entry `at` an edge held only line feeds; otherwise it loses those at the edge.
+    const drops = (at, edge) => {
+        const { pm, at: index } = out[at];
+        if (!edge.exec(pm.text)?.[0].includes('\n')) return false;
+        const text = pm.text.replace(edge, '');
+        out[at] = { pm: { ...pm, text }, at: index };
+        return text === '';
+    };
+    while (start < end && fed(out[start]) && drops(start, /^[ \t\n]+/)) start++;
+    while (end > start && fed(out[end - 1]) && drops(end - 1, /(?<![ \t\n])[ \t\n]+$/)) end--;
+    return out.slice(start, end);
 }
 
 /**
