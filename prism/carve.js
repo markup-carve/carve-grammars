@@ -5571,3 +5571,41 @@ if (Prism?.languages.carve) {
         visit(env.tokens);
     });
 }
+
+// A lone CR is not a line end (C2-B-010), but `^`, `$` and `.` of a JS regex
+// read it as one. The rules see the text with each lone CR replaced by a control
+// character that the text does not hold; the tokens get the CR back.
+if (Prism?.languages.carve) {
+    const carve = Prism.languages.carve;
+    const texts = new WeakMap();
+    Prism.hooks.add('before-tokenize', (env) => {
+        if (env.grammar !== carve || !/\r(?!\n)/.test(env.code)) return;
+        const mark = '\x01\x02\x03\x04\x05\x06\x07\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17'.split('').find((char) => !env.code.includes(char));
+        if (!mark) return;
+        texts.set(env, { raw: env.code, mark });
+        env.code = env.code.replace(/\r(?!\n)/g, mark);
+    });
+    // Last of the grammar's hooks: the ones above read the masked text.
+    Prism.hooks.add('after-tokenize', (env) => {
+        const text = texts.get(env);
+        if (!text) return;
+        texts.delete(env);
+        env.code = text.raw;
+        let offset = 0;
+        const restore = (token) => {
+            if (typeof token === 'string') {
+                offset += token.length;
+                return token.replaceAll(text.mark, '\r');
+            }
+            if (Array.isArray(token)) return token.map(restore);
+            if (token.type === 'front-matter' || token.type === 'metadata-block') {
+                // YAML, TOML and JSON have line ends of their own.
+                const source = env.code.slice(offset, offset += token.length);
+                const rule = carve['front-matter'].find(({ pattern }) => RegExp(pattern.source, pattern.flags).test(source.replace(/\r(?!\n)/g, text.mark)));
+                token.content = Prism.tokenize(source, rule.inside);
+            } else token.content = restore(token.content);
+            return token;
+        };
+        env.tokens = env.tokens.map(restore);
+    });
+}

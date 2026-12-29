@@ -73,6 +73,7 @@ function adaptGrammar(grammar, hljs, shared) {
     // An include of its own, not paragraph text.
     shared.standaloneInclude = (source, start, line) => INCLUDE_LINE.test(strip(line)) && !headingInParagraph(source, start);
     shared.inParagraph = (source, start) => headingInParagraph(source, start);
+    shared.definitionAllowed = (source, start) => definitionAllowed(source, start);
     function headingInParagraph(source, offset) {
         ensureSource(source);
         if (source !== headingCacheSource) {
@@ -457,22 +458,23 @@ function adaptGrammar(grammar, hljs, shared) {
     // C2-B-040: an uppercase marker with a dot needs two spaces, a lowercase one needs one.
     const letterMarker = '(?:(?:[a-z]|[ivxlcdm]{2,9})\\.(?= \\S)|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?= {2}\\S))';
     const listMarker = grammar.contains.find((mode) => mode?.className === 'bullet' && mode['on:begin']);
+    const letterBullet = { className: 'bullet', begin: new RegExp(lineStart + letterMarker), 'on:begin': listMarker['on:begin'] };
     const equalsHeading = { ...hashHeading, begin: new RegExp(lineStart + '={1,6} +(?=\\S)') };
     // Divs and definition entries hold a block list of their own.
     const headed = new Set([grammar.contains]);
-    (function addEqualsHeading(mode) {
+    (function addBlockOpeners(mode) {
         if (!mode || typeof mode !== 'object' || headed.has(mode)) return;
         headed.add(mode);
         const list = mode.contains;
         if (Array.isArray(list) && !headed.has(list)) {
             headed.add(list);
-            if (list.includes(hashHeading)) list.unshift(equalsHeading);
+            if (list.includes(hashHeading)) list.unshift(letterBullet, equalsHeading);
         }
-        for (const child of [].concat(list ?? [], mode.variants ?? [], mode.starts ?? [])) addEqualsHeading(child);
+        for (const child of [].concat(list ?? [], mode.variants ?? [], mode.starts ?? [])) addBlockOpeners(child);
     })({ contains: [...grammar.contains] });
     grammar.contains.unshift(
         { className: 'comment', begin: new RegExp(lineStart + '%%[ \\t]*#(?:region[ \\t]+[A-Za-z_][A-Za-z_0-9-]*|endregion(?:[ \\t]+[A-Za-z_][A-Za-z_0-9-]*)?)[ \\t]*$') },
-        { className: 'bullet', begin: new RegExp(lineStart + letterMarker), 'on:begin': listMarker['on:begin'] },
+        letterBullet,
         equalsHeading,
         { className: 'meta', begin: new RegExp(lineStart + '\\*{3,}[ \\t]*$') },
     );
@@ -1030,6 +1032,51 @@ function matchByStarts(built, rules, index, allPositions = false) {
     }
     return true;
 }
+/*
+ * A lone CR is not a line end (C2-B-010), but `^`, `$` and `.` of a JS regex
+ * read it as one. The rules and their callbacks see the text with each lone CR
+ * replaced by a control character that the text does not hold; what is emitted
+ * and what an embedded language reads keeps the CR. Texts without one are not copied.
+ */
+const loneCRTexts = [];
+let loneCRText = null;
+function readLoneCRs(raw) {
+    if (loneCRText?.raw === raw) return loneCRText;
+    // Several texts at once: a fence that holds Carve is read in the middle of its document,
+    // and highlight.js nests such fences no deeper than this holds.
+    const known = loneCRTexts.findIndex((text) => text.raw === raw);
+    loneCRText = known === -1 ? { raw, masked: raw, mark: '' } : loneCRTexts.splice(known, 1)[0];
+    if (known === -1 && /\r(?!\n)/.test(raw)) {
+        loneCRText.mark = '\x01\x02\x03\x04\x05\x06\x07\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17'.split('').find((mark) => !raw.includes(mark)) ?? '';
+        if (loneCRText.mark) loneCRText.masked = raw.replace(/\r(?!\n)/g, loneCRText.mark);
+    }
+    loneCRTexts.unshift(loneCRText);
+    loneCRTexts.length = Math.min(loneCRTexts.length, 8);
+    return loneCRText;
+}
+function maskLoneCRs(mode, matcher) {
+    const exec = matcher.exec;
+    matcher.exec = function (source) {
+        const text = readLoneCRs(source);
+        const found = exec.call(this, text.masked);
+        if (!found || !text.mark) return found;
+        const match = Object.assign([], found, { input: source, masked: found });
+        for (let i = 0; i < match.length; i++) match[i] = match[i]?.replaceAll(text.mark, '\r');
+        return match;
+    };
+    // highlight.js hands an end regex the rest of the text the matcher just read.
+    const end = mode.endRe;
+    if (end instanceof RegExp && !Object.hasOwn(end, 'exec')) {
+        end.exec = function (rest) {
+            const masked = loneCRText?.mark ? loneCRText.masked.slice(loneCRText.masked.length - rest.length) : rest;
+            return RegExp.prototype.exec.call(this, masked);
+        };
+    }
+    for (const key of ['on:begin', 'on:end']) {
+        const callback = mode[key];
+        if (callback) mode[key] = (match, response) => callback(match.masked ?? match, response);
+    }
+}
 function isolateResumeMatchers(mode) {
     let matcher;
     Object.defineProperty(mode, 'matcher', {
@@ -1069,6 +1116,7 @@ function isolateResumeMatchers(mode) {
                 }
                 return result;
             };
+            maskLoneCRs(mode, value);
         },
     });
 }
@@ -1772,6 +1820,43 @@ function isolateResumeMatchers(mode) {
         end: FRONT_MATTER_CLOSER,
         relevance: 10,
     });
+    // The `subLanguage` of a body that starts afresh. highlight.js keeps the open
+    // modes of a language named by a string for the whole run, so a comment left open
+    // in one body would color the next one. A list is asked for its results instead:
+    // each comes from a host language that only passes the text on, whose run has no
+    // open modes yet. The host is registered for that call alone.
+    const BODY_HOST = 'carve-embedded-body';
+    const startsAfresh = (name) => {
+        if (!hljs?.registerLanguage || !hljs.unregisterLanguage || !hljs.listLanguages) return name;
+        const host = { name: 'Carve embedded body', disableAutodetect: true, contains: [], subLanguage: name };
+        const list = [name];
+        // The first filter gets the language lookup of the instance that highlights.
+        let find;
+        list.filter = (getLanguage) => {
+            find = getLanguage;
+            return { filter: () => list };
+        };
+        list.map = (highlight) => {
+            // A name nobody holds: a consumer's own, or an outer body's that is still running.
+            let hostName = BODY_HOST;
+            const taken = hljs.listLanguages();
+            while (taken.includes(hostName)) hostName += '-';
+            hljs.registerLanguage(hostName, () => host);
+            try {
+                let results = [];
+                // Unnamed, so the host adds no element of its own.
+                if (find(hostName) === host) results = [Object.assign(highlight(hostName), { language: undefined })];
+                // Built with another instance: the language itself, or plain text where it calls the body illegal.
+                else if (find(name)) results = [highlight(name)].filter((result) => !result.illegal);
+                // highlight.js puts the plain text first and takes the first after sorting.
+                results.sort = () => results.reverse();
+                return results;
+            } finally {
+                hljs.unregisterLanguage(hostName);
+            }
+        };
+        return list;
+    };
     const delegatedFrontMatter = (format, subLanguage, anchor) => ({
         className: 'meta',
         begin: frontMatterOpener(format, anchor),
@@ -1781,7 +1866,7 @@ function isolateResumeMatchers(mode) {
             end: FRONT_MATTER_CLOSER,
             // The closing dash line is the envelope's, not the payload's.
             endScope: 'meta',
-            subLanguage,
+            subLanguage: startsAfresh(subLanguage),
         },
     });
     const FRONT_MATTER = [
@@ -2769,6 +2854,7 @@ function isolateResumeMatchers(mode) {
         for (const ch of lead) col = ch === '\t' ? col + 4 - (col % 4) : col + 1;
         return col;
     };
+    const leadColumn = (line) => columnOf(/^\uFEFF?([ \t]*)/.exec(line)[1]);
     // A fence, a table row, a `***` break or a block comment ends a label even when indented (C2-B-234).
     const LABEL_END_LINE = /^[ \t]*(?:`{3,}|:{3,}|%|\|[^\r\n]*\||\*{3,}[ \t]*$)/;
     const COMMENT_ONLY_LINE = /^[ \t]*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
@@ -2845,6 +2931,64 @@ function isolateResumeMatchers(mode) {
         for (const line of path) memo.set('t' + line, found);
         return found;
     };
+    // Whether the indented line at `start` may belong to an item, a note or a description:
+    // not where the first line above it that is not indented is a block of its own.
+    const mayBeHeld = (input, start) => {
+        const memo = memoFor(input);
+        const path = [];
+        let held = false;
+        for (let at = previousLineStart(input, start); at !== -1; at = previousLineStart(input, at)) {
+            if (memo.has('h' + at)) {
+                held = memo.get('h' + at);
+                break;
+            }
+            path.push(at);
+            const line = lineAt(input, at);
+            if (COMMENT_ONLY_LINE.test(line) || (/^\uFEFF?(?:[ \t]|$)/.test(line) && !LIST_ITEM_LINE.test(line))) continue;
+            // A `+` further up may attach this block to an item.
+            if (/^(?:`{3,}|:{3,}|%{3,}|\*{3,}[ \t]*$|\|)/.test(line)) continue;
+            held = kindAt(input, at) !== 'boundary' || /^\uFEFF?(?:::? |\[\^|\+[ \t]*$)/.test(line) || ITEM_WITH_ROW.test(line);
+            break;
+        }
+        for (const at of path) memo.set('h' + at, held);
+        return held;
+    };
+    // The starts of the lines inside a div that opens at the top level, read once per document.
+    // A bare colon line closes the innermost div that is no wider, or else opens one.
+    const linesInDivs = (input) => {
+        const memo = memoFor(input);
+        if (memo.has('divs')) return memo.get('divs');
+        const inside = new Set();
+        const widths = [];
+        let fence = '';
+        let item = false;
+        let blank = false;
+        const body = /^\uFEFF?--- ?[A-Za-z0-9]*[ \t]*\r?\n(?:[^]*?\n)??---[ \t]*(?:\r?\n|$)/.exec(input)?.[0].length ?? 0;
+        for (let at = body; at < input.length; at = nextLineStart(input, lineEndFrom(input, at))) {
+            const line = lineAt(input, at).replace(/^\uFEFF/, '');
+            if (widths.length > 0) inside.add(at);
+            if (/^[ \t]*$/.test(line)) {
+                blank = true;
+                continue;
+            }
+            // An indented line may belong to the item, note or description above it.
+            if (item && /^[ \t]/.test(line)) continue;
+            if (blank) item = false;
+            blank = false;
+            const [, run, rest] = /^[ \t]*(`{3,}(?=[^`]*$)|%{3,}|:{3,}(?=[ \t]|$))(.*)$/.exec(line) ?? [];
+            if (fence) {
+                if (run?.startsWith(fence) && rest.trim() === '') fence = '';
+            } else if (run?.[0] === ':') {
+                item = false;
+                const closed = rest.trim() === '' ? widths.findLastIndex((width) => width <= run.length) : -1;
+                if (closed === -1) widths.push(run.length);
+                else widths.length = closed;
+            } else if (run) fence = run;
+            else if (LIST_ITEM_LINE.test(line) || /^(?:: |\[\^)/.test(line)) item = true;
+        }
+        memo.set('divs', inside);
+        return inside;
+    };
     // Whether the paragraph holding line `start` sits outside any list item:
     // it opens at column 0 on a line that is no item, and no `+` above it
     // attaches it to one. Inside an item a marker interrupts a paragraph.
@@ -2866,21 +3010,35 @@ function isolateResumeMatchers(mode) {
                 let attach = above;
                 while (attach !== -1 && /^[ \t]*\{[^{}]*\}[ \t]*$/.test(lineAt(input, attach))) attach = previousLineStart(input, attach);
                 // A description body holds its paragraph like an item does.
-                kind = (lineKind(line) === 'text' || FOOTNOTE_LINE.test(line)) && !/^\uFEFF?[ \t]/.test(line)
+                kind = (lineKind(line) === 'text' || FOOTNOTE_LINE.test(line) || (PLUS_LINE.test(line) && kindAt(input, at) === 'text')) && !(/^\uFEFF?[ \t]/.test(line) && mayBeHeld(input, at))
                     && !(/^\uFEFF?: /.test(line) && termAbove(input, at))
-                    && !(attach !== -1 && /^\+[ \t]*$/.test(lineAt(input, attach)));
+                    && !(attach !== -1 && PLUS_LINE.test(lineAt(input, attach)) && kindAt(input, attach) !== 'text');
+                // A definition-shaped line in a container is text (C2-B-081).
+                if (kind && FOOTNOTE_LINE.test(line) && input !== quoteText && (!linesInDivs(input).has(at) || shared.definitionAllowed(input, at))) kind = 'note';
                 break;
             }
             at = above;
         }
-        for (const line of path) memo.set(line, kind);
-        return kind;
+        for (const line of path.reverse()) {
+            // An item of a note holds the lines below it, up to the next note.
+            if (kind === 'note' && OPENS_NESTED.test(lineAt(input, line)) && LIST_ITEM_LINE.test(lineAt(input, line))) kind = 'listed';
+            else if (kind === 'listed' && FOOTNOTE_LINE.test(lineAt(input, line))) kind = 'note';
+            memo.set(line, kind);
+        }
+        return kind === 'listed' ? false : kind;
     };
     // The kind of the line at `at`, read with the lines above it: a heading, include,
     // attribute, term or definition line does not interrupt a paragraph (C2-B-024, C2-B-091),
     // and a caption or a snippet definition leaves none open.
-    const NEVER_INTERRUPTS = /^\uFEFF?(?:(?:#{1,6}|={1,6}|::) +\S|\{|\[(?!\^)|\*\[|%%(?!%)(?![ \t]*#(?:region|endregion)\b))/;
+    const NEVER_INTERRUPTS = /^\uFEFF?(?:[ \t]*(?:#{1,6}|={1,6}) +\S|:: +\S|\{|\[(?!\^)|\*\[|%%(?!%)(?![ \t]*#(?:region|endregion)\b))/;
+    // An indented definition, attribute or include line is text of the label or paragraph above.
+    const NO_INTERRUPTER = /^\uFEFF?[ \t]*(?:\{|\[[^\]\r\n]+\]: )/;
+    const INDENTED_TEXT = /^\uFEFF?[ \t]+[^ \t]/;
+    const LABEL_LINE = /^\uFEFF?(?:[ \t]*(?:#{1,6}|={1,6}) +\S|(?:::|\^) +\S|\*\[[A-Za-z0-9]+\]: +\S)/;
     const FOOTNOTE_LINE = /^\uFEFF?\[\^[^\]\r\n]+\]: +\S/;
+    // A bullet, a bare dot and the value 1 open a list in an item, a note or a description
+    // whose paragraph is open; another value does not (C2-B-015).
+    const OPENS_NESTED = /^\uFEFF?[ \t]+(?:[-*]|\.|(?:0*1|[aiAI])\)|(?:0*1|[ai])\.|[AI]\.(?= {2}|\{))(?: |\{)/;
     const SNIPPET_LINE = /^\uFEFF?\{\$[^\r\n]*\}: +\S/;
     // It ends the note above it, whose text it does not continue.
     const DEFINITION_LINE = /^\uFEFF?(?:\[(?!\^)[^\]\r\n]+\]|\*\[[^\]\r\n]+\]): +\S/;
@@ -2907,9 +3065,35 @@ function isolateResumeMatchers(mode) {
         }
         return at !== -1 && ['text', 'item'].includes(kindAt(input, at));
     };
+    // A `+` that continues no item or quote is paragraph text.
+    const PLUS_LINE = /^\uFEFF?\+[ \t]*$/;
+    const plusIsText = (input, start) => {
+        if (blankAbove(input, start)) return true;
+        const above = previousLineStart(input, start);
+        if (/^\uFEFF?:{3,} *[\w"]/.test(lineAt(input, above))) return true;
+        // Up to a blank line no item or quote stands above a `+` that is text. The nearest `+` above
+        // has the answer: these lines are read from the top down. A closed fence may hold blank lines.
+        let hosted = false;
+        for (let at = above; ; at = previousLineStart(input, at)) {
+            const line = at === -1 ? '' : lineAt(input, at);
+            if (/^\uFEFF?[ \t]*$/.test(line)) {
+                if (!hosted) return true;
+                break;
+            }
+            if (PLUS_LINE.test(line)) {
+                if (kindAt(input, at) === 'text') return true;
+                break;
+            }
+            if (QUOTE_LINE.test(line)) return false;
+            if (/^[ \t]*(?:`{3,}|:{3,}|%{3,})/.test(line)) break;
+            // An indented line may belong to an item above the blank line, and so may a comment.
+            hosted ||= LIST_ITEM_LINE.test(line) || /^[ \t]/.test(line) || COMMENT_ONLY_LINE.test(line);
+        }
+        return kindAt(input, above) === 'text' && outsideAnyItem(input, above);
+    };
     // A caption and a table row behind a marker end a paragraph unless they are part of its
     // text. These lines are read from the top down: a long run needs no deep recursion.
-    const settled = (line) => ITEM_WITH_ROW.test(line) || CAPTION_LINE.test(line) || BARE_QUOTE.test(line);
+    const settled = (line) => ITEM_WITH_ROW.test(line) || CAPTION_LINE.test(line) || BARE_QUOTE.test(line) || PLUS_LINE.test(line);
     const settleLine = (input, at) => {
         const memo = memoFor(input);
         const lines = [];
@@ -2921,6 +3105,7 @@ function isolateResumeMatchers(mode) {
         }
         for (const [start, line] of lines.reverse()) {
             const text = BARE_QUOTE.test(line) ? bareQuoteIsText(input, start)
+                : PLUS_LINE.test(line) ? plusIsText(input, start)
                 : ITEM_WITH_ROW.test(line) ? markerIsParagraphText({ input, index: start }) : blankAbove(input, start) || !captionHost(input, start) || quoteAboveIsText(input, start);
             memo.set('k' + start, text ? 'text' : 'boundary');
         }
@@ -2930,17 +3115,46 @@ function isolateResumeMatchers(mode) {
         const memo = memoFor(input);
         const path = [];
         let kind = 'boundary';
+        // Indented text continues the label above it, or is paragraph text below any other line.
+        let indented = 0;
         for (; at !== -1; at = previousLineStart(input, at)) {
-            if (memo.has('k' + at)) {
+            const line = lineAt(input, at);
+            if (indented && /^\uFEFF?[ \t]/.test(line) && !LABEL_LINE.test(line) && NO_INTERRUPTER.test(line) && !memo.has('k' + at)) {
+                path.push(at);
+                continue;
+            }
+            if (indented && !(INDENTED_TEXT.test(line) && lineKind(line) === 'text') && !LABEL_LINE.test(line) && !COMMENT_ONLY_LINE.test(line) && !FOOTNOTE_LINE.test(line)) {
+                kind = 'text';
+                // A comment above the text is no part of it.
+                path.length = indented;
+                break;
+            }
+            // A comment between a label and its text says nothing of which of the two the text is.
+            if (memo.has('k' + at) && !(indented && memo.get('k' + at) === 'boundary' && COMMENT_ONLY_LINE.test(line))) {
                 kind = memo.get('k' + at);
                 break;
             }
-            const line = lineAt(input, at);
             if (settled(line)) {
                 kind = settleLine(input, at);
                 break;
             }
             path.push(at);
+            if (INDENTED_TEXT.test(line) && lineKind(line) === 'text') {
+                indented = path.length;
+                continue;
+            }
+            if (COMMENT_ONLY_LINE.test(line)) continue;
+            if (indented && LABEL_LINE.test(line)) {
+                // The label ends at the first line that is not indented past its marker (C2-B-234).
+                const column = leadColumn(line);
+                const past = path.slice(0, indented).findLastIndex((start) => INDENTED_TEXT.test(lineAt(input, start)) && leadColumn(lineAt(input, start)) <= column);
+                if (past !== -1) {
+                    kind = 'text';
+                    path.length = past + 1;
+                    break;
+                }
+                indented = 0;
+            }
             if (NEVER_INTERRUPTS.test(line) && (lineKind(line) === 'boundary' || SNIPPET_LINE.test(line))) continue;
             kind = FOOTNOTE_LINE.test(line) ? 'text' : lineKind(line);
             if (FOOTNOTE_LINE.test(line)) {
@@ -2950,19 +3164,68 @@ function isolateResumeMatchers(mode) {
                     return 'boundary';
                 }
             }
-            // Indented text may continue a label.
-            if (path.length > 1 && (kind === 'blank' || (kind === 'text' && /^\uFEFF?[ \t]/.test(line)))) kind = 'boundary';
+            if (path.length > 1 && kind === 'blank') kind = 'boundary';
             break;
+        }
+        if (at === -1 && indented) {
+            kind = 'text';
+            path.length = indented;
         }
         for (const line of path) memo.set('k' + line, kind);
         return kind;
+    };
+    const ENDS_NESTED_PARAGRAPH = /^\uFEFF?[ \t]*(?:$|`{3,}|:{2,}|%{3,}|%%[ \t]*#(?:region|endregion)\b|\*{3,}[ \t]*$|\+[ \t]*$|\||>|\^ )/;
+    const MARKERS = /^\uFEFF?[ \t]*(?:(?:[-*]|\.|(?:\d+|[A-Za-z]+)[.)])(?:\{[^{}\r\n]*\})? +)*/;
+    // The last marker of a line holds its paragraph, unless a block stands behind it.
+    const lastMarkerColumn = (line) => {
+        const markers = MARKERS.exec(line)[0];
+        if (lineKind(line.slice(markers.length)) !== 'text') return -1;
+        return columnOf(markers.replace(/^\uFEFF/, '').replace(/[^ \t]+ +$/, ''));
+    };
+    // The column of the marker whose paragraph the line at `start` leaves open, or -1.
+    const openMarkerColumn = (input, start) => {
+        const memo = memoFor(input);
+        const lines = [];
+        let column = -1;
+        for (let at = start; at !== -1; at = previousLineStart(input, at)) {
+            if (memo.has('m' + at)) {
+                column = memo.get('m' + at);
+                break;
+            }
+            const line = lineAt(input, at);
+            lines.push([at, line]);
+            if (ENDS_NESTED_PARAGRAPH.test(line)) break;
+        }
+        for (const [at, line] of lines.reverse()) {
+            const description = /^\uFEFF?[ \t]*: +(?=\S)/.exec(line)?.[0];
+            if (description && termAbove(input, at)) {
+                const body = line.slice(description.length);
+                column = LIST_ITEM_LINE.test(body) ? lastMarkerColumn(' '.repeat(description.replace('\uFEFF', '').length) + body)
+                    : lineKind(body) === 'text' ? leadColumn(line) : -1;
+            } else if (ENDS_NESTED_PARAGRAPH.test(line)) column = -1;
+            else if (LIST_ITEM_LINE.test(line) && !(column !== -1 && column < leadColumn(line) && !OPENS_NESTED.test(line))) {
+                column = lastMarkerColumn(line);
+            }
+            memo.set('m' + at, column);
+        }
+        return column;
+    };
+    // An ordered marker of another value than 1 is text of the paragraph it is nested below.
+    const nestedMarkerIsText = (input, start, above) => {
+        const line = lineAt(input, start);
+        if (!/^\uFEFF?[ \t]/.test(line) || OPENS_NESTED.test(line) || !LIST_ITEM_LINE.test(line)) return false;
+        const column = openMarkerColumn(input, above);
+        return column !== -1 && column < leadColumn(line);
     };
     // A marker line continues an open paragraph that no list item holds.
     const markerIsParagraphText = (m) => {
         const above = previousLineStart(m.input, m.index);
         if (above === -1) return false;
+        if (nestedMarkerIsText(m.input, m.index, above)) return true;
         const kind = kindAt(m.input, above);
-        return kind !== 'blank' && kind !== 'boundary' && outsideAnyItem(m.input, above);
+        if (kind === 'blank' || kind === 'boundary') return false;
+        const outside = outsideAnyItem(m.input, above);
+        return outside === 'note' ? !OPENS_NESTED.test(lineAt(m.input, lineStartBefore(m.input, m.index))) : outside;
     };
     // A quoted marker line asks the same of the quote's content: the quoted
     // lines above, prefixes stripped, at most 32 of them (carve-grammars#851).
@@ -3781,7 +4044,7 @@ function isolateResumeMatchers(mode) {
             if (!closesFence(m)) resp.ignoreMatch();
         },
         // Without a language the payload is inert: it contains nothing.
-        ...(subLanguage ? { subLanguage } : { contains: [] }),
+        ...(subLanguage ? { subLanguage: startsAfresh(subLanguage) } : { contains: [] }),
         ...(subLanguage === 'csv' || subLanguage === 'tsv' ? {
             'on:begin': (m) => {
                 const language = hljs?.getLanguage?.(subLanguage);

@@ -188,7 +188,7 @@ for (const source of ['- item\n= Heading\n', '- item\n# Heading\n', '- item\n== 
 for (const source of ['- item\n\n= Heading\n', '> quote\n\n= Heading\n']) {
     assert.ok(hasTextMate(source, 'markup.heading.carve'), `TextMate heading after blank line: ${source}`);
 }
-for (const eol of ['\r', '\r\n']) {
+for (const eol of ['\n', '\r\n']) {
     const paragraph = `text${eol}= Heading${eol}`;
     const separated = `text${eol}${eol}= Heading${eol}`;
     assert.ok(!hasPrism(paragraph, 'title'), `Prism paragraph with ${JSON.stringify(eol)}`);
