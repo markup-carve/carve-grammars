@@ -16,6 +16,7 @@ All notable changes to `carve-grammars` are documented here.
 - Tiptap kit: switching a tab or code group panel moves a selection out of the panel it hides, so the next edit no longer changes unseen text. The add, remove and move buttons do the same.
 - highlight.js grammar: a comment, string or other scope left open in a code fence or metadata block ends with it. It used to color the next fence of the same language. (#1223)
 - TextMate grammars: a comment or string left open in a metadata block ends at its closing `---`. It used to color the rest of the document. (#1223)
+- highlight.js grammar: five or more `carve` code fences inside one another are highlighted. The whole document used to turn into plain text. (#1232)
 
 ## [0.2.9] - 2026-12-19
 

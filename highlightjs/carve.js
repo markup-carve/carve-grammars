@@ -3735,15 +3735,17 @@ function isolateResumeMatchers(mode) {
         haml: ['haml'],
     };
     const RAW_FENCE_LANGUAGES = { xml: ['html'], latex: ['latex', 'tex'] };
-    // The open block, shared by the block and its body modes, per document:
-    // a Carve body is highlighted as a second document inside the first.
-    const CODE_FENCES = {};
-    const codeFence = (m) => docState(CODE_FENCES, m);
+    // The open block, shared by the block and its body modes, per document
+    // (`docState`): a Carve body is highlighted as a second document inside the first.
     const closesFence = (m) => {
-        const open = codeFence(m);
+        const open = docState(m);
         // Any indent closes a plain fence; a marker-line opener knows its item,
         // so its closer sits at the item's content column or past it.
         return (!open.exact || m[1].startsWith(open.indent)) && m[2][0] === open.run[0] && m[2].length >= open.run.length;
+    };
+    const endCodeFence = (m, resp) => {
+        if (closesFence(m)) bodyDone(m);
+        else resp.ignoreMatch();
     };
     // The opener line a body reads its language off, in a lookbehind checked
     // only at that line's end. Words match case-insensitively.
@@ -3791,7 +3793,9 @@ function isolateResumeMatchers(mode) {
         begin: subLanguage ? new RegExp('(?=\\n)(?<=' + languageOpener(subLanguage) + ')') : /(?=\n)/,
         end: /\n(?=([ \t]*)(`{3,}|~{3,})[ \t]*$(?![^\r\n]))/,
         'on:end': (m, resp) => {
-            if (!closesFence(m)) resp.ignoreMatch();
+            // The embedded language runs between this match and the closer's.
+            if (closesFence(m)) docState(m).embeds = true;
+            else resp.ignoreMatch();
         },
         // Without a language the payload is inert: it contains nothing.
         ...(subLanguage ? { subLanguage: startsAfresh(subLanguage) } : { contains: [] }),
@@ -3826,7 +3830,7 @@ function isolateResumeMatchers(mode) {
         beginScope: 'keyword',
         begin: new RegExp(fenceOpener(info)),
         'on:begin': (m) => {
-            Object.assign(codeFence(m), { indent: m[1], run: m[2], exact: false });
+            Object.assign(docState(m), { indent: m[1], run: m[2], exact: false });
         },
         endScope: 'keyword',
         // The closer is a HOMOGENEOUS run: ONE fence character repeated, not a
@@ -3834,9 +3838,7 @@ function isolateResumeMatchers(mode) {
         // engine calls it - a backtick fence is not closed by a run of three
         // backticks and a tilde.
         end: /^(?<![^\r\n])([ \t]*)(`{3,}|~{3,})[ \t]*$(?![^\r\n])/,
-        'on:end': (m, resp) => {
-            if (!closesFence(m)) resp.ignoreMatch();
-        },
+        'on:end': endCodeFence,
         // The info line, then the body, which a catch-all always opens at the
         // first line end so nothing else runs inside the payload.
         contains: [...FENCE_INFO, ...FENCE_BODIES],
@@ -3870,13 +3872,11 @@ function isolateResumeMatchers(mode) {
             + '}[ \\t]*[^ \\t\\r\\n][^\\r\\n]*\\r?)*?\\n\\1[ ]{' + width
             + '}[ \\t]*\\2\\3*[ \\t]*\\r?$(?![^\\r\\n]))'),
         'on:begin': (m) => {
-            Object.assign(codeFence(m), { indent: m[1] + ' '.repeat(width), run: m[2], exact: true });
+            Object.assign(docState(m), { indent: m[1] + ' '.repeat(width), run: m[2], exact: true });
         },
         endScope: 'keyword',
         end: /^(?<![^\r\n])([ \t]*)(`{3,}|~{3,})[ \t]*\r?$(?![^\r\n])/,
-        'on:end': (m, resp) => {
-            if (!closesFence(m)) resp.ignoreMatch();
-        },
+        'on:end': endCodeFence,
         contains: [...FENCE_INFO, ...FENCE_BODIES],
         relevance: 10,
     });
@@ -3934,23 +3934,36 @@ function isolateResumeMatchers(mode) {
      * `ignoreMatch()`, because highlight.js resumes an ignored scan at a wrong
      * rule once a mode has resumed from more than one place.
      *
-     * The stack is kept per document (`docState`), because a mode's `data`
-     * outlives one highlight call and a sub-language call highlights a second
-     * document in the middle of the first.
+     * The stack and the open code fence are kept per document (`docState`),
+     * because a mode's `data` outlives one highlight call and a sub-language
+     * call highlights a second document in the middle of the first.
      */
-    const docState = (store, m) => {
-        store.docs ??= new Map();
-        let state = store.docs.get(m.input);
+    const DOCS = new Map();
+    const docState = (m) => {
+        let state = DOCS.get(m.input);
         if (!state || m.index < state.at) {
-            state = { at: m.index, stack: [], closed: null };
-            store.docs.set(m.input, state);
-            // A few documents at once: the outer one and its sub-languages.
-            if (store.docs.size > 4) store.docs.delete(store.docs.keys().next().value);
+            state = { at: m.index, stack: [], closed: null, embeds: false };
+            DOCS.set(m.input, state);
+            releaseDocs(m.input);
         }
         state.at = m.index;
         return state;
     };
-    const COLON_FENCES = {};
+    // Keeps four documents, the oldest going first, plus every document that waits
+    // for the body it embeds: those enclose the `current` one, so they are longer.
+    const releaseDocs = (current) => {
+        if (DOCS.size <= 4) return;
+        for (const [input, state] of DOCS) {
+            if (input === current || (state.embeds && input.length > current.length)) continue;
+            DOCS.delete(input);
+            if (DOCS.size <= 4) return;
+        }
+    };
+    // At the closer the body has been highlighted, and so has every document in it.
+    const bodyDone = (m) => {
+        docState(m).embeds = false;
+        releaseDocs(m.input);
+    };
     const BARE_COLON_FENCE = /^\uFEFF?[ \t]*:{3,}[ \t]*$(?![^\r\n])/;
     const colonFenceKind = (line) => {
         if (/^\uFEFF?[ \t]*:{3,} +figure[ \t]*$(?![^\r\n])/.test(line)) return 'figure';
@@ -3958,10 +3971,10 @@ function isolateResumeMatchers(mode) {
         return 'div';
     };
     const openColonFence = (m, resp, kind = colonFenceKind(m[0])) => {
-        docState(COLON_FENCES, m).stack.push({ width: m[1].length, kind, mode: true });
+        docState(m).stack.push({ width: m[1].length, kind, mode: true });
     };
     const closeColonFence = (m, resp) => {
-        const state = docState(COLON_FENCES, m);
+        const state = docState(m);
         const top = state.stack[state.stack.length - 1];
         if (!top || top.width !== m[1].length) {
             resp.ignoreMatch();
@@ -3983,13 +3996,14 @@ function isolateResumeMatchers(mode) {
             + '(?=(?: ?(?:' + CODE_FENCE_INFO + '|' + RAW_FENCE_INFO + '))?[ \\t]*$(?![^\\r\\n]))',
         ),
         'on:begin': (m) => {
-            Object.assign(codeFence(m), { indent: '', run: m[1] });
+            Object.assign(docState(m), { indent: '', run: m[1] });
         },
         end: /^(?<![^\r\n])([ \t]*)(`{3,}|~{3,})[ \t]*$(?![^\r\n])/,
         returnEnd: true,
         'on:end': (m, resp) => {
-            const open = codeFence(m);
+            const open = docState(m);
             if (m[2][0] !== open.run[0] || m[2].length < open.run.length) resp.ignoreMatch();
+            else bodyDone(m);
         },
         // Left in place by `returnEnd`, the closer is taken here, so it cannot open a fence.
         starts: {
@@ -4092,7 +4106,7 @@ function isolateResumeMatchers(mode) {
         className: 'keyword',
         begin: BARE_DIV_BLOCK.begin,
         'on:begin': (m) => {
-            const state = docState(COLON_FENCES, m);
+            const state = docState(m);
             const top = state.stack[state.stack.length - 1];
             BARE_FENCE_LINE.endsParent = false;
             // A figure group's closer keeps the group's own scope.
@@ -4594,7 +4608,7 @@ function isolateResumeMatchers(mode) {
             if (SOLE_IMAGE.test(input.slice(first, end).replace(/\r(?=\n|$)/g, ''))) return true;
         }
         if (BARE_COLON_FENCE.test(line)) {
-            const closed = COLON_FENCES.docs?.get(input)?.closed;
+            const closed = DOCS.get(input)?.closed;
             return closed?.at === host && closed.kind !== 'div';
         }
         if (!QUOTE_LINE.test(line)) return false;
