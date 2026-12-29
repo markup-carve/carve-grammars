@@ -19,6 +19,82 @@ function wrapsOf(cell, path) {
     return wraps;
 }
 
+const PROBE = [{ type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: [{ type: 'table_row', children: [
+    { type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children: [{ type: 'text', value: 'a' }, { type: 'hard_break' }, { type: 'text', value: 'b' }] }] },
+] }] }] }];
+
+/** Whether the writer of `engine` spells a line break in a cell without a layout. Such an engine reads no space behind the break, an older one does (C2-B-184). */
+function writesCellBreaks(engine, astVersion) {
+    try {
+        engine.write({ type: 'document', astVersion, children: structuredClone(PROBE) });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** A line feed with the whitespace around it. */
+export const LINE_FEEDS = /(?<![ \t])[ \t]*\n[ \t\n]*/g;
+
+const cellLines = (node) => (node.type === 'cell_paragraph' ? [node] : (node.children ?? []).flatMap(cellLines));
+
+/** A table with a line break in a cell is written with pipes, where a line feed in text, code or an alt text is a space. */
+function flattenLines(node) {
+    const key = { text: 'value', code: 'value', image: 'alt' }[node.type];
+    if (typeof node[key] === 'string') node[key] = node[key].replace(LINE_FEEDS, ' ');
+    (Array.isArray(node.children) ? node.children : []).forEach(flattenLines);
+}
+
+// A lone carriage return is content (C2-B-010).
+const LEADING_SPACE = /^(?:[ \t\n]|\r\n)+/;
+export const blankText = (node) => node.type === 'text' && node.value.replace(LEADING_SPACE, '') === '';
+
+/**
+ * Gives the content behind each hard break in the cells of `tree` the form its continuation row reads back as in
+ * `engine`: with one space before it, or none. Spaces at the edges of such a cell go. Returns whether the writer needs a layout for these breaks.
+ */
+export function fitCellBreaks(tree, engine) {
+    // Asked only for a tree with such a break.
+    let joined;
+    const visit = (node) => {
+        if (node === null || typeof node !== 'object' || !Array.isArray(node.children)) return;
+        if (node.type !== 'cell_paragraph') {
+            if (node.type === 'table') {
+                const lines = cellLines(node);
+                if (lines.some(({ children }) => children?.some((child) => child.type === 'hard_break'))) lines.forEach(flattenLines);
+            }
+            node.children.forEach(visit);
+            return;
+        }
+        if (!node.children.some((child) => child.type === 'hard_break')) return;
+        const last = node.children.findLastIndex((child) => !blankText(child));
+        const out = [];
+        let behind = false;
+        // Spaces alone are no content, so those at the end get no row.
+        for (const child of node.children.slice(0, last + 1)) {
+            let next = child;
+            // Neither the cell nor a row starts with a space of its own.
+            if (child.type === 'text' && (behind || out.length === 0)) {
+                const value = child.value.replace(LEADING_SPACE, '');
+                if (value === '') continue;
+                if (value !== child.value) next = { ...child, value };
+            }
+            if (behind) {
+                joined ??= !writesCellBreaks(engine, tree.astVersion);
+                if (joined && next.type === 'text') next = { ...next, value: ` ${next.value}` };
+                else if (joined) out.push({ type: 'text', value: ' ' });
+            }
+            out.push(next);
+            behind = next.type === 'hard_break';
+        }
+        const end = out[out.length - 1];
+        if (end.type === 'text' && /[ \t]$/.test(end.value)) out[out.length - 1] = { ...end, value: end.value.replace(/[ \t]+$/, '') };
+        node.children = out;
+    };
+    visit(tree);
+    return joined === true;
+}
+
 /** Layout entries for the line breaks in the cells of the pipe tables in `children`. `formats` names the CSV and TSV tables. */
 export function cellBreakEntries(children, formats) {
     const entries = [];

@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Improvements
+
+- Tiptap kit: Shift+Enter in a table cell adds a line break, and `setHardBreak` does the same. A save writes it as a continuation row. Both were refused before. (markup-carve/carve#8724)
+
 ### Fixes
 
 - Tiptap kit: editing an item of a nested numbered list keeps its number (`01.`) and the untouched blocks when a quote follows the list.
