@@ -47,6 +47,7 @@ const opaque = ({ guard, scan }) => ({
     longCode: scan.includes('``('),
     escape: scan.includes('\\\\') && !scan.includes('{1,4096}'),
     span: /\{1,4096\}|\{0,512\}\?\\\*\\\}/.test(scan),
+    whole: /\{1,4096\}|\{0,512\}\?\\\*\\\}/.test(scan),
     // The scan for a glued attribute block reads links as text.
     link: scan.includes('\\]\\(') && !guard.endsWith('\\*\\{)'),
     group: scan.includes('\\]\\(') && !guard.endsWith('\\*\\{)'),
@@ -85,11 +86,12 @@ const pieces = {
     escape: () => pick(['\\a', '\\{%', '\\{#', '\\`']).repeat(repeats()),
     span: () => `{*c${pick(['x*y ', ' *b', '*b ', 'x*y', 'a ']).repeat(repeats())}c*}`,
     group: () => pick(['[*b*](u) ', '{*b*} ', '[a](u) ', '{.a} ', '<a> ']).repeat(repeats()),
+    whole: () => pick(['{*b*} ', '{*b*}', '{**} ', '{*b c*} ']).repeat(repeats()),
     link: () => pick([(body) => `[${body}](u)`, (body) => `[${body}][r]`, (body) => `[a](${body})`, (body) => `{.a k="${body}"}`, (body) => `<${body.replaceAll(' ', '')}>`])(`c${pick(['*b ', ' *b', 'a ']).repeat(repeats())}c`),
 };
 const plain = ['a ', 'b ', ' ', 'c* ', 'c* ', 'd*', '*b ', ' *b', 'x*y ', 'e/ ', 'f* ', '/c ', '_', 'w*} ', 'e/}', 'g*{.x}', ' %% n', '*{.x}', '{_', '{/c ', '{*b*} ', '[t](u) ', '`c` ', '{*d ', '\\*x ', '\\{/c ', '*'];
 // Behind these every star counts, so they stand only in lines without repeats.
-const odd = ['*} ', '*}', '](u) ', '`', '%}', '{%', '{#', '#}', '{', '}', '\\', '*\u0301', '*\ufe0f\u20e3', 'c*\u0e31 ', 'x²', '*², ', '*_ '];
+const odd = ['*} ', '\\*} ', '{*d\\*} ', '{*\\*}', '{*\\\\*} ', '*}', '](u) ', '`', '%}', '{%', '{#', '#}', '{', '}', '\\', '*\u0301', '*\ufe0f\u20e3', 'c*\u0e31 ', 'x²', '*², ', '*_ '];
 const starts = ['a *b ', '*b ', 'a *b /c ', 'a *b {/c ', 'a *b {_c ', '*b =c ', '= a *b ', '*} ', '*b* {*', '*b {% c ', '*b {# c '];
 
 /** A line, and its opaque pieces. An opener inside one sees the rest of that piece as plain content, so it is not compared. */

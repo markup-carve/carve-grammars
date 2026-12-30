@@ -121,6 +121,8 @@ for (const count of [32, 80]) {
 }
 // A star in front of a combining mark closes, also in a comment (the keycap `*`).
 assert.ok(!oniguruma('*b /c {% c*\ufe0f\u20e3 %} d/\n').some((token) => token.scope.includes('markup.italic')));
+// An escaped star does not close a `{*`, and complete bold spans behind the end of a run do not count.
+for (const line of ['*b /c {*d\\*} e/', '*/{*\\*}/', `*b /c ${'{*b*} '.repeat(40)}d* e/`]) assert.ok(!oniguruma(`${line}\n`).some((token) => token.scope.includes('markup.italic')), line);
 // Complete bold links and spans in front of a mid-word star do not count either.
 for (const run of ['[*b*](u) ', '{*b*} ']) assert.equal(bold(`a *b ${run.repeat(40)}c*d e* f\n`), run === '{*b*} ' ? 'b'.repeat(40) : bold(run.repeat(40)));
 console.log('TextMate repeated bold and comment openers: scopes unchanged');
