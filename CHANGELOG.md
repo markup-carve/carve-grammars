@@ -75,6 +75,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 ### Improvements
 
 - Tiptap kit: Shift+Enter in a table cell adds a line break, and `setHardBreak` does the same. A save writes it as a continuation row. Both were refused before. (#1230, markup-carve/carve#8724)
+- Tiptap kit: a `<br>` pasted into a table cell stays a line break where the row has room for it. It became a space before. A footnote or a span with an id pasted into a cell stays in one piece when it holds a line break. (#1200, markup-carve/carve#8724)
 - Tiptap kit: a CSV or TSV table whose cell holds a line feed is saved as a pipe table with a line break there. The line feed became a space before. (#1230)
 - highlight.js highlights plain text, code fences and nested lists with less work. (#1236, #1237)
 - Tested against Carve 0.2.4 and carve-js 0.2.4. (#1240)
