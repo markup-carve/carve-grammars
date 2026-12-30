@@ -5,11 +5,10 @@
 import * as History from '@tiptap/pm/history';
 import { Mark } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
-import { proseMirrorToTree } from './tree.js';
+import { ENDS_IN_WORD, proseMirrorToTree } from './tree.js';
 
 const isHistoryTransaction = Reflect.get(History, 'isHistoryTransaction') ?? ((tr) => Boolean(tr.getMeta('history$')));
 
-const WORD = /[\p{L}\p{N}]$/u;
 const extensionOf = (node) => node?.marks.find((mark) => mark.type.name === 'carveInlineExtension');
 const isExtensionAtom = (node) => node.type.name === 'carveInline' && node.attrs.carve?.type === 'inline_extension';
 const isSigilAtom = (node) => node.type.name === 'carveInline' && ['symbol', 'mention', 'tag'].includes(node.attrs.carve?.type);
@@ -17,10 +16,10 @@ const isBracedComment = (node) => node?.type === 'comment' && node.form === 'bra
 
 /** Whether the source of the tree node `node` ends in a character that a sigil cannot follow (C2-I-090, C2-I-129). */
 function endsInWord(node) {
-    if (node?.type === 'text') return WORD.test(node.value);
+    if (node?.type === 'text') return ENDS_IN_WORD.test(node.value);
     // Attributes end in a brace.
     if (node?.attrs !== undefined || node?.lang !== undefined) return false;
-    return node?.type === 'symbol' || (node?.type === 'mention' && WORD.test(node.target)) || (node?.type === 'tag' && WORD.test(node.name));
+    return node?.type === 'symbol' || (node?.type === 'mention' && ENDS_IN_WORD.test(node.target)) || (node?.type === 'tag' && ENDS_IN_WORD.test(node.name));
 }
 
 /**
@@ -107,7 +106,7 @@ function joinedAtoms(block) {
         const data = node.attrs.carve;
         if (node.type.name === 'carveInline' && isBracedComment(data)) return;
         if (isSigilAtom(node) && previous !== null && Mark.sameSet(previous.marks, node.marks)
-            && (previous.isText ? WORD.test(previous.text) : previous.type.name === 'carveInline' && previous.attrs.carve?.type !== 'symbol' && endsInWord(previous.attrs.carve))) joined.push({ after, offset });
+            && (previous.isText ? ENDS_IN_WORD.test(previous.text) : previous.type.name === 'carveInline' && previous.attrs.carve?.type !== 'symbol' && endsInWord(previous.attrs.carve))) joined.push({ after, offset });
         previous = node;
         after = offset + node.nodeSize;
     });
