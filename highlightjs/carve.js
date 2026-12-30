@@ -4940,9 +4940,16 @@ function isolateResumeMatchers(mode) {
     const ROW_ATTRS = '(?: ?' + OPENER_ATTR_RUN.split('[^').join('[^`') + ')?';
     const ROW_COMMENT = ROW_ATTRS + /[ \t]+%%(?![^|\r\n]*\|)(?:[^`\r\n]*|(?<!`[^\r\n]*)[^\r\n]*)/.source;
     const ROW_END = '(?:(?:' + /[ \t]*\{[^}\n]*\}/.source + '|' + ROW_ATTRS + ')[ \\t]*|' + ROW_COMMENT + ')$(?![^\\r\\n])';
-    // In a cell, where an unescaped pipe ends the cell before its attributes are read (C2-B-169).
-    // A pipe in code ends no cell.
-    const CELL_ATTR_ITEM = STRICT_ATTR_ITEM.replace(/\(\?:\[\^(["'])\\\\\\n\]/g, '(?:`[^`|\\n$1]*\\|[^`\\n$1]*`|[^$1\\\\\\n|]');
+    // In a cell, where an unescaped pipe outside code ends the cell before its attributes are read (C2-B-169).
+    const cellValue = (quote) => {
+        const code = '(?:`(?!`)[^`\\n' + quote + ']*`(?!`)|``(?!`)(?:[^`\\n' + quote + ']|`(?!`))*``(?!`))';
+        return quote + '(?:' + code + '|(?!' + code + ')`+(?!`)|\\\\.|[^`|\\\\\\n' + quote + '])*' + quote;
+    };
+    const CELL_ATTR_ITEM = STRICT_ATTR_ITEM
+        .replace(/"\(.*?\)\*"/, () => cellValue('"'))
+        .replace(/'\(.*?\)\*'/, () => cellValue("'"));
+    const CELL_ATTRS = '[ \\t]*' + CELL_ATTR_ITEM + '(?:[ \\t]+' + CELL_ATTR_ITEM + ')*[ \\t]*\\}';
+    const CELL_BLOCKS_BEHIND = '(?:\\{' + CELL_ATTRS + ')*';
     const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;
     const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
     // A row on a quote line or a list marker line, whose prefix belongs to the modes before it.
@@ -4991,12 +4998,12 @@ function isolateResumeMatchers(mode) {
                 beginScope: { 1: 'table-boundary', 2: 'table-header', 3: 'table-alignment' },
             },
             { begin: [/\|/, /=(?= |\{)/], beginScope: { 1: 'table-boundary', 2: 'table-header' } },
-            // Braced cell alignment leads the cell's attribute block (C2-B-182).
+            // Braced cell alignment leads the cell's attribute blocks (C2-B-171, C2-B-182).
             {
-                begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~](?:[\^~v]|(?![\^~v]))|\?[\^~v])/, new RegExp('(?:' + /(?:[ \t]+(?::[\w-]*|[.#]?[\w-]+(?:=(?:"(?:`[^`|\n"]*\|[^`\n"]*`|\\.|[^"\\\n|]){0,256}"|'(?:`[^`|\n']*\|[^`\n']*`|\\.|[^'\\\n|]){0,256}'|[^\s"'{}|\\]{1,256}))?))*/.source + '|[ \\t]*' + CELL_ATTR_ITEM + '(?:[ \\t]+' + CELL_ATTR_ITEM + ')*)[ \\t]*\\}')],
+                begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~](?:[\^~v]|(?![\^~v]))|\?[\^~v])/, new RegExp('(?:' + CELL_ATTRS + '|[ \\t]*\\})' + CELL_BLOCKS_BEHIND)],
                 beginScope: { 1: 'attr', 2: 'table-alignment', 3: 'attr' },
             },
-            { className: 'attr', begin: new RegExp(/(?<=(?<!\\)(?:\\\\)*\|=?)\{[ \t]*/.source + CELL_ATTR_ITEM + '(?:[ \\t]+' + CELL_ATTR_ITEM + ')*[ \\t]*\\}') },
+            { className: 'attr', begin: new RegExp(/(?<=(?<!\\)(?:\\\\)*\|=?)\{/.source + CELL_ATTRS + CELL_BLOCKS_BEHIND) },
             { className: 'table-span', begin: /(?<=(?<!\\)(?:\\\\)*\|)[ \t]*[<^](?=[ \t]*\|)/, 'on:begin': tableSpan },
             { className: 'table-alignment', begin: /(?<=\|)(?:[<~>](?:[\^~v])?|\?[\^~v])(?= |\{)/ },
             { className: 'table-boundary', begin: new RegExp('\\|(?!' + ROW_END + ')(?=[^\\n]*\\|' + ROW_END + ')') },
