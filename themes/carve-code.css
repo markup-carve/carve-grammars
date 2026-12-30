@@ -50,3 +50,9 @@
 :where(.language-carve, .language-crv) .hljs-code > .hljs-keyword { color: var(--carve-syntax-muted); }
 :where(.language-carve, .language-crv) .token.code-block > .token.language,
 :where(.language-carve, .language-crv) .hljs-code > .hljs-title { color: var(--carve-syntax-language); }
+:where(code.language-carve, code.language-crv, .language-carve > code, .language-crv > code) .hljs-link:where(:not(span[class^="language-"] *)),
+:where(.language-carve, .language-crv) .token.code { color: var(--carve-syntax-language); }
+:where(code.language-carve, code.language-crv, .language-carve > code, .language-crv > code) .hljs-function:where(:not(span[class^="language-"] *)),
+:where(code.language-carve, code.language-crv, .language-carve > code, .language-crv > code) > .hljs-punctuation { color: var(--carve-syntax-definition); }
+:where(.language-carve, .language-crv) .token.letter-list-marker { color: var(--carve-syntax-list); font-weight: 700; }
+:where(.language-carve, .language-crv) .token.underline { text-decoration: underline; }
