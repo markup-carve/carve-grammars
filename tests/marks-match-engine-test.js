@@ -11,7 +11,7 @@ const kinds = {
 };
 // [kind, source, the text that carries the mark, grammars known to differ]
 const cases = [
-    ...['|= h |=< |', '|= h |=<|', '|= h |= < |', '|= h |={.x} < |', '| a |{.x} < |', '| a | < |', ...['{*x*}', '{^x^}', '{~x~}', '{_x_}', '{123}', '{}', '{x=1}', '{>}', '{> .c}', '{^ .c}', '{.a}{.b}'].map((block) => `| a |${block} < |`),
+    ...['|= h |=< |', '|= h |=<|', '|= h |= < |', '|= h |={.x} < |', '| a |{.x} < |', '| a | < |', ...['{*x*}', '{^x^}', '{~x~}', '{_x_}', '{123}', '{}', '{x=1}', '{>}', '{> .c}', '{^ .c}', '{.a}{.b}', '{> .c }{ .d }', '{.a}{>}', '{_key=x}', '{_x}', '{.-foo}', '{:abcdefghi}'].map((block) => `| a |${block} < |`),
         '|=< |= a |', '|= < |= a |', '|={.x} < |= a |', '| < | a |']
         .map((source) => ['span', source, '<']),
     ...['|= a |\n|= ^ |', '|= a |\n|={.x} ^ |', '| a |\n| ^ |', '|= a |\n|=^ |', '|=^ |', '| ^ | b |', '| ^ |{k=a|b}'].map((source) => ['span', source, '^']),
@@ -20,7 +20,7 @@ const cases = [
     ['box', 'A.  [x] a', 'x'], ['box', 'A. [x] a', 'x'], ['box', '> A.  [x] a', 'x'], ['box', 'A.{.c}  [x] a', 'x', ['textmate', 'compact']],
     ['box', '- a [x] b', 'x'], ['box', '- a\n  [x] b', 'x'],
     ...['{table}\n{{ a.csv @code:csv }}', '{{ a.csv @code:csv }}', '{{ a @code }}', '{{ a @code }}\n%% c', '{{ a.png }}', '{{ a @codex }}', '{{ a @Code }}', '{table}\n{{ a.csv }}',
-        '{{ a @code }}\n', 'text\n{{ a @code }}', '{{ “a@code.js” }}', '{{ “a @code” }}', '{{ "a @code" }}', '{{ “a b” @code }}'].map((source) => ['caption', `${source}\n^ Cap`, 'Cap']),
+        '{{ a @code }}\n', 'text\n{{ a @code }}', '{{ “a@code.js” }}', '{{ “a @code” }}', '{{ "a @code" }}', '{{ “a b” @code }}', '{{ a@code }}', '{{ a #r@code }}', '{{ a @k:"@code" }}'].map((source) => ['caption', `${source}\n^ Cap`, 'Cap']),
     ['caption', '::: note\n{{ a.csv }}\n^ Cap\n:::', 'Cap'], ...['', ' ', '  '].map((indent) => ['caption', `- {{ a @code }}\n${indent}^ Cap`, 'Cap']),
     ...['> = A', '> > = A', '> # A', '> > > = A'].map((source) => ['heading', source, source.at(-3)]),
 ];
@@ -58,16 +58,18 @@ for (const source of ['a `code`, b\n\nand `<b>`{=html} c', 'a `code`, b `<b>`{=h
     has('prism', source, '<b>', /raw-inline/);
 }
 
-for (const before of ['%% a ` b\n\n', '%% a ` b\n', '# a ` b\n', 'a {% ` %} ', 'a %% ` b\n', '```\na ` b\n```\n', '| a ` b |\n\n', '``a` b`` ', 'a \\` ']) {
+for (const before of ['%% a ` b\n\n', '%% a ` b\n', '# a ` b\n', 'a {% ` %} ', 'a %% ` b\n', '```\na ` b\n```\n', '| a ` b |\n\n', '``a` b`` ', '- a ` b\n\n', 'a \\` ']) {
     has('prism', `${before}\`<b>\`{=html} c`, '<b>', /raw-inline/);
 }
 
+for (const source of ['hello `abc\nword. <b>`{=html}', 'a `b\n- <b>`{=html}', 'a `b\n| x <b>`{=html}', '- a `b\n  <b>`{=html}', '> a `b\n> <b>`{=html}']) has('prism', source, '<b>', /raw-inline/);
+
 const shapes = [
-    ['- ', 'a'], ['1. - ', 'a'], ['-{.c} ', 'a'], ['`a` ', '`b`{=html}'], ['`a ', 'b'], ['`a`{=html} ', 'b'], ['{% ', 'b'], ['| a |{.x} < ', '|'], ['{{ a @code }}\n', '^ Cap'], ['{{ a }}\n', '^ Cap'], ['|= < ', '|'], ['| a ', '| {.x}'], ['> ', '= A'],
+    ['- ', 'a'], ['1. - ', 'a'], ['-{.c} ', 'a'], ['`a` ', '`b`{=html}'], ['`a ', 'b'], ['`a`{=html} ', 'b'], ['{% ', 'b'], ['| a |{.x} < ', '|'], ['{.x }', ' < |'], ['{{ a @code }}\n', '^ Cap'], ['{{ a }}\n', '^ Cap'], ['|= < ', '|'], ['| a ', '| {.x}'], ['> ', '= A'],
 ];
 for (const name of ['prism', 'highlightjs', 'textmate']) {
     for (const [unit, end] of shapes) {
-        const ratio = growth(name, (size) => unit.repeat(size) + end, 60);
+        const ratio = growth(name, (size) => (end === ' < |' ? '| a | text' : '') + unit.repeat(size) + end, 60);
         assert.ok(ratio < 5, `${name}: ${JSON.stringify(unit)} grows ${ratio.toFixed(1)} times faster than the text`);
     }
 }

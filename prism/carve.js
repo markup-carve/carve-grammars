@@ -120,8 +120,9 @@
     var gluedAttrBlock =
         '(?=\\{\\s*(?:' + attrItem + '(?:\\s+' + attrItem + ')*\\s*)?\\}[ \\t]+[^ \\t\\r\\n])';
     var gluedAttrRun = '\\{\\s*(?:' + attrItem + '(?:\\s+' + attrItem + ')*\\s*)?\\}';
-    // The blocks between a cell's pipe and its content: attributes, an alignment sign in front of them.
-    var cellBlocks = '(?:\\{(?:[<>~][\\^~v]?|\\?[\\^~v])?(?:[ \\t]*(?!_[^=}]*[ }])' + attrItem + '(?:[ \\t]+' + attrItem + ')*)?[ \\t]*(?<!\\{)\\})*';
+    // The blocks between a cell's pipe and its content; only the first may start with an alignment sign.
+    var cellAttrs = cellAttrItem + '(?:[ \\t]+' + cellAttrItem + ')*';
+    var cellBlocks = '(?:\\{(?!\\})(?:[<>~][\\^~v]?|\\?[\\^~v])?(?:[ \\t]*' + cellAttrs + ')?[ \\t]*\\}(?:\\{[ \\t]*' + cellAttrs + '[ \\t]*\\})*)?';
     // BALANCED BRACKET TEXT - the body of a link label, an image alt text and a
     // bracketed span.
     //
@@ -890,9 +891,11 @@
     function rawInlineMatcher() {
         var span = /(?<!`)(`{1,16})(?!`)(?:(?!(?<!`)\1(?!`))[^`]|(?!(?<!`)\1(?!`))`){1,4096}?(?<!`)\1(?!`)/.source;
         var format = '(\\{=[A-Za-z_][\\w-]*\\})';
-        var run = RegExp('\\\\[^\\r\\n]|\\{%(?:[^%]|%(?!\\})){0,4096}%\\}|(?<=[ \\t])%%[^\\r\\n]*|' + span + format + '?|`+', 'g');
-        var alone = /^\uFEFF?[ \t]*(?:$|`{3}|%%|:{3}|\||(?:#{1,6}|={1,6}|::?|\^) )/;
-        var item = /^\uFEFF?[ \t]*(?:>[ \t]?)*(?:[-*]|\d+[.)]|[A-Za-z]+[.)]) /;
+        var run = RegExp('\\\\[^\\r\\n]|\\{%(?:[^%]|%(?!\\})){0,4096}%\\}|(?<!\\S)%%[^\\r\\n]*|' + span.replace('(?<!`)', '') + format + '?|`+', 'g');
+        // Lines that end a paragraph, blocks of one line that do not, and item markers.
+        var boundary = /^(?:$|`{3}|%{3}|:{3}|\|.*\||\*{3,}$)/;
+        var header = /^(?:#{1,6}|={1,6}|::?|\^) /;
+        var item = /^(?:[-*]|\d+[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)[.)]) /;
         var memo = { text: null, found: [] };
         var collect = function (text) {
             var found = [];
@@ -902,12 +905,16 @@
                 if (part.includes('`{=')) for (var m of part.matchAll(run)) if (m[2]) found.push(Object.assign(m, { index: m.index + block, input: text }));
                 block = end;
             };
-            var single = false;
+            // What the block above is: nothing open, a list item or a paragraph.
+            var open = '';
             for (var line of text.matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)) {
-                var content = line[0].replace(/[\r\n]+$/, '');
-                var own = alone.test(content);
-                if (own || single || item.test(content)) walk(line.index);
-                single = own;
+                var content = line[0].replace(/^\uFEFF?[ \t]*(?:>[ \t]*)*/, '').replace(/(?<![ \t])[ \t]*[\r\n]*$/, '');
+                var ends = boundary.test(content);
+                var marker = open !== 'paragraph' && item.test(content);
+                if (ends || !open || marker) walk(line.index);
+                if (ends || (!open && header.test(content))) open = '';
+                else if (marker) open = 'item';
+                else open = open || 'paragraph';
             }
             walk(text.length);
             return found;
@@ -5305,7 +5312,7 @@ if (Prism?.languages.carve) {
             if (!host.startsWith('{{ ')) return false;
             // A caption of an item's include is indented.
             if (host !== line && !/^[ \t]/.test(source.slice(start, start + 1))) return true;
-            const options = host.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ ]*)/, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
+            const options = host.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
             return !INCLUDE_LINE.test(host) || !/@code(?![\w-])/.test(options) || headingInParagraph(source, at);
         });
         const lazyPattern = (candidate) => {
@@ -5362,7 +5369,7 @@ if (Prism?.languages.carve) {
     {
         const carve = Prism.languages.carve;
         const own = /^(?:table-|row-|attributes|code$|escape$)/;
-        const crossesCell = (text) => [...text.matchAll(/\\[^]|(?<!`)(`+)(?!`)(?:[^`]|(?<!`)(?!\1(?!`))`+)*?(?<!`)\1(?!`)|\|/g)].some(([part]) => part === '|');
+        const crossesCell = (text) => [...text.matchAll(/\\[^]|(`+)(?!`)(?:[^`]|(?<!`)(?!\1(?!`))`+)*?(?<!`)\1(?!`)|`+|\|/g)].some(([part]) => part === '|');
         for (const table of [].concat(carve.table, carve['table-continuation'])) {
             for (const [name, entry] of Object.entries(table.inside)) {
                 if (own.test(name)) continue;

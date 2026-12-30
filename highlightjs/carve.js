@@ -4962,6 +4962,9 @@ function isolateResumeMatchers(mode) {
     const ROW_COMMENT = ROW_ATTRS + /[ \t]+%%(?![^|\r\n]*\|)(?:[^`\r\n]*|(?<!`[^\r\n]*)[^\r\n]*)/.source;
     const ROW_END = '(?:(?:' + /[ \t]*\{[^}\n]*\}/.source + '|' + ROW_ATTRS + ')[ \\t]*|' + ROW_COMMENT + ')$(?![^\\r\\n])';
     const CELL_ATTRS = '[ \\t]*' + STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*[ \\t]*\\}';
+    // The blocks between a cell's pipe and its content; only the first may start with an alignment sign.
+    const CELL_ITEMS = STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*';
+    const CELL_BLOCKS = '(?:\\{(?!\\})(?:[<>~][\\^~v]?|\\?[\\^~v])?(?:[ \\t]*' + CELL_ITEMS + ')?[ \\t]*\\}(?:\\{[ \\t]*' + CELL_ITEMS + '[ \\t]*\\})*)?';
     const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;
     const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
     // A row on a quote line or a list marker line, whose prefix belongs to the modes before it.
@@ -5035,7 +5038,7 @@ function isolateResumeMatchers(mode) {
             },
             { className: 'attr', begin: new RegExp(/(?<=(?<!\\)(?:\\\\)*\|=?)\{/.source + CELL_ATTRS), 'on:begin': cellBlockBegin(false) },
             { className: 'attr', begin: new RegExp('(?<=\\})\\{' + CELL_ATTRS), 'on:begin': cellBlockBegin(true) },
-            { className: 'table-span', begin: new RegExp('(?<=(?<!\\\\)(?:\\\\\\\\)*\\|=?(?:\\{(?:[<>~][\\^~v]?|\\?[\\^~v]|(?=' + CELL_ATTRS + '))(?:' + CELL_ATTRS.slice(0, -2) + ')?[ \\t]*\\})*)[ \\t]*[<^](?=[ \\t]*\\|)'), 'on:begin': tableSpan },
+            { className: 'table-span', begin: new RegExp('(?=[ \\t<^])(?<=(?<!\\\\)(?:\\\\\\\\)*\\|=?' + CELL_BLOCKS + ')[ \\t]*[<^](?=[ \\t]*\\|)'), 'on:begin': tableSpan },
             { className: 'table-alignment', begin: /(?<=\|)(?:[<~>](?:[\^~v])?|\?[\^~v])(?= |\{)/ },
             { className: 'table-boundary', begin: new RegExp('\\|(?!' + ROW_END + ')(?=[^\\n]*\\|' + ROW_END + ')') },
         ],
@@ -5108,7 +5111,7 @@ function isolateResumeMatchers(mode) {
             } else if (commented && quoteAboveIsText(input, nextLineStart(input, lineEndFrom(input, host)))) return false;
             // C2-B-147: a code include takes a caption, but only one right below it.
             const include = line.replace(/^\uFEFF?[ \t]*(?:(?:[-*]|\d{1,9}[.)]) +)?/, '');
-            const options = include.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ ]*)/, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
+            const options = include.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
             if (include.startsWith('{{ ') && /@code(?![\w-])/.test(options)) return (/^\uFEFF?[ \t]*\{/.test(line) || /^[ \t]/.test(input.slice(start, start + 1))) && shared.standaloneInclude(input, host, include);
         }
         if (TABLE_LINE.test(line) || BARE_CODE_FENCE_LINE.test(line)) return true;
@@ -5421,12 +5424,12 @@ function isolateResumeMatchers(mode) {
     // closer is not in the same cell is text.
     // One step inside a cell: an escape, a whole code span, a run that opens none, or a character.
     const cellStep = (group, not) => {
-        const span = (n) => '(`+)(?!`)(?:[^`\\n]|(?!\\' + n + '(?!`))`+(?!`)){1,512}?\\' + n + '(?!`)';
-        return '(?:\\\\.|(?<!`)' + span(group) + '|(?<!`)(?!' + span(group + 1) + ')`+(?!`)|[^\\\\\\n`|' + not + '])';
+        const span = (n) => '(`+)(?!`)(?:[^`\\n]|(?!\\' + n + '(?!`))`+(?!`)){1,4096}?\\' + n + '(?!`)';
+        return '(?:[^\\\\\\n`|' + not + ']|\\\\.|' + span(group) + '|(?!' + span(group + 1) + ')`+(?!`))';
     };
     const CELL_INLINE = [
-        { begin: new RegExp('([*/_~=])(?!' + cellStep(2, '') + '{0,1024}?(?<=\\S)\\1)'), relevance: 0 },
-        { begin: new RegExp('\\{(?=([*/_~=^,+\\-#%])(?!' + cellStep(2, '') + '{0,1024}?\\1\\}))'), relevance: 0 },
+        { begin: new RegExp('([*/_~=])(?!' + cellStep(2, '') + '{0,8192}?(?<=\\S)\\1)'), relevance: 0 },
+        { begin: new RegExp('\\{(?=([*/_~=^,+\\-#%])(?!' + cellStep(2, '') + '{0,8192}?\\1\\}))'), relevance: 0 },
         { begin: new RegExp('(?::[\\w-]+|!)?\\[(?=' + cellStep(1, '\\]') + '{0,512}\\|)'), relevance: 0 },
         ...LINE_INLINE.slice(2),
     ];
