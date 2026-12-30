@@ -18,6 +18,8 @@ const shapes = [
     ['|{a="``x|`y``"} b |', '{a="``x|`y``"}'], ['|{a="`"} b |', '{a="`"}'], ['|{a="`x`|`y`"} b |', ''], ['|{> a="`x`|`y`"} b |', ''],
     ['|{a="```x|y```"} b |', '{a="```x|y```"}'], ['|{a="``x`|y``"} b |', '{a="``x`|y``"}'],
     ['|{a="`x"}{b="`y|z`"} b |', '{a="`x"}'], ['| x }{.b} y |', ''],
+    ["|{k='\\``||`'} b |", "{k='\\``||`'}"],
+    ['|{a="`x"} b |{> b="y|z`"} c |', '{a="`x"}'], ['|{a="`x\u2028z|y`"} b |', '{a="`x\u2028z|y`"}'],
     ['|{> 123} b |', ''], ['|{> .x=y} b |', ''], ['|{123} b |', ''],
     ['| {.c} b |', ''], ['|{} b |', ''], ['|{!} b |', ''], ['|{a="x|y"} b |', ''], ['|{> a="x|y"} b |', ''], ['| a \\|{.c} b |', ''],
 ];
@@ -28,3 +30,5 @@ for (const [source, expected] of shapes) {
 }
 // The pipes of a cell whose quoted value holds one keep their scope.
 assert.equal(hljs.highlight('|{> a="x|y"} b |', { language: 'carve' }).value.match(/hljs-table-boundary/g).length, 3);
+// Backticks in the attributes of a list marker pair with none in the row.
+assert.match(hljs.highlight('-{a="`"} |{> b="`x|y`"} z |', { language: 'carve' }).value, /table-alignment">&gt;</);

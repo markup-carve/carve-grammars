@@ -582,8 +582,8 @@ function crlfLineEnds(grammar) {
 /*
  * C2-B-172, C2-B-173: a `^` cell joins the cell above it in the same table head
  * or body, unless a `<` joined that one to its neighbor. The reader returns the
- * row of the line at `start`, where `joined` holds the offsets of the `^` marks
- * that join, or null. Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ * row of the line at `start`, or null. Its `joined` holds the offsets of the `^`
+ * marks that join and its `pipes` those that start or end a cell. Keep this function identical in prism/carve.js and highlightjs/carve.js.
  */
 function spanRowReader() {
     const marker = '(?:[-*]|\\d+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})[.)]|\\.)(?:\\{[^{}]*\\})?(?= )(?: +\\[[ xX\\-_>\\/!?]\\](?= ))?';
@@ -604,20 +604,23 @@ function spanRowReader() {
         const first = prefix[0].length;
         const items = [...prefix[0].matchAll(markers)];
         const cells = [];
+        const pipes = new Set([start + first]);
         let from = first + 1;
-        for (const { 0: part, index } of line.matchAll(/\\.|(?<!`)(`+)(?!`)(?:.*?[^`])?\1(?!`)|`+|\|/g)) {
-            if (part !== '|' || index <= first) continue;
+        for (const { 0: part, index: offset } of line.slice(first).matchAll(/\\[^]|(`+)(?!`)(?:[^]*?[^`])?\1(?!`)|`+|\|/g)) {
+            const index = first + offset;
+            if (part !== '|' || !offset) continue;
             const text = line.slice(from, index);
             const [head, header] = cellHead.exec(text);
             const content = text.slice(head.length).trim();
             cells.push({ header, content, at: start + from + text.indexOf(content, head.length) });
+            pipes.add(start + index);
             from = index + 1;
             // A pipe in a value of the row's attributes ends no cell.
             if (/[ \t{%]/.test(line[from] ?? ' ') && rowEnd.test(line.slice(from))) break;
         }
         if (!cells.length || !rowEnd.test(line.slice(from))) return null;
         return {
-            cells, first, quotes: prefix[0].replace(markers, '').split('>').length, continues: line[first] === '+',
+            cells, pipes, first, quotes: prefix[0].replace(markers, '').split('>').length, continues: line[first] === '+',
             item: items.at(-1)?.index ?? -1, opensItem: items.length > 0, joined: new Set(), open: [],
         };
     };
@@ -4941,25 +4944,6 @@ function isolateResumeMatchers(mode) {
     const ROW_COMMENT = ROW_ATTRS + /[ \t]+%%(?![^|\r\n]*\|)(?:[^`\r\n]*|(?<!`[^\r\n]*)[^\r\n]*)/.source;
     const ROW_END = '(?:(?:' + /[ \t]*\{[^}\n]*\}/.source + '|' + ROW_ATTRS + ')[ \\t]*|' + ROW_COMMENT + ')$(?![^\\r\\n])';
     const CELL_ATTRS = '[ \\t]*' + STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*[ \\t]*\\}';
-    // An unescaped pipe outside code ends the cell before its attributes are read (C2-B-169).
-    let cellEndLine = { start: 0, end: -1 };
-    const holdsCellEnd = (m) => {
-        if (!m[0].includes('|')) return false;
-        if (m.input !== cellEndLine.input || m.index < cellEndLine.start || m.index > cellEndLine.end) {
-            const start = lineStartBefore(m.input, m.index);
-            const end = lineEndFrom(m.input, m.index);
-            const parts = m.input.slice(start, end).matchAll(/\\.|(?<!`)(`+)(?!`)(?:.*?[^`])?\1(?!`)|`+|\|/g);
-            cellEndLine = { input: m.input, start, end, pipes: new Set([...parts].filter(([part]) => part === '|').map(({ index }) => start + index)) };
-        }
-        for (let at = m[0].indexOf('|'); at >= 0; at = m[0].indexOf('|', at + 1)) if (cellEndLine.pipes.has(m.index + at)) return true;
-        return false;
-    };
-    // Where the last block at the start of a cell ended, as only a block glued to it is one too.
-    let cellBlock = {};
-    const cellBlockBegin = (glued) => (m, resp) => {
-        if ((glued && (m.input !== cellBlock.input || m.index !== cellBlock.end)) || holdsCellEnd(m)) resp.ignoreMatch();
-        else cellBlock = { input: m.input, end: m.index + m[0].length };
-    };
     const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;
     const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
     // A row on a quote line or a list marker line, whose prefix belongs to the modes before it.
@@ -4967,16 +4951,33 @@ function isolateResumeMatchers(mode) {
     const ROW_ON_MARKER_LINE = '(?=\\|)(?<=' + LIST_MARKER_BEFORE_BLOCK + ')';
     const readSpanRow = spanRowReader();
     let spanLine = { start: 0, end: -1 };
-    const tableSpan = (m) => {
+    const rowAt = (m) => {
         if (m.input !== spanLine.input || m.index < spanLine.start || m.index > spanLine.end) {
             const start = lineStartBefore(m.input, m.index);
             spanLine = { input: m.input, start, end: lineEndFrom(m.input, m.index), row: readSpanRow(m.input, start) };
         }
+        return spanLine.row;
+    };
+    const tableSpan = (m) => {
         const mark = m.index + m[0].length - 1;
-        const row = spanLine.row;
+        const row = rowAt(m);
         // A `<` in the first column joins nothing either.
         const text = row && (m[0].endsWith('^') ? !row.joined.has(mark) : row.cells[0].at === mark);
         m.rule.scope = text ? undefined : 'table-span';
+    };
+    // The attribute blocks at the start of a cell: the first one stands behind the pipe that opens the
+    // cell, each further one is glued to the block before it, and no pipe in them ends the cell (C2-B-169).
+    let cellBlock = {};
+    const cellBlockBegin = (glued) => (m, resp) => {
+        const { input, index, 0: block } = m;
+        const row = rowAt(m);
+        const opens = glued
+            ? input === cellBlock.input && index === cellBlock.end
+            : !row || row.pipes.has(input[index - 1] === '=' ? index - 2 : index - 1);
+        let at = row ? block.indexOf('|') : -1;
+        while (at >= 0 && !row.pipes.has(index + at)) at = block.indexOf('|', at + 1);
+        if (!opens || at >= 0) resp.ignoreMatch();
+        else cellBlock = { input, end: index + block.length };
     };
     const tableRow = (header, start = ROW_START) => ({
         begin: header
