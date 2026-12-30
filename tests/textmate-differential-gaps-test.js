@@ -95,9 +95,10 @@ check(has('[a]: /u\n', 'markup.underline.link.carve'), '/u', 'a definition with 
 }
 
 // Include captions.
-for (const include of ['{{ a.crv }}', '{{ a.crv @code }}', '{{ t.csv @code:csv }}']) {
+for (const include of ['{{ a.crv @code }}', '{{ t.csv @code:csv }}']) {
     check(has(`${include}\n^ Cap\n`, 'markup.caption.carve'), 'Cap', `caption below ${include}`);
 }
+check(has('{{ a.crv }}\n^ Cap\n', 'markup.caption.carve'), '', 'a caption below another include is text (C2-B-149)');
 check(has('{.x}\n^ Cap\n', 'markup.caption.carve'), '', 'a caption below an attribute line is text');
 
 // Terms on an item's marker line.

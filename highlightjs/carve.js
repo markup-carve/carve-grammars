@@ -456,7 +456,7 @@ function adaptGrammar(grammar, hljs, shared) {
         if (!isDefinition(mode)) dropNestedDefinitions(mode);
     }
     // C2-B-040: an uppercase marker with a dot needs two spaces, a lowercase one needs one.
-    const letterMarker = '(?:(?:[a-z]|[ivxlcdm]{2,9})\\.(?= \\S)|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?= {2}\\S))';
+    const letterMarker = '(?:(?:[a-z]|[ivxlcdm]{2,9})\\.(?=' + ATTRIBUTE_BLOCKS + '? \\S)|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?=' + ATTRIBUTE_BLOCKS + '? {2}\\S))';
     const listMarker = grammar.contains.find((mode) => mode?.className === 'bullet' && mode['on:begin']);
     const letterBullet = { className: 'bullet', begin: new RegExp(lineStart + letterMarker), 'on:begin': listMarker['on:begin'] };
     const equalsHeading = { ...hashHeading, begin: new RegExp(lineStart + '={1,6} +(?=\\S)') };
@@ -1237,7 +1237,8 @@ function isolateResumeMatchers(mode) {
     // The parts of C2-I-029 to C2-I-032: an unquoted value holds no pipe or backslash.
     const STRICT_ATTR_ITEM = /(?::(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[.#][\w-]+|[A-Za-z_][\w-]*=(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^\s"'\\|}]+)|[A-Za-z][\w-]*)/.source;
     // The glued attribute blocks that may end a code or div opener (C2-B-254).
-    const OPENER_ATTR_RUN = '(?:\\{[ \\t]*' + STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*[ \\t]*\\})+';
+    const STRICT_ATTR_BLOCK = '(?:\\{[ \\t]*' + STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*[ \\t]*\\})';
+    const OPENER_ATTR_RUN = STRICT_ATTR_BLOCK + '+';
     const OPENER_ATTR_TAIL = '(?= *' + OPENER_ATTR_RUN + '[ \\t]*$(?![^\\r\\n]))';
     // A valid block glued to no host is one literal atom (C2-I-035, C2-I-036).
     const ATTRIBUTE_UNATTACHED = {
@@ -1265,9 +1266,22 @@ function isolateResumeMatchers(mode) {
     // A lookbehind reads right to left, so a lookahead behind a dot scans the blanks
     // before the dot is checked: `(?<=\.)` fails first, or a run of spaces is quadratic.
     const GLUED_ATTR_RUN = '\\{\\s*(?:' + ATTR_ITEM + '(?:\\s+' + ATTR_ITEM + ')*\\s*)?\\}';
-    const MARKER_LINE_PREFIX = '(?:(?:[-*]|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\\)|(?:[a-z]|[ivxlcdm]{2,9})\\.'
-        + '|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?=(?:' + GLUED_ATTR_RUN + ')? {2})|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.))'
-        + '(?:' + GLUED_ATTR_RUN + ')? +(?:\\[[ xX\\-_>\\/!?]\\] +)?)+';
+    const LINE_MARKER = '(?:[-*]|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\\)|(?:[a-z]|[ivxlcdm]{2,9})\\.'
+        + '|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?=(?:' + GLUED_ATTR_RUN + ')? {2})|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.))';
+    const TASK_BOX = '\\[[ xX\\-_>\\/!?]\\]';
+    const MARKER_LINE_PREFIX = '(?:' + LINE_MARKER + '(?:' + GLUED_ATTR_RUN + ')? +(?:' + TASK_BOX + ' +)?)+';
+    // What follows the first marker of a line whose prefix is `line`: further markers, their
+    // attributes and a task box, one blank behind its marker or two behind an uppercase one with a dot.
+    const markersBehindMarker = (line, isText) => {
+        // A cap, since each marker reads the whole chain in front of it.
+        const chain = MARKER_LINE_PREFIX.slice(0, -1) + '{1,16}';
+        const mode = (scope, begin) => ({ begin: RegExp(begin), 'on:begin': (m) => { m.rule.scope = isText(m) ? undefined : scope; }, relevance: 0 });
+        return [
+            mode('bullet', '(?=[-*.\\dA-Za-z])(?<= )(?<=' + line + chain + ')' + LINE_MARKER + '(?:(?= )|' + GLUED_ATTR_BLOCK + ')(?![ \\t]*$(?![^\\r\\n]))'),
+            mode('bullet', '(?=\\[)(?<=[^ ] |(?<![A-Za-z])(?:[A-Z]|[IVXLCDM]{2,9})\\.(?:' + GLUED_ATTR_RUN + ')? {2})(?<!' + TASK_BOX + ' +)(?<=' + line + chain + ')' + TASK_BOX + '(?= +[^ \\t\\r\\n])'),
+            mode('attr', '(?=\\{)(?<=' + line + '(?:' + chain + ')?' + LINE_MARKER + ')' + GLUED_ATTR_RUN + '(?= +[^ \\t\\r\\n])'),
+        ];
+    };
     // BALANCED BRACKET TEXT - the body of a link label, an image alt text and a
     // bracketed span. See the long note on Prism's `bracketText`, which this
     // mirrors; the short version is that the spec closes a label at the
@@ -2204,7 +2218,7 @@ function isolateResumeMatchers(mode) {
     const LINK = {
         className: 'link',
         begin: new RegExp('\\[(?=' + BRACKET_TEXT + LINK_TAIL + ')'),
-        end: new RegExp(LINK_TAIL + '(?:\\{[^}]+\\})?'),
+        end: new RegExp(LINK_TAIL + STRICT_ATTR_BLOCK + '?'),
         relevance: 5,
     };
 
@@ -2226,7 +2240,7 @@ function isolateResumeMatchers(mode) {
     // Images: ![alt](url) with optional trailing attributes
     const IMAGE = {
         className: 'link',
-        begin: new RegExp('!\\[' + BRACKET_TEXT + LINK_TAIL + '(\\{[^}]+\\})?'),
+        begin: new RegExp('!\\[' + BRACKET_TEXT + LINK_TAIL + STRICT_ATTR_BLOCK + '?'),
         relevance: 5,
     };
 
@@ -2251,7 +2265,7 @@ function isolateResumeMatchers(mode) {
     const REFERENCE_LABEL = '(?:[^\\] \\t\\r\\n]|[ \\t](?!%%)|(?:\\r\\n?|\\n)(?![ \\t]*(?:(?:\\r\\n?|\\n)|$|`{3,}|:{3,}|%{3,}|%%|\\*{3,}[ \\t]*(?:(?:\\r\\n?|\\n)|$)|\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+%%[^\\r\\n]*)?[ \\t]*(?:(?:\\r\\n?|\\n)|$)))){0,512}';
     const REFERENCE_IMAGE = {
         className: 'link',
-        begin: new RegExp('!\\[' + BRACKET_TEXT + '\\]\\[(?![ \\t]+\\]|\\^|@)' + REFERENCE_LABEL + '\\](\\{[^}]+\\})?'),
+        begin: new RegExp('!\\[' + BRACKET_TEXT + '\\]\\[(?![ \\t]+\\]|\\^|@)' + REFERENCE_LABEL + '\\]' + STRICT_ATTR_BLOCK + '?'),
         relevance: 5,
     };
 
@@ -2259,7 +2273,7 @@ function isolateResumeMatchers(mode) {
     const REFERENCE_LINK = {
         className: 'link',
         begin: new RegExp('\\[(?=' + BRACKET_TEXT_NONEMPTY + '\\]\\[(?![ \\t\\n]+\\]|\\^|@)' + REFERENCE_LABEL + '\\])'),
-        end: new RegExp('\\]\\[(?![ \\t\\n]+\\]|\\^|@)' + REFERENCE_LABEL + '\\](?:\\{[^}]+\\})?'),
+        end: new RegExp('\\]\\[(?![ \\t\\n]+\\]|\\^|@)' + REFERENCE_LABEL + '\\]' + STRICT_ATTR_BLOCK + '?'),
         relevance: 5,
     };
 
@@ -2781,6 +2795,7 @@ function isolateResumeMatchers(mode) {
     const QUOTED = '(?<=(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*>(?: >)* )';
     const NO_EMPTY = '(?![ \\t]*$(?![^\\r\\n]))';
     BLOCKQUOTE.contains.push(
+        ...markersBehindMarker(QUOTED.slice(4, -1) + '[ \\t]*', (m) => quotedMarkerIsParagraphText(m)),
         { className: 'section', begin: RegExp('(?=[#=])' + QUOTED.slice(0, -1) + '(?:' + MARKER_LINE_PREFIX + ')?)(?:#{1,6}|={1,6})(?= )' + NO_EMPTY) },
         { className: 'bullet', begin: RegExp('(?=[-*])' + QUOTED + '[-*] \\[[ xX\\-_>\\/!?]\\](?= )' + NO_EMPTY), 'on:begin': (m) => { m.rule.scope = quotedMarkerIsParagraphText(m) ? undefined : 'bullet'; } },
         { className: 'bullet', begin: RegExp('(?=[-*])' + QUOTED + '(?:[-*] +)*[-*](?:(?= )|' + GLUED_ATTR_BLOCK + ')' + NO_EMPTY), 'on:begin': (m) => { m.rule.scope = quotedMarkerIsParagraphText(m) ? undefined : 'bullet'; } },
@@ -4964,7 +4979,7 @@ function isolateResumeMatchers(mode) {
         const mark = m.index + m[0].length - 1;
         const row = rowAt(m);
         // A `<` in the first column joins nothing either.
-        const text = row && (m[0].endsWith('^') ? !row.joined.has(mark) : row.cells[0].at === mark);
+        const text = !row || (m[0].endsWith('^') ? !row.joined.has(mark) : row.cells[0].at === mark);
         m.rule.scope = text ? undefined : 'table-span';
     };
     // The attribute blocks at the start of a cell: the first one stands behind the pipe that opens the
@@ -5019,7 +5034,7 @@ function isolateResumeMatchers(mode) {
             },
             { className: 'attr', begin: new RegExp(/(?<=(?<!\\)(?:\\\\)*\|=?)\{/.source + CELL_ATTRS), 'on:begin': cellBlockBegin(false) },
             { className: 'attr', begin: new RegExp('(?<=\\})\\{' + CELL_ATTRS), 'on:begin': cellBlockBegin(true) },
-            { className: 'table-span', begin: /(?<=(?<!\\)(?:\\\\)*\|)[ \t]*[<^](?=[ \t]*\|)/, 'on:begin': tableSpan },
+            { className: 'table-span', begin: /(?<=(?<!\\)(?:\\\\)*\|=?(?:\{[^{}\r\n]*\})*)[ \t]*[<^](?=[ \t]*\|)/, 'on:begin': tableSpan },
             { className: 'table-alignment', begin: /(?<=\|)(?:[<~>](?:[\^~v])?|\?[\^~v])(?= |\{)/ },
             { className: 'table-boundary', begin: new RegExp('\\|(?!' + ROW_END + ')(?=[^\\n]*\\|' + ROW_END + ')') },
         ],
@@ -5090,6 +5105,9 @@ function isolateResumeMatchers(mode) {
             if (!QUOTE_LINE.test(line)) {
                 if (continuesQuote(input, host)) return true;
             } else if (commented && quoteAboveIsText(input, nextLineStart(input, lineEndFrom(input, host)))) return false;
+            // C2-B-147: a code include takes a caption, but only one right below it.
+            const include = line.replace(/^\uFEFF?[ \t]*(?:(?:[-*]|\d{1,9}[.)]) +)?/, '');
+            if (include.startsWith('{{ ') && /@code(?![\w-])/.test(include.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ''))) return shared.standaloneInclude(input, host, include);
         }
         if (TABLE_LINE.test(line) || BARE_CODE_FENCE_LINE.test(line)) return true;
         // A display-math block is a paragraph holding that span alone.
@@ -5400,8 +5418,9 @@ function isolateResumeMatchers(mode) {
     // A TABLE CELL IS AN INLINE RUN that ends at its pipe, so an opener whose
     // closer is not in the same cell is text.
     const CELL_INLINE = [
-        { begin: /([*/_~=])(?!(?:\\.|[^\\\n|])*?(?<=\S)\1)/, relevance: 0 },
-        { begin: /\{(?=([*/_~=^,+\-#%])(?!(?:\\.|[^\\\n|])*?\1\}))/, relevance: 0 },
+        { begin: /([*/_~=])(?!(?:\\.|`[^`\n]*`|`(?![^`\n]*`)|[^\\\n`|])*?(?<=\S)\1)/, relevance: 0 },
+        { begin: /\{(?=([*/_~=^,+\-#%])(?!(?:\\.|`[^`\n]*`|`(?![^`\n]*`)|[^\\\n`|])*?\1\}))/, relevance: 0 },
+        { begin: /(?::[\w-]+|!)?\[(?=(?:\\.|`[^`\n]*`|`(?![^`\n]*`)|[^\\\n`\]|]){0,512}\|)/, relevance: 0 },
         ...LINE_INLINE.slice(2),
     ];
     for (const row of [TABLE_HEADER_ROW, TABLE_ROW, TABLE_CONTINUATION_ROW, ...ROWS_ON_MARKER_LINE, ...ROWS_IN_QUOTE]) {
@@ -5843,6 +5862,7 @@ function isolateResumeMatchers(mode) {
         TASK_LIST,         // Must be before LIST_BULLET
         LIST_BULLET,
         LIST_NUMBER,
+        ...markersBehindMarker('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*', (m) => markerIsParagraphText({ input: m.input, index: lineStartBefore(m.input, m.index) })),
         MARKER_LINE_CONTINUATION,
         DEFINITION_LIST_ENTRY,  // `:: term` / `:  definition` (carve-grammars#91)
         // A marker after a block inside the list (an item, a fence) ended the entry.
