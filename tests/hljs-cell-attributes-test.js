@@ -21,6 +21,7 @@ const shapes = [
     ["|{k='\\``||`'} b |", "{k='\\``||`'}"],
     ['|{a="`x"} b |{> b="y|z`"} c |', '{a="`x"}'], ['|{a="`x\u2028z|y`"} b |', '{a="`x\u2028z|y`"}'],
     ['|{> 123} b |', ''], ['|{> .x=y} b |', ''], ['|{123} b |', ''],
+    ['|{> a="x\\|y"} b |{k=a{b}', '{> a="x\\|y"}'],
     ['| {.c} b |', ''], ['|{} b |', ''], ['|{!} b |', ''], ['|{a="x|y"} b |', ''], ['|{> a="x|y"} b |', ''], ['| a \\|{.c} b |', ''],
 ];
 for (const [source, expected] of shapes) {
@@ -34,3 +35,8 @@ assert.equal(hljs.highlight('|{> a="x|y"} b |', { language: 'carve' }).value.mat
 assert.match(hljs.highlight('-{a="`"} |{> b="`x|y`"} z |', { language: 'carve' }).value, /table-alignment">&gt;</);
 assert.equal(hljs.highlight('-{k="}"} |{> a="x|y"} b |', { language: 'carve' }).value.match(/hljs-table-boundary/g).length, 3);
 assert.match(hljs.highlight('-{k="}"} |{> a="`x|y`"} b |', { language: 'carve' }).value, /table-alignment">&gt;</);
+// Attribute blocks of nested markers are read one way each: 30 took minutes when two patterns took them.
+const nested = `${'-{.x} '.repeat(30)}text\n|{.c} b |`;
+const start = performance.now();
+hljs.highlight(nested, { language: 'carve' });
+assert.ok(performance.now() - start < 2000, 'nested markers above a row');
