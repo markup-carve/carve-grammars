@@ -203,8 +203,8 @@ let treeCases = 0
 for (const entry of clauseCases) {
     if (entry.tree?.type !== 'document') continue
     if (expectsWriterLoss(entry)) continue
-    // A renderer case: it lists two columns for a cell of 10,000,000, and a live table has an entry per column.
-    if (entry.id === 'CC-9507') continue
+    // Renderer cases with a table no editor holds: a cell of 10,000,000 columns, and a row span under a column span.
+    if (entry.id === 'CC-9507' || entry.id === 'CC-9508') continue
     try {
         carve.validateTree(entry.tree)
     } catch {

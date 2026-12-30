@@ -25,6 +25,9 @@ assert.deepEqual(counts(table('<th colspan="1001">a</th><td colspan="1000">b</td
 assert.deepEqual(counts(table('<td colspan="3">a</td><td colspan="0">b</td><td colspan="x">c</td><td colspan="-2">d</td>')),
     [['tableCell', 3], ['tableCell', 1], ['tableCell', 1], ['tableCell', 1]])
 
+// Only the marks of a loaded row raise the limit.
+assert.deepEqual(counts(table('<td colspan="5000">a</td>').replace('<tr>', `<tr data-carve="${'x'.repeat(5000)}">`)), [['tableCell', 1000]])
+
 // A loaded cell with more marks keeps them through the editor's own HTML.
 {
     const source = `| a |${' < |'.repeat(1499)} b |\n`

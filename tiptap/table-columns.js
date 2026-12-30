@@ -1,15 +1,5 @@
 /** C2-W-145: the most columns the writer writes for a `colspan` that no mark cells give. */
-const WRITTEN_COLSPAN = 1000;
-
-/**
- * The `colspan` of a pasted or loaded cell element, at most 1,000 as the HTML Standard says: the editor builds an entry
- * per column. A loaded row with more marks lists each in its `data-carve`, which is longer than their number.
- */
-export function htmlColspan(element) {
-    const marks = element.closest('tr')?.getAttribute('data-carve')?.length ?? 0;
-    const count = Number.parseInt(element.getAttribute('colspan') ?? '', 10);
-    return count > 1 ? Math.min(count, Math.max(WRITTEN_COLSPAN, marks)) : 1;
-}
+export const WRITTEN_COLSPAN = 1000;
 
 export function spanCount(value) {
     return Number.isInteger(value) && value > 1 ? value : 1;
