@@ -588,7 +588,7 @@ function crlfLineEnds(grammar) {
 function spanRowReader() {
     const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
     // An unquoted value may hold an opening brace, and it ends at a blank, a quote, a pipe or the closing brace.
-    const rowBlock = '\\{(?:"(?:\\\\[^]|[^"\\\\])*"|\'(?:\\\\[^]|[^\'\\\\])*\'|=[^ \\t"\'}|]*(?=[ \\t"\'}])|[^{}"\'=|])*\\}';
+    const rowBlock = '\\{(?:"(?:\\\\[^]|[^"\\\\])*"|\'(?:\\\\[^]|[^\'\\\\])*\'|=[^ \\t"\'}|\\\\]*(?=[ \\t"\'}])|[^{}"\'=|])*\\}';
     const marker = '(?:[-*]|\\d+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})[.)]|\\.)(?:' + block + '|(?!' + block + ')\\{[^{}]*\\})?(?= )(?: +\\[[ xX\\-_>\\/!?]\\](?= ))?';
     const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + marker + ')[ \\t]*)*(?=[|+])');
     const markers = RegExp(marker, 'g');
