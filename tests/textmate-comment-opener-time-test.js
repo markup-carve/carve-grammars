@@ -59,7 +59,8 @@ for (const [name, run, prefixes] of [['Oniguruma', oniguruma, ['', '> ', '- ', '
 
 // Closed comments cost nothing toward the bound, so a line of them must be linear on its own.
 // Runs of `/` or `=` are scanned for a bold closer only inside bold.
-for (const [prefix, unit] of [...['a *b {% x*y %} ', 'a *b {% *c %} ', 'a *b {# x*y #} ', '({# *b #}) ', '*b %} {% *c %} '].map((unit) => ['', unit]), ['*q ', '/a/ {% x*y %} '], ['*q ', '=a= {# x*y #} ']]) {
+for (const [prefix, unit] of [...['a *b {% x*y %} ', 'a *b {% *c %} ', 'a *b {# x*y #} ', '({# *b #}) ', '*b %} {% *c %} '].map((unit) => ['', unit]), ['*q ', '/a/ {% x*y %} '], ['*q ', '=a= {# x*y #} '],
+    ['*q ', '/a {% {*d x*y %} b/ '], ['*q ', '{/c `{/ *b` '], ['*q ', '{/c {*b x*y *} '], ['', '` *b` ']]) {
     const [short, long] = [4800, 38400].map((size) => `${prefix}${unit.repeat(size / unit.length)}\n`);
     oniguruma(short);
     let ratio = Infinity;
@@ -103,6 +104,21 @@ for (const [open, close] of [['{%', '%}'], ['{#', '#}']]) {
 }
 // A `{*` in a closed comment that closes behind the end of a `/` run lets the bold closer past that run.
 for (const line of ['*b /c {% {*d %} e/ f*} g*', '*b /{%{*c%}/*}*']) assert.ok(!oniguruma(`${line}\n`).some((token) => token.scope.includes('markup.italic')), line);
+// Neither does a star behind a `{*` in a closed comment, nor an opener or a star in inline code.
+for (const count of [32, 80]) {
+    for (const [open, close] of [['{%', '%}'], ['{#', '#}']]) {
+        const comment = `${open} {*d ${'x*y '.repeat(count)}${close}`;
+        assert.equal(bold(`a *b /c ${comment} d* f/\nplain\n`), `b /c ${comment} d`);
+    }
+    for (const body of ['{/'.repeat(count), `c${' *b'.repeat(count)}`]) {
+        const code = '`' + body + '`';
+        assert.equal(bold(`a *b {/c ${code} d* f/}\nplain\n`), `b {/c ${code} d`);
+    }
+    // A link or a braced group counts once, whatever it holds.
+    for (const group of [(body) => `[c${body}](u)`, (body) => `{.a k="${body}"}`]) {
+        assert.equal(boldLater(`a *b ${group(' *b'.repeat(count))} x*y`), boldLater(`a *b ${group('')} x*y`));
+    }
+}
 // Complete bold links and spans in front of a mid-word star do not count either.
 for (const run of ['[*b*](u) ', '{*b*} ']) assert.equal(bold(`a *b ${run.repeat(40)}c*d e* f\n`), run === '{*b*} ' ? 'b'.repeat(40) : bold(run.repeat(40)));
 console.log('TextMate repeated bold and comment openers: scopes unchanged');
