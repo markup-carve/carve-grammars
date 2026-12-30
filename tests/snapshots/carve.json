@@ -1721,7 +1721,7 @@
         "\n"
       ]
     ],
-    "highlightjs": "<span class=\"hljs-table-boundary\">|</span><span class=\"hljs-table-header\">=</span>{<span class=\"hljs-table-alignment\">&lt;</span>} a <span class=\"hljs-table-boundary\">|</span>\n",
+    "highlightjs": "<span class=\"hljs-table-boundary\">|</span><span class=\"hljs-table-header\">=</span><span class=\"hljs-attr\">{</span><span class=\"hljs-table-alignment\">&lt;</span><span class=\"hljs-attr\">}</span> a <span class=\"hljs-table-boundary\">|</span>\n",
     "textmate": [
       [
         "source.carve keyword.operator.table.header.carve",

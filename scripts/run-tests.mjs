@@ -35,6 +35,7 @@ for (const file of [
     'tests/hljs-blank-run-time-test.js',
     'tests/first-column-span-mark-test.js',
     'tests/table-row-marks-test.js',
+    'tests/hljs-cell-attributes-test.js',
     'tests/hljs-container-table-test.js',
     'tests/hljs-marker-below-block-test.js',
     'tests/hljs-csv-header-test.js',

@@ -5434,17 +5434,19 @@ if (Prism?.languages.carve) {
 /*
  * C2-B-172, C2-B-173: a `^` cell joins the cell above it in the same table head
  * or body, unless a `<` joined that one to its neighbor. The reader returns the
- * row of the line at `start`, where `joined` holds the offsets of the `^` marks
- * that join, or null. Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ * row of the line at `start`, or null. Its `joined` holds the offsets of the `^`
+ * marks that join and its `pipes` those that start or end a cell. Keep this function identical in prism/carve.js and highlightjs/carve.js.
  */
 function spanRowReader() {
-    const marker = '(?:[-*]|\\d+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})[.)]|\\.)(?:\\{[^{}]*\\})?(?= )(?: +\\[[ xX\\-_>\\/!?]\\](?= ))?';
+    const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
+    // An unquoted value may hold an opening brace, and it ends at a blank, a quote, a pipe or the closing brace.
+    const rowBlock = '\\{(?:"(?:\\\\[^]|[^"\\\\])*"|\'(?:\\\\[^]|[^\'\\\\])*\'|=[^ \\t"\'}|\\\\]*(?=[ \\t"\'}])|[^{}"\'=|])*\\}';
+    const marker = '(?:[-*]|\\d+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})[.)]|\\.)(?:' + block + '|(?!' + block + ')\\{[^{}]*\\})?(?= )(?: +\\[[ xX\\-_>\\/!?]\\](?= ))?';
     const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + marker + ')[ \\t]*)*(?=[|+])');
     const markers = RegExp(marker, 'g');
     const comment = /^\uFEFF?[ \t]*(?:>[ \t]*)*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
-    const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
     const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + block + ')*');
-    const rowEnd = RegExp('^[ \\t]*(?:' + block + '[ \\t]*)*(?:%%[^|]*)?$');
+    const rowEnd = RegExp('^[ \\t]*(?:' + rowBlock + '[ \\t]*)*(?:%%[^|]*)?$');
     const attribute = '(?:[.#][\\w-]+|:[\\w-]*|[A-Za-z_][\\w-]*(?:=(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^\\s"\'{}|\\\\]+))?)';
     const attributes = RegExp('^(\\uFEFF?[ \\t]*(?:>[ \\t]*)*)((?:(?:' + marker + '|:) +)*)(?:\\{ *' + attribute + '(?:[ \\t]+' + attribute + ')* *\\})+[ \\t]*$');
     // Text above the attribute lines takes them into its paragraph, also behind lines that interrupt none.
@@ -5456,20 +5458,23 @@ function spanRowReader() {
         const first = prefix[0].length;
         const items = [...prefix[0].matchAll(markers)];
         const cells = [];
+        const pipes = new Set([start + first]);
         let from = first + 1;
-        for (const { 0: part, index } of line.matchAll(/\\.|(?<!`)(`+)(?!`)(?:.*?[^`])?\1(?!`)|`+|\|/g)) {
-            if (part !== '|' || index <= first) continue;
+        for (const { 0: part, index: offset } of line.slice(first).matchAll(/\\[^]|(`+)(?!`)(?:[^]*?[^`])?\1(?!`)|`+|\|/g)) {
+            const index = first + offset;
+            if (part !== '|' || !offset) continue;
             const text = line.slice(from, index);
             const [head, header] = cellHead.exec(text);
             const content = text.slice(head.length).trim();
             cells.push({ header, content, at: start + from + text.indexOf(content, head.length) });
+            pipes.add(start + index);
             from = index + 1;
             // A pipe in a value of the row's attributes ends no cell.
             if (/[ \t{%]/.test(line[from] ?? ' ') && rowEnd.test(line.slice(from))) break;
         }
         if (!cells.length || !rowEnd.test(line.slice(from))) return null;
         return {
-            cells, first, quotes: prefix[0].replace(markers, '').split('>').length, continues: line[first] === '+',
+            cells, pipes, first, quotes: prefix[0].replace(markers, '').split('>').length, continues: line[first] === '+',
             item: items.at(-1)?.index ?? -1, opensItem: items.length > 0, joined: new Set(), open: [],
         };
     };
