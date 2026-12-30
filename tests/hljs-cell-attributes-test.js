@@ -36,7 +36,8 @@ assert.match(hljs.highlight('-{a="`"} |{> b="`x|y`"} z |', { language: 'carve' }
 assert.equal(hljs.highlight('-{k="}"} |{> a="x|y"} b |', { language: 'carve' }).value.match(/hljs-table-boundary/g).length, 3);
 assert.match(hljs.highlight('-{k="}"} |{> a="`x|y`"} b |', { language: 'carve' }).value, /table-alignment">&gt;</);
 // What ends a row decides whether a `^` below it joins.
-for (const [end, joins] of [['{k=a{b q="x|y"}', true], ['{k=a{b}', true], ['{k="oops}', false], ['{{b}', false]]) {
+for (const [end, joins] of [['{k=a{b q="x|y"}', true], ['{k=a{b}', true], ['{k="oops}', false], ['{{b}', false], ['{k=a{b|c}', false],
+    [`{k=${'a'.repeat(257)}{b}`, true], ['{k=a\u00a0{b}', true], ['{k="a\\\u2028b"}', true]]) {
     const source = `| a |${end}\n| ^ |{k=a{b}`;
     assert.equal(hljs.highlight(source, { language: 'carve' }).value.includes('table-span'), joins, source);
     assert.equal(render(source).includes('rowspan'), joins, `engine: ${source}`);
