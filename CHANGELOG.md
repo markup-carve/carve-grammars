@@ -54,6 +54,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - Tiptap kit: switching a tab or code group panel moves a selection out of the panel it hides, so the next edit no longer changes unseen text. The add, remove and move buttons do the same. (#1195, #1199)
 - Tiptap kit: a table cell with a line break saves after an edit and keeps its rows. The save used to throw. (#1199)
 - Tiptap kit: a letter typed directly before a symbol, a mention or a tag is refused, as it would turn it into text. (#1199)
+- Tiptap kit: a tag, mention or abbreviation directly behind a letter outside the Basic Multilingual Plane, such as `𐍈` or `𠀀`, is saved as text, as behind any other letter. The save failed in Chrome 153 and Node 26. (#1246)
 - Tiptap kit: a table pasted into a cell together with other content is pasted as text. Nothing was pasted before. (#1202)
 - Tiptap kit: toggling a numbered list to bullets and back, or setting its start to 1, no longer makes the save throw. Bold over part of a footnote or citation formats that part instead of splitting the note. (#1203)
 - Tiptap kit: a link's `title` and an image's `width` and `height`, as Tiptap's own commands set them, are saved. (#1203)

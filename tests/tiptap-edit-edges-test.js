@@ -39,7 +39,7 @@ assert.equal(typed(':cite[a]\n', (texts) => texts[0].pos, '('), '(:cite[a]\n')
 for (const form of [':smile:', '@mark', '#tag']) {
     const source = `see ${form} ok\n`
     const before = (texts) => atEnd(texts[0])
-    for (const char of ['z', '7', 'é']) assert.equal(typed(source, before, char), source, `${char} before ${form}`)
+    for (const char of ['z', '7', 'é', '𐍈', '𠀀']) assert.equal(typed(source, before, char), source, `${char} before ${form}`)
     assert.equal(typed(source, before, '('), `see (${form} ok\n`)
     assert.equal(typed(source, before, 'z '), `see z ${form} ok\n`)
     assert.equal(typed(source, (texts) => texts[1].pos, '!'), `see ${form}! ok\n`)

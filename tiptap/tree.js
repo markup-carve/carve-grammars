@@ -13,6 +13,9 @@ import { gridWidths, limitColumns, padRows, sameCells, spanCount, unpadded, writ
 import { explicitHeader, placeTableRows } from './table-headers.js';
 import { isUrlAllowed } from './url-policy.js';
 
+/** V8 14.6 misses an astral letter with `[\p{L}\p{N}]$`, so this is an alternation. */
+export const ENDS_IN_WORD = /(?:\p{L}|\p{N})$/u;
+
 const DROPPED = new Set(['type', 'pos', 'segments', 'srcByteLength']);
 
 /** Inline containers that become marks: tree type, mark name, the fields the mark owns. */
@@ -1351,7 +1354,7 @@ function turnQuotes(children) {
         const left = before?.type === 'smart_punctuation' ? '' : textSource(before);
         const right = textSource(nodes[at + 1]);
         const opens = before === undefined || opened || ['soft_break', 'hard_break', 'non_breaking_space'].includes(before.type) || /[ \t\n\u00a0([{=:“‘]$/.test(left);
-        const apostrophe = node.source === "'" && (/^[0-9]/.test(right) || (!opens && /[\p{L}\p{N}]$/u.test(left) && /^[\p{L}\p{N}]/u.test(right)));
+        const apostrophe = node.source === "'" && (/^[0-9]/.test(right) || (!opens && ENDS_IN_WORD.test(left) && /^[\p{L}\p{N}]/u.test(right)));
         opened = opens && !apostrophe;
         [node.kind, node.glyph] = apostrophe ? ['apostrophe', '’'] : opens ? quote.open : quote.close;
     }
@@ -1398,7 +1401,7 @@ function partNames(children, closer = '') {
         before = node;
         if (!Object.hasOwn(NAME_SOURCE, node.type)) continue;
         const source = NAME_SOURCE[node.type](node);
-        const glued = last !== undefined && /[\p{L}\p{N}]$/u.test({ text: last.value, abbreviation: last.key, tag: last.name, mention: last.target }[last.type] ?? '');
+        const glued = last !== undefined && ENDS_IN_WORD.test({ text: last.value, abbreviation: last.key, tag: last.name, mention: last.target }[last.type] ?? '');
         if (glued && source !== undefined && node.attrs === undefined) {
             Object.assign(node, { type: 'text', value: source });
             for (const key of ['name', 'target', 'kind']) delete node[key];
@@ -1449,7 +1452,7 @@ function breakAbbreviations(children) {
     };
     visit(children);
     for (const run of runs) {
-        const texts = run.map((node) => node.type === 'text' ? node.value : node.key).map((text) => [/^[\p{L}\p{N}]/u.test(text), /[\p{L}\p{N}]$/u.test(text)]);
+        const texts = run.map((node) => node.type === 'text' ? node.value : node.key).map((text) => [/^[\p{L}\p{N}]/u.test(text), ENDS_IN_WORD.test(text)]);
         for (const [at, node] of run.entries()) {
             if (node.type !== 'abbreviation' || !(texts[at - 1]?.[1] || texts[at + 1]?.[0])) continue;
             Object.assign(node, { type: 'text', value: node.key });
