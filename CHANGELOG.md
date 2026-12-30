@@ -31,6 +31,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - The highlight.js and Prism grammars read a lone carriage return as text of its line, as the engine does. A heading, list marker, table row or other block no longer starts behind one, and none ends at one. This includes CSV and TSV fences in highlight.js. (#1229)
 - highlight.js and Prism no longer take quadratic time on long lines of attribute blocks, and Prism no longer does on documents with many headings or link definitions. highlight.js finds line starts without reading back to the start of the document. (#1216, #1219, #1222)
 - highlight.js: a long run of spaces or tabs no longer takes quadratic time, in text, list items, table rows, quotes and divs. The Prism grammar reads a long line above a lone `+` faster too. The colors are unchanged. (#1237)
+- highlight.js colors the attribute blocks at the start of a table cell, as in `|={>} Count |` and `|{.a}{.b} x |`. Prism and highlight.js read a table row whose attributes hold a quoted or an opening brace as the engine does. (#1241)
 - highlight.js colors a blank footnote key as text, as in `[^ ]: d` or a `[^` at the end of a line with a CRLF line end. (#1239)
 - `require` of `highlightjs/carve.js` and `highlightjs/delimited.js` returns the language. It returned an empty object in Node. (#1208)
 - Shiki: a lone carriage return no longer shifts the blank lines, and `lineOptionsTransformer` leaves the empty line behind the final line feed without a number or highlight. (#1208)
