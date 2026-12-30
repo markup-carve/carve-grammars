@@ -878,6 +878,25 @@
         return closerAhead + line + '(?:' + softBreak + line + '){0,31}?';
     }
 
+    // Backtick runs pair from the left within a paragraph, so a code span before a
+    // raw inline keeps its closer. One walk per text finds every raw inline.
+    function rawInlineMatcher() {
+        var span = /(?<!`)(`{1,16})(?!`)(?:(?!(?<!`)\1(?!`))[^\r\n]|(?:\r\n?|\n)(?![ \t]*(?:`{3}|[\r\n]|$))){1,4096}?(?<!`)\1(?!`)/.source;
+        var format = '(\\{=[A-Za-z_][\\w-]*\\})';
+        var run = RegExp('\\\\[^\\r\\n]|' + span + format + '?|`+', 'g');
+        var memo = { text: null, found: [] };
+        // The source stays a rule of its own, for the code that copies it.
+        var matcher = RegExp(span + format, 'g');
+        matcher.exec = function (text) {
+            if (text !== memo.text) memo = { text: text, found: text.includes('`{=') ? Array.from(text.matchAll(run)).filter(function (m) { return m[2]; }) : [] };
+            var from = this.lastIndex;
+            var match = memo.found.find(function (m) { return m.index >= from; }) || null;
+            this.lastIndex = match ? match.index + match[0].length : 0;
+            return match;
+        };
+        return matcher;
+    }
+
     // Shared inline emphasis/markup, referenced from block tokens that contain
     // running text (headings, list items, table cells, quotes).
     var inline = {
@@ -1781,29 +1800,6 @@
             }
             this.lastIndex = 0;
             return null;
-        };
-        return matcher;
-    }
-    /**
-     * `rule` with a cheap necessary check before each native search, so text
-     * that cannot match costs one scan instead of a scan per start position.
-     * The source and flags stay the rule's, for the code that copies them.
-     *
-     * @param {RegExp} rule - the full rule.
-     * @param {function(string, number): number} firstStart - the earliest index a match can start at from `from`, or -1 for none.
-     * @returns {RegExp} the matcher, global for a greedy rule.
-     */
-    function prefiltered(rule, firstStart) {
-        var matcher = RegExp(rule.source, rule.flags.replace('g', '') + 'g');
-        var native = RegExp.prototype.exec;
-        matcher.exec = function (text) {
-            var start = firstStart(text, this.lastIndex);
-            if (start < 0) {
-                this.lastIndex = 0;
-                return null;
-            }
-            this.lastIndex = start;
-            return native.call(this, text);
         };
         return matcher;
     }
@@ -3227,11 +3223,7 @@
 
         // Raw inline passthrough: `code`{=format}
         'raw-inline': {
-            // A match ends in `` `{= `` at most 4,130 characters after its start (carve-grammars#1179).
-            pattern: prefiltered(/(`{1,16})(?:[^`]|[^`][\s\S]{0,4096}?[^`])\1\{=[A-Za-z_][\w-]*\}/, function (text, from) {
-                var end = text.indexOf('`{=', from);
-                return end < 0 ? -1 : Math.max(from, end - 4130);
-            }),
+            pattern: rawInlineMatcher(),
             greedy: true,
             alias: 'string',
         },
