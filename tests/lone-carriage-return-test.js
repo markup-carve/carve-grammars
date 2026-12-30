@@ -39,6 +39,11 @@ assert.match(run.Prism('x\n\n---yaml\n# c\rkey: 1\n---\n# T\rx'), /comment"># c<
 assert.match(run['highlight.js']('```csv\na,b\r"c",d\ne,f\n```'), /hljs-attr">b\r&quot;c&quot;<\/span>.*hljs-attr">d<\/span>\n<span class="hljs-string">e/s);
 assert.match(run['highlight.js']('```tsv\na\tb\rc\n```'), /hljs-attr">b\rc<\/span>/);
 
+// A document that holds every control character keeps its lone CR: it is a footnote key, a CRLF alone is not.
+const controls = Array.from({ length: 31 }, (_, at) => String.fromCharCode(at + 1)).join('');
+assert.match(run['highlight.js'](`${controls}\n\nx [^\r] y`), /hljs-symbol">\[\^\r\]<\/span> y$/);
+assert.match(run['highlight.js'](`${controls}\n\nx [^\r\n] y`), /\nx \[\^\r\n\] y$/);
+
 // Every document reads as its copy with another control character in place of the lone CR.
 const inputs = [];
 (function walk(node) {

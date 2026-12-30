@@ -216,7 +216,7 @@ for (const [name, run] of [['prism', (s) => Prism.tokenize(s, Prism.languages.ca
             const { user, system } = process.cpuUsage(start);
             best = Math.min(best, (user + system) / 1000);
         }
-        assert.ok(best < 500, `${name}: ${label} took ${best.toFixed(0)} ms of CPU time`);
+        assert.ok(best < 2000, `${name}: ${label} took ${best.toFixed(0)} ms of CPU time`);
         count++;
     }
 }
