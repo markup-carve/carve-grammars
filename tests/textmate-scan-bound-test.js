@@ -28,11 +28,16 @@ function groups(source) {
 }
 
 const bounded = /\{[01],3[123]\}/;
-/** Each innermost lookahead that holds a bound, with the scan behind it. */
+// The bound of a run guard, which has a bounded lookahead inside it.
+const runBound = /\{0,32\}\?/;
+/** Each innermost lookahead that holds a bound, and each that holds a run bound, with the scan behind it. */
 function guards(source) {
     const all = groups(source);
-    const looks = all.filter(([start, end]) => /^\(\?[=!]/.test(source.slice(start, end)) && bounded.test(source.slice(start, end)));
-    return looks.filter(([start, end]) => !looks.some(([a, b]) => a > start && b < end)).map(([start, end]) => {
+    const innermost = (bound) => {
+        const looks = all.filter(([start, end]) => /^\(\?[=!]/.test(source.slice(start, end)) && bound.test(source.slice(start, end)));
+        return looks.filter(([start, end]) => !looks.some(([a, b]) => a > start && b < end));
+    };
+    return [...innermost(bounded), ...innermost(runBound)].map(([start, end]) => {
         const outer = all.filter(([a, b]) => a < start && b > end).sort((a, b) => b[0] - a[0])[0];
         const scan = source.slice(end, outer ? outer[1] - 1 : source.length);
         // The negative one is itself the scan for a `%}`.
@@ -47,7 +52,7 @@ const opaque = ({ guard, scan }) => ({
     longCode: scan.includes('``('),
     escape: scan.includes('\\\\') && !scan.includes('{1,4096}'),
     span: /\{1,4096\}|\{0,512\}\?\\\*\\\}/.test(scan),
-    whole: /\{1,4096\}|\{0,512\}\?\\\*\\\}/.test(scan),
+    whole: /\{1,4096\}|\{0,512\}\?\\\*\\\}/.test(scan) || runBound.test(guard),
     // The scan for a glued attribute block reads links as text.
     link: scan.includes('\\]\\(') && !guard.endsWith('\\*\\{)'),
     group: scan.includes('\\]\\(') && !guard.endsWith('\\*\\{)'),
@@ -149,6 +154,6 @@ for (const path of (process.env.GRAMMARS ?? 'textmate/carve.tmLanguage.json,text
         }
     }
 }
-assert.equal(seen.size, 69, 'the number of bounds changed');
 assert.equal(wrong.length, 0, `a bound hides what its scan finds:\n${wrong.join('\n')}`);
+assert.equal(seen.size, 74, 'the number of bounds changed');
 console.log(`TextMate scan bounds: ${seen.size} bounds agree with their scans on ${checked} lines`);
