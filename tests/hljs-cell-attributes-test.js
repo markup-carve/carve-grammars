@@ -1,0 +1,25 @@
+// C2-B-169, C2-B-182: the block glued to a cell's marker is attributes, one behind a space is text.
+import assert from 'node:assert/strict';
+import { render } from '@markup-carve/carve';
+import hljs from 'highlight.js';
+import carve from '../highlightjs/carve.mjs';
+
+hljs.registerLanguage('carve', carve);
+const decode = (text) => text.replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&amp;', '&');
+const block = (source) => decode([...hljs.highlight(source, { language: 'carve' }).value
+    .matchAll(/<span class="hljs-(?:attr|table-alignment)">([^<]*)<\/span>/g)].map(([, text]) => text).join(''));
+const shapes = [
+    ['|= Change |={>} Count |', '{>}'], ['|{>} b |', '{>}'], ['|{>}b |', '{>}'], ['|={.c} A |', '{.c}'], ['|{.c} b |', '{.c}'],
+    ['|{ .c } b |', '{ .c }'], ['|{.c}|', '{.c}'], ['|{> .c} b |', '{> .c}'], ['|{>.c} b |', '{>.c}'], ['|{?^ .c} b |', '{?^ .c}'],
+    ['|{.c .d x="1"} b |', '{.c .d x="1"}'], ['|{a="}"} b |', '{a="}"}'], ['|{> a="}"} b |', '{> a="}"}'], ['|{:de} b |', '{:de}'],
+    ['- |{.c} b |', '{.c}'], ['> |={>} b |', '{>}'],
+    ['|{> k="`x|y`"} b |', '{> k="`x|y`"}'], ['|{k="`x|y`"} b |', '{k="`x|y`"}'],
+    ['| {.c} b |', ''], ['|{} b |', ''], ['|{!} b |', ''], ['|{a="x|y"} b |', ''], ['|{> a="x|y"} b |', ''], ['| a \\|{.c} b |', ''],
+];
+for (const [source, expected] of shapes) {
+    assert.equal(block(source), expected, source);
+    const cells = [...render(source).matchAll(/<t[dh](?: scope="col")?( [^>]*)?>/g)];
+    assert.equal(cells.some(([, attributes]) => attributes), expected !== '', `engine: ${source}`);
+}
+// The pipes of a cell whose quoted value holds one keep their scope.
+assert.equal(hljs.highlight('|{> a="x|y"} b |', { language: 'carve' }).value.match(/hljs-table-boundary/g).length, 3);

@@ -4941,7 +4941,8 @@ function isolateResumeMatchers(mode) {
     const ROW_COMMENT = ROW_ATTRS + /[ \t]+%%(?![^|\r\n]*\|)(?:[^`\r\n]*|(?<!`[^\r\n]*)[^\r\n]*)/.source;
     const ROW_END = '(?:(?:' + /[ \t]*\{[^}\n]*\}/.source + '|' + ROW_ATTRS + ')[ \\t]*|' + ROW_COMMENT + ')$(?![^\\r\\n])';
     // In a cell, where an unescaped pipe ends the cell before its attributes are read (C2-B-169).
-    const CELL_ATTR_ITEM = STRICT_ATTR_ITEM.split('\\\\\\n]').join('\\\\\\n|]');
+    // A pipe in code ends no cell.
+    const CELL_ATTR_ITEM = STRICT_ATTR_ITEM.replace(/\(\?:\[\^(["'])\\\\\\n\]/g, '(?:`[^`|\\n$1]*\\|[^`\\n$1]*`|[^$1\\\\\\n|]');
     const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;
     const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
     // A row on a quote line or a list marker line, whose prefix belongs to the modes before it.
@@ -4992,9 +4993,10 @@ function isolateResumeMatchers(mode) {
             { begin: [/\|/, /=(?= |\{)/], beginScope: { 1: 'table-boundary', 2: 'table-header' } },
             // Braced cell alignment leads the cell's attribute block (C2-B-182).
             {
-                begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~](?:[\^~v]|(?![\^~v]))|\?[\^~v])/, new RegExp('(?=(?:' + /(?:[ \t]+(?::[\w-]*|[.#]?[\w-]+(?:=(?:"(?:\\.|[^"\\\n]){0,256}"|'(?:\\.|[^'\\\n]){0,256}'|[^\s"'{}|\\]{1,256}))?))*/.source + '|[ \\t]*' + CELL_ATTR_ITEM + '(?:[ \\t]+' + CELL_ATTR_ITEM + ')*)[ \\t]*\\})')],
-                beginScope: { 2: 'table-alignment' },
+                begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~](?:[\^~v]|(?![\^~v]))|\?[\^~v])/, new RegExp('(?:' + /(?:[ \t]+(?::[\w-]*|[.#]?[\w-]+(?:=(?:"(?:`[^`|\n"]*\|[^`\n"]*`|\\.|[^"\\\n|]){0,256}"|'(?:`[^`|\n']*\|[^`\n']*`|\\.|[^'\\\n|]){0,256}'|[^\s"'{}|\\]{1,256}))?))*/.source + '|[ \\t]*' + CELL_ATTR_ITEM + '(?:[ \\t]+' + CELL_ATTR_ITEM + ')*)[ \\t]*\\}')],
+                beginScope: { 1: 'attr', 2: 'table-alignment', 3: 'attr' },
             },
+            { className: 'attr', begin: new RegExp(/(?<=(?<!\\)(?:\\\\)*\|=?)\{[ \t]*/.source + CELL_ATTR_ITEM + '(?:[ \\t]+' + CELL_ATTR_ITEM + ')*[ \\t]*\\}') },
             { className: 'table-span', begin: /(?<=(?<!\\)(?:\\\\)*\|)[ \t]*[<^](?=[ \t]*\|)/, 'on:begin': tableSpan },
             { className: 'table-alignment', begin: /(?<=\|)(?:[<~>](?:[\^~v])?|\?[\^~v])(?= |\{)/ },
             { className: 'table-boundary', begin: new RegExp('\\|(?!' + ROW_END + ')(?=[^\\n]*\\|' + ROW_END + ')') },
