@@ -587,12 +587,14 @@ function crlfLineEnds(grammar) {
  */
 function spanRowReader() {
     const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
+    // An unquoted value may hold an opening brace.
+    const rowBlock = block.replace('[^{}"\']', '[^{}"\']|(?<==[^\\s"\'}|]{0,256})\\{');
     const marker = '(?:[-*]|\\d+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})[.)]|\\.)(?:' + block + '|(?!' + block + ')\\{[^{}]*\\})?(?= )(?: +\\[[ xX\\-_>\\/!?]\\](?= ))?';
     const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + marker + ')[ \\t]*)*(?=[|+])');
     const markers = RegExp(marker, 'g');
     const comment = /^\uFEFF?[ \t]*(?:>[ \t]*)*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
     const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + block + ')*');
-    const rowEnd = RegExp('^[ \\t]*(?:(?:' + block + '|(?!' + block + ')\\{[^}|]*\\})[ \\t]*)*(?:%%[^|]*)?$');
+    const rowEnd = RegExp('^[ \\t]*(?:' + rowBlock + '[ \\t]*)*(?:%%[^|]*)?$');
     const attribute = '(?:[.#][\\w-]+|:[\\w-]*|[A-Za-z_][\\w-]*(?:=(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^\\s"\'{}|\\\\]+))?)';
     const attributes = RegExp('^(\\uFEFF?[ \\t]*(?:>[ \\t]*)*)((?:(?:' + marker + '|:) +)*)(?:\\{ *' + attribute + '(?:[ \\t]+' + attribute + ')* *\\})+[ \\t]*$');
     // Text above the attribute lines takes them into its paragraph, also behind lines that interrupt none.

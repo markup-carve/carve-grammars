@@ -35,6 +35,12 @@ assert.equal(hljs.highlight('|{> a="x|y"} b |', { language: 'carve' }).value.mat
 assert.match(hljs.highlight('-{a="`"} |{> b="`x|y`"} z |', { language: 'carve' }).value, /table-alignment">&gt;</);
 assert.equal(hljs.highlight('-{k="}"} |{> a="x|y"} b |', { language: 'carve' }).value.match(/hljs-table-boundary/g).length, 3);
 assert.match(hljs.highlight('-{k="}"} |{> a="`x|y`"} b |', { language: 'carve' }).value, /table-alignment">&gt;</);
+// What ends a row decides whether a `^` below it joins.
+for (const [end, joins] of [['{k=a{b q="x|y"}', true], ['{k=a{b}', true], ['{k="oops}', false], ['{{b}', false]]) {
+    const source = `| a |${end}\n| ^ |{k=a{b}`;
+    assert.equal(hljs.highlight(source, { language: 'carve' }).value.includes('table-span'), joins, source);
+    assert.equal(render(source).includes('rowspan'), joins, `engine: ${source}`);
+}
 // Attribute blocks of nested markers are read one way each: 30 took minutes when two patterns took them.
 const nested = `${'-{.x} '.repeat(30)}text\n|{.c} b |`;
 const start = performance.now();
