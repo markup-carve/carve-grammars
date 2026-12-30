@@ -88,15 +88,21 @@ const pieces = {
     link: () => pick([(body) => `[${body}](u)`, (body) => `[${body}][r]`, (body) => `[a](${body})`, (body) => `{.a k="${body}"}`, (body) => `<${body.replaceAll(' ', '')}>`])(`c${pick(['*b ', ' *b', 'a ']).repeat(repeats())}c`),
 };
 const plain = ['a ', 'b ', ' ', 'c* ', 'c* ', 'd*', '*b ', ' *b', 'x*y ', 'e/ ', 'f* ', '/c ', '_', 'w*} ', 'e/}', 'g*{.x}', ' %% n', '*{.x}', '{_', '{/c ', '{*b*} ', '[t](u) ', '`c` ', '{*d ', '\\*x ', '\\{/c ', '*'];
+// Behind these every star counts, so they stand only in lines without repeats.
+const odd = ['*} ', '*}', '](u) ', '`', '%}', '{%', '{#', '#}', '{', '}', '\\', '*\u0301', 'x²', '*², ', '*_ '];
 const starts = ['a *b ', '*b ', 'a *b /c ', 'a *b {/c ', 'a *b {_c ', '*b =c ', '= a *b ', '*} ', '*b* {*', '*b {% c ', '*b {# c '];
 
 /** A line, and its opaque pieces. An opener inside one sees the rest of that piece as plain content, so it is not compared. */
 function line(kinds) {
     let text = pick(starts);
     const closed = [];
-    for (let count = 1 + random(5); count > 0; count--) {
-        const kind = random(2) ? pick(kinds) : '';
-        const piece = kind ? pieces[kind]() : pick(plain);
+    // Behind an unclosed comment every star counts.
+    const used = /\{[%#] c $/.test(text) ? ['comment'] : kinds;
+    // Every third line is short pieces only, more of them.
+    const short = random(3) === 0;
+    for (let count = short ? 3 + random(8) : 1 + random(5); count > 0; count--) {
+        const kind = !short && random(2) ? pick(used) : '';
+        const piece = kind ? pieces[kind]() : pick(short && random(3) === 0 ? odd : plain);
         if (kind) closed.push([text.length, text.length + piece.length]);
         text += piece;
         if (random(2)) text += pick(plain);
