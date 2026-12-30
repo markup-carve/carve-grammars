@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import { Window } from 'happy-dom'
 import * as carve from '@markup-carve/carve'
+import { clauseCases } from './lib/clause-cases.js'
 
 const window = new Window({ url: 'http://localhost/' })
 for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle']) {
@@ -31,9 +31,8 @@ function imported(source) {
 }
 
 // The lone CR of CC-430 and CC-1294: the HTML input stream turns it into a line feed, which reads as a soft break (C2-H-195 row 1).
-const cases = JSON.parse(fs.readFileSync(new URL('../spec/spec/0.2/conformance/clause-cases.json', import.meta.url), 'utf8')).cases
 for (const id of ['CC-430', 'CC-1294']) {
-    const source = cases.find((entry) => entry.id === id).input
+    const source = clauseCases.find((entry) => entry.id === id).input
     assert.equal(source, 'a\rb')
     assert.deepEqual(saves(source), { direct: source, cycled: 'a\nb\n' }, id)
 }

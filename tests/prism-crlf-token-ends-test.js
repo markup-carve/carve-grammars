@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import Prism from 'prismjs';
+import { clauseCases } from './lib/clause-cases.js';
 
 globalThis.Prism = Prism;
 await import('../prism/carve.js');
@@ -12,9 +13,8 @@ const walk = (node) => {
     for (const key of ['input', 'source']) if (typeof node[key] === 'string') inputs.add(node[key]);
     Object.values(node).forEach(walk);
 };
-for (const file of ['clause-cases', 'examples']) {
-    walk(JSON.parse(readFileSync(new URL(`../spec/spec/0.2/conformance/${file}.json`, import.meta.url), 'utf8')));
-}
+walk(clauseCases);
+walk(JSON.parse(readFileSync(new URL('../spec/spec/0.2/conformance/examples.json', import.meta.url), 'utf8')));
 let checked = 0;
 for (const source of inputs) {
     if (!source.includes('\n') || source.includes('\r')) continue;

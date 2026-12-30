@@ -1,5 +1,6 @@
 import { CarveDecorations } from './editor-decorations.js';
 import { withLinkInsertion } from './link-command.js';
+import { WRITTEN_COLSPAN } from './table-columns.js';
 import { withTableCommands } from './table-commands.js';
 import { htmlText, readCarve } from './one-line.js';
 import { Extension, extensions, InputRule, Mark, Node } from '@tiptap/core';
@@ -37,6 +38,37 @@ import { CarveFieldFocus, focusSource, sourceText, sourceView } from './source-v
 
 // Tiptap 3 exports Table by name only, Tiptap 2 only as the default.
 const Table = TableModule.Table ?? Reflect.get(TableModule, 'default');
+
+const htmlMarks = new WeakMap();
+
+/** The number of loaded cells and marks of a row element that the kit wrote. */
+function markCount(row) {
+    if (!row) return 0;
+    if (!htmlMarks.has(row)) {
+        const pattern = readCarve(row)?.$spanPattern;
+        htmlMarks.set(row, Array.isArray(pattern) ? pattern.length : 0);
+    }
+    return htmlMarks.get(row);
+}
+
+/**
+ * The `colspan` of a pasted or loaded cell element, at most 1,000 as the HTML Standard says: the editor builds an entry
+ * per column. A loaded row may have more marks.
+ */
+function htmlColspan(element) {
+    const count = Number.parseInt(element.getAttribute('colspan') ?? '', 10);
+    if (!(count > 1)) return 1;
+    return count > WRITTEN_COLSPAN ? Math.min(count, Math.max(WRITTEN_COLSPAN, markCount(element.closest('tr')))) : count;
+}
+
+function withColspanLimit(cell) {
+    return cell.extend({
+        addAttributes() {
+            const attributes = this.parent?.() ?? {};
+            return { ...attributes, colspan: { ...attributes.colspan, parseHTML: htmlColspan } };
+        },
+    });
+}
 
 /** The `carve` attribute: tree fields the editor does not own. Not copied when a node is split. */
 const carveAttribute = {
@@ -644,8 +676,8 @@ export const CarveKit = Extension.create({
             CarveImage.configure({ inline: true, ...options.image }),
             (options.editingRules ? withTableCommands(Table) : Table).configure(options.table),
             TableRow,
-            TableHeader,
-            TableCell,
+            withColspanLimit(TableHeader),
+            withColspanLimit(TableCell),
             ...(options.editingRules ? [CarveDecorations] : []),
             CarveMarkRules,
             ...CARVE_NODES.map((node) => {

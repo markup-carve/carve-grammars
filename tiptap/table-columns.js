@@ -1,5 +1,5 @@
 /** C2-W-145: the most columns the writer writes for a `colspan` that no mark cells give. */
-const WRITTEN_COLSPAN = 1000;
+export const WRITTEN_COLSPAN = 1000;
 
 export function spanCount(value) {
     return Number.isInteger(value) && value > 1 ? value : 1;

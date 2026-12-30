@@ -2319,7 +2319,7 @@ function isolateResumeMatchers(mode) {
     // Footnote references: [^note]
     const FOOTNOTE_REF = {
         className: 'symbol',
-        begin: /\[\^(?![ \t\n]+\])[^\[\]]{1,512}\]/,
+        begin: /\[\^(?!(?:[ \t\n]|\r\n)+\])[^\[\]]{1,512}\]/,
         relevance: 5,
     };
 
@@ -2569,12 +2569,12 @@ function isolateResumeMatchers(mode) {
     // inline content, appended once CONTAINS exists.
     const FOOTNOTE_DEF = {
         definition: true,
-        begin: /^(?<![^\r\n])(?=(?:(?<![\s\S])\uFEFF)?[ \t]*\[\^[^\]]+\]: [ \t]*\S)/,
+        begin: /^(?<![^\r\n])(?=(?:(?<![\s\S])\uFEFF)?[ \t]*\[\^(?!(?:[ \t\n]|\r\n)+\])[^\]]+\]: [ \t]*\S)/,
         end: /$(?![^\r\n])/,
         contains: [
             {
                 className: 'symbol',
-                begin: /(?<=^(?<![^\r\n]))(?:(?<![\s\S])\uFEFF)?[ \t]*\[\^[^\]]+\]:/,
+                begin: /(?<=^(?<![^\r\n]))(?:(?<![\s\S])\uFEFF)?[ \t]*\[\^(?!(?:[ \t\n]|\r\n)+\])[^\]]+\]:/,
             },
             // A `+` as the whole first line is the continuation marker when a
             // non-blank flush-left line follows (markup-carve/carve#3105) that

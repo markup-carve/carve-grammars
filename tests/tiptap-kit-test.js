@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { Window } from 'happy-dom'
 import * as carve from '@markup-carve/carve'
 import { Node as PMNode } from '@tiptap/pm/model'
+import { clauseCases } from './lib/clause-cases.js'
 
 const window = new Window()
 for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'ClipboardEvent']) {
@@ -18,6 +19,9 @@ const schema = getSchema([CarveKit])
 const editor = new Editor({ extensions: [CarveKit] })
 // These depth-cap cases need parser positions and authored layout to spell collapsed reference keys.
 const layoutCases = new Set(['CC-2323', 'CC-2324', 'CC-2426', 'CC-2427', 'CC-2428', 'CC-2429', 'CC-2430', 'CC-2431', 'CC-2432'])
+// carve-js 0.2.4 reports a loss for the parsed tree of these: a comment above a caption or behind a cell, and a
+// reference that runs over a list item in a quote.
+const refusedCases = new Set(['CC-8557', 'CC-8703', 'CC-8774', 'CC-8850', 'CC-8851', 'CC-8852', 'CC-8913', 'CC-8914', 'CC-9016', 'CC-9049', 'CC-9074', 'CC-9587', 'CC-9589'])
 
 /** The tree of `source` after parse -> ProseMirror -> schema check -> editor -> tree. */
 function throughEditor(source) {
@@ -41,20 +45,26 @@ function assertRoundTrip(source, label = JSON.stringify(source)) {
             && error.diagnostics.every((entry) => entry.code === 'field-unspellable' && entry.path.endsWith('/key'))
         const layoutBreak = error.diagnostics.length > 0
             && error.diagnostics.every((entry) => entry.code === 'structure-unspellable' && entry.message.includes('hard_break'))
-        // A lone CR that ends the input is content with no canonical spelling (C2-W-016), so the
-        // engine refuses it for every caller: the kit surfaces that refusal and keeps the loaded source.
-        const finalCarriageReturn = source.endsWith('\r') && error.diagnostics.length > 0
-            && error.diagnostics.every((entry) => entry.code.endsWith('-unspellable'))
-        if (finalCarriageReturn) {
+        const refused = () => {
+            // `back` is the parsed tree, so the refusal is the engine's: the kit surfaces it and keeps the loaded source.
             assert.throws(() => carve.write(tree), carve.CarveWriteError, `${label}: the engine refuses the parsed tree too`)
             assert.throws(() => serializeToCarve(json, { engine }), carve.CarveWriteError, `${label}: the kit reports the loss`)
             assert.strictEqual(serializeToCarve(json, { engine, source }), source, `${label}: unedited source is kept byte for byte`)
+            return json
+        }
+        const unspellable = error.diagnostics.length > 0 && error.diagnostics.every((entry) => entry.code.endsWith('-unspellable'))
+        // A lone CR that ends the input is content with no canonical spelling (C2-W-016).
+        if (source.endsWith('\r') && unspellable) {
+            refused()
             const edited = structuredClone(json)
             edited.content.unshift({ type: 'paragraph', content: [{ type: 'text', text: 'Added.' }] })
             assert.strictEqual(serializeToCarve(edited, { engine, source }), `Added.\n\n${source}`, `${label}: an edit above keeps the final CR`)
             return json
         }
-        if (!collapsedKey && !layoutBreak) throw error
+        if (!collapsedKey && !layoutBreak) {
+            if (unspellable && refusedCases.has(label)) return refused()
+            throw error
+        }
         const { tree: layoutTree, layout } = carve.parseWithLayout(source)
         written = carve.write(collapsedKey ? layoutTree : back, { layout })
     }
@@ -106,7 +116,6 @@ for (const [source, expected] of CASES) {
 // Every conformance example and clause case of the 0.2 corpus.
 const dir = new URL('../spec/spec/0.2/conformance/', import.meta.url)
 const examples = JSON.parse(fs.readFileSync(new URL('examples.json', dir), 'utf8')).examples
-const clauseCases = JSON.parse(fs.readFileSync(new URL('clause-cases.json', dir), 'utf8')).cases
 const expectsWriterLoss = (entry) => entry.expected?.diagnostics?.some((diagnostic) =>
     diagnostic.code?.endsWith('-unspellable'))
 const corpus = [
@@ -194,6 +203,8 @@ let treeCases = 0
 for (const entry of clauseCases) {
     if (entry.tree?.type !== 'document') continue
     if (expectsWriterLoss(entry)) continue
+    // Renderer cases with a table no editor holds: a cell of 10,000,000 columns, and a row span under a column span.
+    if (entry.id === 'CC-9507' || entry.id === 'CC-9508') continue
     try {
         carve.validateTree(entry.tree)
     } catch {

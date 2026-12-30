@@ -119,6 +119,7 @@ for (const file of [
     'tests/tiptap-crlf-text-test.js',
     'tests/tiptap-loaded-attributes-test.js',
     'tests/tiptap-colspan-limit-test.js',
+    'tests/tiptap-html-colspan-test.js',
     'tiptap/tests/editing-rules.test.js',
     'tiptap/tests/random-edits.test.js',
 ]) {

@@ -1,11 +1,11 @@
 // C2-B-010: a lone CR is not a line end, so no block starts behind it and none ends at it.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { parse } from '@markup-carve/carve';
 import Prism from 'prismjs';
 import hljs from 'highlight.js';
 import carve from '../highlightjs/carve.mjs';
 import { csv, tsv } from '../highlightjs/delimited.mjs';
+import { clauseCases } from './lib/clause-cases.js';
 
 globalThis.Prism = Prism;
 await import('../prism/carve.js');
@@ -39,13 +39,18 @@ assert.match(run.Prism('x\n\n---yaml\n# c\rkey: 1\n---\n# T\rx'), /comment"># c<
 assert.match(run['highlight.js']('```csv\na,b\r"c",d\ne,f\n```'), /hljs-attr">b\r&quot;c&quot;<\/span>.*hljs-attr">d<\/span>\n<span class="hljs-string">e/s);
 assert.match(run['highlight.js']('```tsv\na\tb\rc\n```'), /hljs-attr">b\rc<\/span>/);
 
+// A document that holds every control character keeps its lone CR: it is a footnote key, a CRLF alone is not.
+const controls = Array.from({ length: 31 }, (_, at) => String.fromCharCode(at + 1)).join('');
+assert.match(run['highlight.js'](`${controls}\n\nx [^\r] y`), /hljs-symbol">\[\^\r\]<\/span> y$/);
+assert.match(run['highlight.js'](`${controls}\n\nx [^\r\n] y`), /\nx \[\^\r\n\] y$/);
+
 // Every document reads as its copy with another control character in place of the lone CR.
 const inputs = [];
 (function walk(node) {
     if (!node || typeof node !== 'object') return;
     if (typeof node.input === 'string') inputs.push(node.input);
     for (const value of Object.values(node)) walk(value);
-})(JSON.parse(readFileSync(new URL('../spec/spec/0.2/conformance/clause-cases.json', import.meta.url), 'utf8')));
+})(clauseCases);
 let checked = 0;
 for (const input of inputs) {
     // An embedded language has line ends of its own.
