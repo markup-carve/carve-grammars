@@ -9,6 +9,7 @@ for (const file of [
     'tests/textmate-continuation-columns-test.js',
     'tests/textmate-bracket-time-test.js',
     'tests/textmate-list-marker-time-test.js',
+    'tests/textmate-comment-opener-time-test.js',
     'tests/textmate-inline-brackets-test.js',
     'tests/wrapped-reference-label-test.js',
     'tests/textmate-nested-div-time-test.js',
