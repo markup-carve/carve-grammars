@@ -39,7 +39,32 @@ const withoutComments = (value) => {
     }
     return value;
 };
-const compact = `${JSON.stringify(withoutComments(reduced))}\n`;
+// A long rule written out in several contexts moves to the repository once.
+const shared = (value) => {
+    const copies = new Map();
+    const count = (node) => {
+        if (!node || typeof node !== 'object') return;
+        for (const item of Array.isArray(node.patterns) ? node.patterns : []) {
+            if (item.include) continue;
+            const text = JSON.stringify(item);
+            if (text.length > 80) copies.set(text, (copies.get(text) ?? 0) + 1);
+        }
+        Object.values(node).forEach(count);
+    };
+    count(value);
+    const names = new Map([...copies.keys()].filter((text) => copies.get(text) > 1).map((text, index) => [text, `shared_${index}`]));
+    const replace = (node) => {
+        if (Array.isArray(node)) return node.map(replace);
+        if (!node || typeof node !== 'object') return node;
+        return Object.fromEntries(Object.entries(node).map(([name, child]) => [name, name === 'patterns' && Array.isArray(child)
+            ? child.map((item) => (names.has(JSON.stringify(item)) ? { include: `#${names.get(JSON.stringify(item))}` } : replace(item)))
+            : replace(child)]));
+    };
+    const result = replace(value);
+    for (const [text, name] of names) result.repository[name] = replace(JSON.parse(text));
+    return result;
+};
+const compact = `${JSON.stringify(shared(withoutComments(reduced)))}\n`;
 if (process.argv.includes('--check')) {
     if (readFileSync(target, 'utf8') !== compact) throw new Error(`${target} is stale`);
 } else {
