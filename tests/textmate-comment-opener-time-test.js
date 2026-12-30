@@ -60,7 +60,7 @@ for (const [name, run, prefixes] of [['Oniguruma', oniguruma, ['', '> ', '- ', '
 // Closed comments cost nothing toward the bound, so a line of them must be linear on its own.
 // Runs of `/` or `=` are scanned for a bold closer only inside bold.
 for (const [prefix, unit] of [...['a *b {% x*y %} ', 'a *b {% *c %} ', 'a *b {# x*y #} ', '({# *b #}) ', '*b %} {% *c %} '].map((unit) => ['', unit]), ['*q ', '/a/ {% x*y %} '], ['*q ', '=a= {# x*y #} '],
-    ['*q ', '/a {% {*d x*y %} b/ '], ['*q ', '{/c `{/ *b` '], ['*q ', '{/c {*b x*y *} '], ['', '` *b` ']]) {
+    ['*q ', '/a {% {*d x*y %} b/ '], ['*q ', 'b= {# {*d #} b/} '], ['*q ', '{/c `{/ *b` '], ['*q ', '{/c {*b x*y *} '], ['', '` *b` ']]) {
     const [short, long] = [4800, 38400].map((size) => `${prefix}${unit.repeat(size / unit.length)}\n`);
     oniguruma(short);
     let ratio = Infinity;
@@ -119,6 +119,8 @@ for (const count of [32, 80]) {
         assert.equal(boldLater(`a *b ${group(' *b'.repeat(count))} x*y`), boldLater(`a *b ${group('')} x*y`));
     }
 }
+// A star in front of a combining mark closes, also in a comment (the keycap `*`).
+assert.ok(!oniguruma('*b /c {% c*\ufe0f\u20e3 %} d/\n').some((token) => token.scope.includes('markup.italic')));
 // Complete bold links and spans in front of a mid-word star do not count either.
 for (const run of ['[*b*](u) ', '{*b*} ']) assert.equal(bold(`a *b ${run.repeat(40)}c*d e* f\n`), run === '{*b*} ' ? 'b'.repeat(40) : bold(run.repeat(40)));
 console.log('TextMate repeated bold and comment openers: scopes unchanged');

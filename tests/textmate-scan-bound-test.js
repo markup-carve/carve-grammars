@@ -89,15 +89,16 @@ const pieces = {
 };
 const plain = ['a ', 'b ', ' ', 'c* ', 'c* ', 'd*', '*b ', ' *b', 'x*y ', 'e/ ', 'f* ', '/c ', '_', 'w*} ', 'e/}', 'g*{.x}', ' %% n', '*{.x}', '{_', '{/c ', '{*b*} ', '[t](u) ', '`c` ', '{*d ', '\\*x ', '\\{/c ', '*'];
 // Behind these every star counts, so they stand only in lines without repeats.
-const odd = ['*} ', '*}', '](u) ', '`', '%}', '{%', '{#', '#}', '{', '}', '\\', '*\u0301', 'x²', '*², ', '*_ '];
+const odd = ['*} ', '*}', '](u) ', '`', '%}', '{%', '{#', '#}', '{', '}', '\\', '*\u0301', '*\ufe0f\u20e3', 'c*\u0e31 ', 'x²', '*², ', '*_ '];
 const starts = ['a *b ', '*b ', 'a *b /c ', 'a *b {/c ', 'a *b {_c ', '*b =c ', '= a *b ', '*} ', '*b* {*', '*b {% c ', '*b {# c '];
 
 /** A line, and its opaque pieces. An opener inside one sees the rest of that piece as plain content, so it is not compared. */
 function line(kinds) {
-    let text = pick(starts);
+    // Up to 16 lone stars, below the bound together with the pieces.
+    let text = pick(starts) + pick(['', '', ' *b'.repeat(16), 'x*y '.repeat(16)]);
     const closed = [];
     // Behind an unclosed comment every star counts.
-    const used = /\{[%#] c $/.test(text) ? ['comment'] : kinds;
+    const used = /\{[%#] c (?: \*b|x\*y )*$/.test(text) ? ['comment'] : kinds;
     // Every third line is short pieces only, more of them.
     const short = random(3) === 0;
     for (let count = short ? 3 + random(8) : 1 + random(5); count > 0; count--) {
@@ -146,6 +147,6 @@ for (const path of (process.env.GRAMMARS ?? 'textmate/carve.tmLanguage.json,text
         }
     }
 }
-assert.ok(seen.size > 0);
+assert.equal(seen.size, 69, 'the number of bounds changed');
 assert.equal(wrong.length, 0, `a bound hides what its scan finds:\n${wrong.join('\n')}`);
 console.log(`TextMate scan bounds: ${seen.size} bounds agree with their scans on ${checked} lines`);

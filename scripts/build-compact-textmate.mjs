@@ -52,7 +52,7 @@ const shared = (value) => {
         Object.values(node).forEach(count);
     };
     count(value);
-    const names = new Map([...copies.keys()].filter((text) => copies.get(text) > 1).map((text, index) => [text, `shared_${index}`]));
+    const names = new Map([...copies.keys()].filter((text) => copies.get(text) > 1).map((text, index) => [text, `s${index}`]));
     const replace = (node) => {
         if (Array.isArray(node)) return node.map(replace);
         if (!node || typeof node !== 'object') return node;
