@@ -19,6 +19,9 @@ const schema = getSchema([CarveKit])
 const editor = new Editor({ extensions: [CarveKit] })
 // These depth-cap cases need parser positions and authored layout to spell collapsed reference keys.
 const layoutCases = new Set(['CC-2323', 'CC-2324', 'CC-2426', 'CC-2427', 'CC-2428', 'CC-2429', 'CC-2430', 'CC-2431', 'CC-2432'])
+// carve-js 0.2.4 reports a loss for the parsed tree of these: a comment above a caption or behind a cell, and a
+// reference that runs over a list item in a quote.
+const refusedCases = new Set(['CC-8557', 'CC-8703', 'CC-8774', 'CC-8850', 'CC-8851', 'CC-8852', 'CC-8913', 'CC-8914', 'CC-9016', 'CC-9049', 'CC-9074', 'CC-9587', 'CC-9589'])
 
 /** The tree of `source` after parse -> ProseMirror -> schema check -> editor -> tree. */
 function throughEditor(source) {
@@ -59,7 +62,7 @@ function assertRoundTrip(source, label = JSON.stringify(source)) {
             return json
         }
         if (!collapsedKey && !layoutBreak) {
-            if (unspellable) return refused()
+            if (unspellable && refusedCases.has(label)) return refused()
             throw error
         }
         const { tree: layoutTree, layout } = carve.parseWithLayout(source)

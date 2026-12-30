@@ -84,4 +84,7 @@ for (const source of [...shapes, ...inputs]) {
     assert.equal(hl(mixed), lf.replace(/\n/g, () => (n++ % 2 ? '\r\n' : '\n')), JSON.stringify(mixed));
     checked++;
 }
+// A blank footnote key is text, in a reference and in a definition.
+for (const source of ['x [^ ] y', '[^ ]: d', '[^\n]: d', '[^\r\n]: d', 'x [^\r\n] y']) assert.equal(hl(source), source, JSON.stringify(source));
+assert.match(hl('[^k]: d'), /hljs-symbol">\[\^k\]:/);
 console.log(`highlight.js CRLF line ends: ${checked} inputs read as their LF copy, all CRLF and mixed`);
