@@ -31,6 +31,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - The highlight.js and Prism grammars read a lone carriage return as text of its line, as the engine does. A heading, list marker, table row or other block no longer starts behind one, and none ends at one. This includes CSV and TSV fences in highlight.js. (#1229)
 - highlight.js and Prism no longer take quadratic time on long lines of attribute blocks, and Prism no longer does on documents with many headings or link definitions. highlight.js finds line starts without reading back to the start of the document. (#1216, #1219, #1222)
 - highlight.js: a long run of spaces or tabs no longer takes quadratic time, in text, list items, table rows, quotes and divs. The Prism grammar reads a long line above a lone `+` faster too. The colors are unchanged. (#1237)
+- highlight.js colors a blank footnote key as text, as in `[^ ]: d` or a `[^` at the end of a line with a CRLF line end. (#1239)
 - `require` of `highlightjs/carve.js` and `highlightjs/delimited.js` returns the language. It returned an empty object in Node. (#1208)
 - Shiki: a lone carriage return no longer shifts the blank lines, and `lineOptionsTransformer` leaves the empty line behind the final line feed without a number or highlight. (#1208)
 - Several Graphviz or D2 diagrams rendered at the same time share one renderer, a second D2 call with several diagrams finishes, and a failed load is tried again on the next call. (#1208)
@@ -56,6 +57,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - Tiptap kit: the quick fields and the buttons of tab sets and code groups follow `setEditable()`. (#1209)
 - Tiptap kit: a table with a row that row spans cover completely loads as an editable table, and a short row below a row span no longer makes `addRowAfter` throw. Saving a table with many rows takes linear time. (#1211)
 - Tiptap kit: a cell with a very large `colspan` no longer runs out of memory. A save writes at most 1,000 columns for it with an engine that has this limit. (#1226, markup-carve/carve-php#7987)
+- Tiptap kit: a `colspan` in pasted HTML, or in HTML given to `setContent`, is limited to 1,000 columns, as in a browser. A larger one froze the editor. (#1239)
 - Tiptap kit: the style tag that hides the other panels of a tab set goes with the last editor that needs it. (#1214)
 
 ### Improvements
