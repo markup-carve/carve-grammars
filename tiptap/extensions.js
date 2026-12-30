@@ -1,5 +1,6 @@
 import { CarveDecorations } from './editor-decorations.js';
 import { withLinkInsertion } from './link-command.js';
+import { htmlColspan } from './table-columns.js';
 import { withTableCommands } from './table-commands.js';
 import { htmlText, readCarve } from './one-line.js';
 import { Extension, extensions, InputRule, Mark, Node } from '@tiptap/core';
@@ -37,6 +38,15 @@ import { CarveFieldFocus, focusSource, sourceText, sourceView } from './source-v
 
 // Tiptap 3 exports Table by name only, Tiptap 2 only as the default.
 const Table = TableModule.Table ?? Reflect.get(TableModule, 'default');
+
+function withColspanLimit(cell) {
+    return cell.extend({
+        addAttributes() {
+            const attributes = this.parent?.() ?? {};
+            return { ...attributes, colspan: { ...attributes.colspan, parseHTML: htmlColspan } };
+        },
+    });
+}
 
 /** The `carve` attribute: tree fields the editor does not own. Not copied when a node is split. */
 const carveAttribute = {
@@ -644,8 +654,8 @@ export const CarveKit = Extension.create({
             CarveImage.configure({ inline: true, ...options.image }),
             (options.editingRules ? withTableCommands(Table) : Table).configure(options.table),
             TableRow,
-            TableHeader,
-            TableCell,
+            withColspanLimit(TableHeader),
+            withColspanLimit(TableCell),
             ...(options.editingRules ? [CarveDecorations] : []),
             CarveMarkRules,
             ...CARVE_NODES.map((node) => {
