@@ -32,3 +32,5 @@ for (const [source, expected] of shapes) {
 assert.equal(hljs.highlight('|{> a="x|y"} b |', { language: 'carve' }).value.match(/hljs-table-boundary/g).length, 3);
 // Backticks in the attributes of a list marker pair with none in the row.
 assert.match(hljs.highlight('-{a="`"} |{> b="`x|y`"} z |', { language: 'carve' }).value, /table-alignment">&gt;</);
+assert.equal(hljs.highlight('-{k="}"} |{> a="x|y"} b |', { language: 'carve' }).value.match(/hljs-table-boundary/g).length, 3);
+assert.match(hljs.highlight('-{k="}"} |{> a="`x|y`"} b |', { language: 'carve' }).value, /table-alignment">&gt;</);
