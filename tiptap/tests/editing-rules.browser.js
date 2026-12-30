@@ -261,6 +261,12 @@ for (const [cell, saved] of [['\n<br>\n', '|'], ['a<br> ', 'a |'], ['<span>a<br>
     select('X');
     paste(`<table><tr><td>${cell}</td></tr></table>`);
 }, `X\n\n| ${saved}\n`);
+check('| [mm nn]{#j} |\n', ({ positions, commands, copy, paste }) => {
+    const [from] = positions('text', 'mm nn');
+    const [html] = copy(from, from + 1);
+    commands.setTextSelection({ from: from + 1, to: from + 2 });
+    paste(html.replace('>m<', '>m<br><'));
+});
 // Breaks that a row of the table has no room for become spaces, so the document can be saved.
 {
     const row = (first, columns) => `| ${first} |${' d |'.repeat(columns - 1)}\n`;
@@ -277,8 +283,10 @@ for (const [cell, saved] of [['\n<br>\n', '|'], ['a<br> ', 'a |'], ['<span>a<br>
         if (rows !== 1 + (broken ? count * times : count * (times - 1))) throw Error(`${count} breaks ${times} times gave ${rows} rows`);
         editor.destroy();
     }
-    for (const [count, saved] of [[100, 101], [101, 1]]) {
-        const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror('X\n', { engine }) });
+    // Pasted at the last of 101 columns, the table of 101 columns makes one of 201.
+    for (const [count, source, saved] of [[100, 'X\n', 101], [101, 'X\n', 1], [49, row('a', 101), 50], [60, row('a', 101), 1]]) {
+        const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+        editor.commands.setTextSelection(editor.state.doc.firstChild.nodeSize - 3);
         const clipboardData = new DataTransfer();
         clipboardData.setData('text/html', `<table><tr><td>${line(count)}</td>${'<td>d</td>'.repeat(100)}</tr></table>`);
         editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));

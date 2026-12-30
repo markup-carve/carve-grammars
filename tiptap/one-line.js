@@ -26,6 +26,18 @@ function tableWidth($pos) {
     return 0;
 }
 
+/** The columns of the widest table or row in pasted content. */
+function pastedWidth(fragment) {
+    let width = 0;
+    fragment.descendants((node) => {
+        const role = node.type.spec.tableRole;
+        if (role === 'table') width = Math.max(width, TableMap.get(node).width);
+        if (role === 'row') width = Math.max(width, node.content.content.reduce((sum, { attrs }) => sum + (attrs.colspan ?? 1), 0));
+        return !node.isTextblock;
+    });
+    return width;
+}
+
 /** Whether the cursor or a text selection is within the line of one table cell. */
 export function inCell({ selection, schema }) {
     const { $from, $to } = selection;
@@ -47,6 +59,8 @@ const oneBlock = (node) => node.isTextblock || (node.childCount === 1 && node.fi
 const breakRoom = (width) => Math.floor(10_000 / Math.max(1, width - 1));
 
 const sharedWhole = (before, after) => before?.marks.filter((mark) => isWholeMark(mark) && mark.isInSet(after.marks)) ?? [];
+
+const spaced = (before, after) => /\s$/.test(before.text ?? '') || /^\s/.test(after.text ?? '');
 
 /** How often a hard break in a cell cuts one note, citation or span with an id in two, which would make two of it. */
 function cuts(cell) {
@@ -141,7 +155,7 @@ function inlineContent(fragment, schema, cell = null) {
             separate = false;
         }
         waiting = 0;
-        if (separate && last && !/\s$/.test(last.text ?? '') && !/^\s/.test(node.text ?? '')) {
+        if (separate && last && !spaced(last, node)) {
             content.push(schema.text(' ', whole));
         }
         separate = false;
@@ -149,9 +163,10 @@ function inlineContent(fragment, schema, cell = null) {
         return false;
     });
     if (waiting && cell.after) {
-        const whole = sharedWhole(content.at(-1) ?? cell.before, cell.after);
-        if (whole.length) content.push(schema.text(' ', whole));
-        else flush();
+        const last = content.at(-1) ?? cell.before;
+        const whole = sharedWhole(last, cell.after);
+        if (!whole.length) flush();
+        else if (!spaced(last, cell.after)) content.push(schema.text(' ', whole));
     }
     return kept > cell?.room ? inlineContent(fragment, schema) : Fragment.from(content);
 }
@@ -160,7 +175,6 @@ function inlineContent(fragment, schema, cell = null) {
 function normalizeLines(fragment, schema, width) {
     const children = [];
     fragment.forEach(node => {
-        if (node.type.spec.tableRole === 'table') width = Math.max(width, TableMap.get(node).width);
         if (lines.has(node.type.name) && (!oneBlock(node) || breaks(node))) {
             const line = inlineContent(node.content, schema, cells.has(node.type.name) ? { lead: true, room: breakRoom(width) } : null);
             const [paragraph] = node.childCount === 1 && !node.isTextblock ? node.content.content : [schema.nodes.paragraph.create()];
@@ -348,7 +362,9 @@ export function transformPasted(pasted, view, plain = false) {
         return new Slice(Fragment.from(paragraph), 1, 1);
     }
     const closed = closeFigures(slice.content, slice.openStart, slice.openEnd);
-    return new Slice(normalizeLines(asPasted(closed.content), schema, tableWidth($from)), closed.start, closed.end);
+    // Pasted at the last column, a table makes the one around it wider by its own columns.
+    const width = tableWidth($from) + pastedWidth(closed.content);
+    return new Slice(normalizeLines(asPasted(closed.content), schema, width), closed.start, closed.end);
 }
 
 const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
