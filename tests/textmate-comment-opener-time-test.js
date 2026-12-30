@@ -73,4 +73,7 @@ assert.equal(boldLater(`a *b {# ${'{}'.repeat(40)} c* d`), false);
 assert.equal(bold(`a *b ${'10% '.repeat(40)}%% note\nplain\n`), '');
 assert.equal(bold(`= a *b ${'{% c %}'.repeat(40)}* d* e\n`), `b ${'{% c %}'.repeat(40)}* d`);
 assert.equal(bold(`a *b ${'{% c %}'.repeat(40)}* d* e\n`), `b ${'{% c %}'.repeat(40)}* d`);
+assert.equal(bold('a *b {% x {%}* c* d\n'), 'b {% x {%}* c');
+// Complete bold links and spans in front of a mid-word star do not count either.
+for (const run of ['[*b*](u) ', '{*b*} ']) assert.equal(bold(`a *b ${run.repeat(40)}c*d e* f\n`), run === '{*b*} ' ? 'b'.repeat(40) : bold(run.repeat(40)));
 console.log('TextMate repeated bold and comment openers: scopes unchanged');
