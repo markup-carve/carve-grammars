@@ -42,7 +42,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - Prism colors a quoted heading written with `=`, as in `> = Heading`. (#1244)
 - `themes/carve-code.css` styles the marks that the highlight.js GitHub themes and the Prism themes leave plain: links, images, extensions and the `:` of a description for highlight.js, and letter list markers, inline code and `{_underline_}` for Prism. (#1244)
 - highlight.js colors a blank footnote key as text, as in `[^ ]: d` or a `[^` at the end of a line with a CRLF line end. (#1239)
-- highlight.js: the first document on a page is colored with about a third to a fifth of the work. It could block a browser tab for several seconds. The colors are unchanged. (#1247)
+- highlight.js: the first document on a page is colored with about a quarter to 40% of the work. It could block a browser tab for several seconds. The colors are unchanged. (#1247)
 - `require` of `highlightjs/carve.js` and `highlightjs/delimited.js` returns the language. It returned an empty object in Node. (#1208)
 - Shiki: a lone carriage return no longer shifts the blank lines, and `lineOptionsTransformer` leaves the empty line behind the final line feed without a number or highlight. (#1208)
 - Several Graphviz or D2 diagrams rendered at the same time share one renderer, a second D2 call with several diagrams finishes, and a failed load is tried again on the next call. (#1208)
@@ -77,6 +77,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - Tiptap kit: Shift+Enter in a table cell adds a line break, and `setHardBreak` does the same. A save writes it as a continuation row. Both were refused before. (#1230, markup-carve/carve#8724)
 - Tiptap kit: a CSV or TSV table whose cell holds a line feed is saved as a pipe table with a line break there. The line feed became a space before. (#1230)
 - highlight.js highlights plain text, code fences and nested lists with less work. (#1236, #1237)
+- Tested against Carve 0.2.4 and carve-js 0.2.4. (#1240)
 
 ## [0.2.9] - 2026-12-19
 
