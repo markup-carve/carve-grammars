@@ -69,12 +69,14 @@ for (const [name, run] of Object.entries(highlighters)) {
         const words = name === 'hljs' ? 'ab. cd. ef. ' : 'a b c ';
         const prose = words.repeat(Math.ceil(long.length / words.length)).slice(0, long.length);
         run(prose);
+        // highlight.js prose got about 8 times cheaper with per-rule regexes (#1247) while these lines gained less; linearity is checked above.
+        const proseLimit = name === 'hljs' ? 40 : 8;
         let overProse = Infinity;
-        for (let retry = 0; retry < 3 && overProse >= 8; retry++) {
+        for (let retry = 0; retry < 3 && overProse >= proseLimit; retry++) {
             const best = (source) => Math.min(...[0, 1].map(() => cpuMs(run, source)));
             overProse = best(long) / best(prose);
         }
-        assert.ok(overProse < 8, `${name} on ${JSON.stringify(unit)} took ${overProse.toFixed(2)} times plain prose of its length`);
+        assert.ok(overProse < proseLimit, `${name} on ${JSON.stringify(unit)} took ${overProse.toFixed(2)} times plain prose of its length`);
     }
 }
 console.log('include openers and definition runs: linear in Prism, highlight.js and TextMate');
