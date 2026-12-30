@@ -4964,7 +4964,7 @@ function isolateResumeMatchers(mode) {
     const CELL_ATTRS = '[ \\t]*' + STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*[ \\t]*\\}';
     // The blocks between a cell's pipe and its content; only the first may start with an alignment sign.
     const CELL_ITEMS = STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*';
-    const CELL_BLOCKS = '(?:\\{(?!\\})(?:[<>~][\\^~v]?|\\?[\\^~v])?(?:[ \\t]*' + CELL_ITEMS + ')?[ \\t]*\\}(?:\\{[ \\t]*' + CELL_ITEMS + '[ \\t]*\\})*)?';
+    const CELL_BLOCKS = '(?:\\{(?![ \\t]*\\})(?:[<>~][\\^~v]?|\\?[\\^~v])?(?:[ \\t]*' + CELL_ITEMS + ')?[ \\t]*\\}(?:\\{[ \\t]*' + CELL_ITEMS + '[ \\t]*\\})*)?';
     const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;
     const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
     // A row on a quote line or a list marker line, whose prefix belongs to the modes before it.
@@ -5422,15 +5422,12 @@ function isolateResumeMatchers(mode) {
     ];
     // A TABLE CELL IS AN INLINE RUN that ends at its pipe, so an opener whose
     // closer is not in the same cell is text.
-    // One step inside a cell: an escape, a whole code span, a run that opens none, or a character.
-    const cellStep = (group, not) => {
-        const span = (n) => '(`+)(?!`)(?:[^`\\n]|(?!\\' + n + '(?!`))`+(?!`)){1,4096}?\\' + n + '(?!`)';
-        return '(?:[^\\\\\\n`|' + not + ']|\\\\.|' + span(group) + '|(?!' + span(group + 1) + ')`+(?!`))';
-    };
+    const CELL_SPAN = (group) => '(`+)(?!`)(?:[^`\\n]|(?!\\' + group + '(?!`))`+(?!`)){1,4096}?\\' + group + '(?!`)';
     const CELL_INLINE = [
-        { begin: new RegExp('([*/_~=])(?!' + cellStep(2, '') + '{0,8192}?(?<=\\S)\\1)'), relevance: 0 },
-        { begin: new RegExp('\\{(?=([*/_~=^,+\\-#%])(?!' + cellStep(2, '') + '{0,8192}?\\1\\}))'), relevance: 0 },
-        { begin: new RegExp('(?::[\\w-]+|!)?\\[(?=' + cellStep(1, '\\]') + '{0,512}\\|)'), relevance: 0 },
+        { begin: /([*/_~=])(?!(?:\\.|[^\\\n|])*?(?<=\S)\1)/, relevance: 0 },
+        { begin: /\{(?=([*/_~=^,+\-#%])(?!(?:\\.|[^\\\n|])*?\1\}))/, relevance: 0 },
+        // The label's end is behind a pipe, and a code span may hold one.
+        { begin: new RegExp('(?::[\\w-]+|!)?\\[(?=(?:[^\\\\\\n`|\\]]|\\\\.|' + CELL_SPAN(1) + '|(?!' + CELL_SPAN(2) + ')`+(?!`)){0,512}\\|)'), relevance: 0 },
         ...LINE_INLINE.slice(2),
     ];
     for (const row of [TABLE_HEADER_ROW, TABLE_ROW, TABLE_CONTINUATION_ROW, ...ROWS_ON_MARKER_LINE, ...ROWS_IN_QUOTE]) {

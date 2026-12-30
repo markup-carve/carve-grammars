@@ -11,7 +11,7 @@ const kinds = {
 };
 // [kind, source, the text that carries the mark, grammars known to differ]
 const cases = [
-    ...['|= h |=< |', '|= h |=<|', '|= h |= < |', '|= h |={.x} < |', '| a |{.x} < |', '| a | < |', ...['{*x*}', '{^x^}', '{~x~}', '{_x_}', '{123}', '{}', '{x=1}', '{>}', '{> .c}', '{^ .c}', '{.a}{.b}', '{> .c }{ .d }', '{.a}{>}', '{_key=x}', '{_x}', '{.-foo}', '{:abcdefghi}'].map((block) => `| a |${block} < |`),
+    ...['|= h |=< |', '|= h |=<|', '|= h |= < |', '|= h |={.x} < |', '| a |{.x} < |', '| a | < |', ...['{*x*}', '{^x^}', '{~x~}', '{_x_}', '{123}', '{}', '{x=1}', '{>}', '{> .c}', '{^ .c}', '{.a}{.b}', '{> .c }{ .d }', '{.a}{>}', '{_key=x}', '{_x}', '{ }', '{_a = b_}', '{_a=b_}', '{.x _a}', '{a="b c"}', '{.-foo}', '{:abcdefghi}'].map((block) => `| a |${block} < |`),
         '|=< |= a |', '|= < |= a |', '|={.x} < |= a |', '| < | a |']
         .map((source) => ['span', source, '<']),
     ...['|= a |\n|= ^ |', '|= a |\n|={.x} ^ |', '| a |\n| ^ |', '|= a |\n|=^ |', '|=^ |', '| ^ | b |', '| ^ |{k=a|b}'].map((source) => ['span', source, '^']),
@@ -20,7 +20,7 @@ const cases = [
     ['box', 'A.  [x] a', 'x'], ['box', 'A. [x] a', 'x'], ['box', '> A.  [x] a', 'x'], ['box', 'A.{.c}  [x] a', 'x', ['textmate', 'compact']],
     ['box', '- a [x] b', 'x'], ['box', '- a\n  [x] b', 'x'],
     ...['{table}\n{{ a.csv @code:csv }}', '{{ a.csv @code:csv }}', '{{ a @code }}', '{{ a @code }}\n%% c', '{{ a.png }}', '{{ a @codex }}', '{{ a @Code }}', '{table}\n{{ a.csv }}',
-        '{{ a @code }}\n', 'text\n{{ a @code }}', '{{ “a@code.js” }}', '{{ “a @code” }}', '{{ "a @code" }}', '{{ “a b” @code }}', '{{ a@code }}', '{{ a #r@code }}', '{{ a @k:"@code" }}'].map((source) => ['caption', `${source}\n^ Cap`, 'Cap']),
+        '{{ a @code }}\n', 'text\n{{ a @code }}', '{{ “a@code.js” }}', '{{ “a @code” }}', '{{ "a @code" }}', '{{ “a b” @code }}', '{{ a@code }}', '{{ a #r@code }}', '{{ a @k:"@code" }}', '{{ a @k:"A\\"B" @code:csv }}', '{{ a @k:"A\\" @code" }}'].map((source) => ['caption', `${source}\n^ Cap`, 'Cap']),
     ['caption', '::: note\n{{ a.csv }}\n^ Cap\n:::', 'Cap'], ...['', ' ', '  '].map((indent) => ['caption', `- {{ a @code }}\n${indent}^ Cap`, 'Cap']),
     ...['> = A', '> > = A', '> # A', '> > > = A'].map((source) => ['heading', source, source.at(-3)]),
 ];
@@ -62,7 +62,7 @@ for (const before of ['%% a ` b\n\n', '%% a ` b\n', '# a ` b\n', 'a {% ` %} ', '
     has('prism', `${before}\`<b>\`{=html} c`, '<b>', /raw-inline/);
 }
 
-for (const source of ['hello `abc\nword. <b>`{=html}', 'a `b\n- <b>`{=html}', 'a `b\n| x <b>`{=html}', '- a `b\n  <b>`{=html}', '> a `b\n> <b>`{=html}']) has('prism', source, '<b>', /raw-inline/);
+for (const source of ['hello `abc\nword. <b>`{=html}', 'a `b\n- <b>`{=html}', 'a `b\n| x <b>`{=html}', '- a `b\n  <b>`{=html}', '> a `b\n> <b>`{=html}', 'a `b\n>\n<b>`{=html}']) has('prism', source, '<b>', /raw-inline/);
 
 const shapes = [
     ['- ', 'a'], ['1. - ', 'a'], ['-{.c} ', 'a'], ['`a` ', '`b`{=html}'], ['`a ', 'b'], ['`a`{=html} ', 'b'], ['{% ', 'b'], ['| a |{.x} < ', '|'], ['{.x }', ' < |'], ['{{ a @code }}\n', '^ Cap'], ['{{ a }}\n', '^ Cap'], ['|= < ', '|'], ['| a ', '| {.x}'], ['> ', '= A'],

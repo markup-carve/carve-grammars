@@ -122,7 +122,7 @@
     var gluedAttrRun = '\\{\\s*(?:' + attrItem + '(?:\\s+' + attrItem + ')*\\s*)?\\}';
     // The blocks between a cell's pipe and its content; only the first may start with an alignment sign.
     var cellAttrs = cellAttrItem + '(?:[ \\t]+' + cellAttrItem + ')*';
-    var cellBlocks = '(?:\\{(?!\\})(?:[<>~][\\^~v]?|\\?[\\^~v])?(?:[ \\t]*' + cellAttrs + ')?[ \\t]*\\}(?:\\{[ \\t]*' + cellAttrs + '[ \\t]*\\})*)?';
+    var cellBlocks = '(?:\\{(?![ \\t]*\\})(?:[<>~][\\^~v]?|\\?[\\^~v])?(?:[ \\t]*' + cellAttrs + ')?[ \\t]*\\}(?:\\{[ \\t]*' + cellAttrs + '[ \\t]*\\})*)?';
     // BALANCED BRACKET TEXT - the body of a link label, an image alt text and a
     // bracketed span.
     //
@@ -907,8 +907,11 @@
             };
             // What the block above is: nothing open, a list item or a paragraph.
             var open = '';
+            var quoted = false;
             for (var line of text.matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)) {
-                var content = line[0].replace(/^\uFEFF?[ \t]*(?:>[ \t]*)*/, '').replace(/(?<![ \t])[ \t]*[\r\n]*$/, '');
+                // Below a paragraph outside a quote, a `>` is text.
+                if (!open) quoted = /^\uFEFF?[ \t]*>/.test(line[0]);
+                var content = line[0].replace(quoted || !open ? /^\uFEFF?[ \t]*(?:>[ \t]*)*/ : /^[ \t]*/, '').replace(/(?<![ \t])[ \t]*[\r\n]*$/, '');
                 var ends = boundary.test(content);
                 var marker = open !== 'paragraph' && item.test(content);
                 if (ends || !open || marker) walk(line.index);
