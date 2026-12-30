@@ -12,7 +12,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 
 - The Prism, highlight.js and TextMate grammars highlight a line with many single-letter or Roman numeral list markers quickly. A short crafted line could hang the highlight.js and Prism grammars. Which markers are matched is unchanged. (#1193, #1194)
 - The TextMate grammars keep the scopes of a quoted line with about twenty or more such markers. The regex engine gave up on the line before and left it uncolored. (#1194)
-- The TextMate grammars highlight a line of repeated unclosed `*` and `{%` openers quickly, such as `a *b {% a *b {%`. About 200 characters could block an editor for 11 seconds. The colors are unchanged. (#1251)
+- The TextMate grammars highlight a line of repeated unclosed `*` and `{%` openers quickly, such as `a *b {% a *b {%`. About 200 characters could block an editor for 11 seconds. The colors are unchanged, except that a closing `*` or `%}` behind 32 or more lone `*` or `%` on its line may not be found. (#1251)
 - Prism and highlight.js color a heading directly below an attribute line, a caption, a definition term, a div fence, a link definition or an include, and highlight.js colors `= Heading` inside a div. (#1219)
 - Prism: with CRLF line ends, CSV and TSV fences, line blocks, code blocks in list items and unclosed comments no longer end between the CR and the LF, which browsers showed as an extra blank line. (#1219)
 - Prism and highlight.js color a table row with a line comment behind its closing pipe (`| a | b | %% note`). All three grammars color an alignment mark with an attribute or text glued to it, and leave a line without a real closing pipe plain. (#1213)

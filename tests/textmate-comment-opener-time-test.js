@@ -63,5 +63,7 @@ assert.equal(bold(`= ${'a *b {% '.repeat(24)}\n`), '');
 assert.equal(bold('= a *b {% x* %} c* d\n'), 'b {% x* %} c');
 assert.equal(bold('= a *b {% * %} c* d\n'), 'b {% * %} c');
 assert.equal(bold('= a *b {% %*c %}* d* e\n'), 'b {% %*c %}* d');
-assert.equal(bold(`= a *b${' * c'.repeat(30)}* d\n`), `b${' * c'.repeat(30)}`);
+assert.equal(bold(`= a *b${' * c'.repeat(31)}* d\n`), `b${' * c'.repeat(31)}`);
+const hashes = oniguruma(`= a {# ${'#1 '.repeat(40)}#} b\n`).filter((token) => token.scope.includes('comment')).map((token) => token.text).join('');
+assert.equal(hashes, `{# ${'#1 '.repeat(40)}#}`);
 console.log('TextMate repeated bold and comment openers: scopes unchanged');
