@@ -4940,16 +4940,26 @@ function isolateResumeMatchers(mode) {
     const ROW_ATTRS = '(?: ?' + OPENER_ATTR_RUN.split('[^').join('[^`') + ')?';
     const ROW_COMMENT = ROW_ATTRS + /[ \t]+%%(?![^|\r\n]*\|)(?:[^`\r\n]*|(?<!`[^\r\n]*)[^\r\n]*)/.source;
     const ROW_END = '(?:(?:' + /[ \t]*\{[^}\n]*\}/.source + '|' + ROW_ATTRS + ')[ \\t]*|' + ROW_COMMENT + ')$(?![^\\r\\n])';
-    // In a cell, where an unescaped pipe outside code ends the cell before its attributes are read (C2-B-169).
-    const cellValue = (quote) => {
-        const code = '(?:`(?!`)[^`\\n' + quote + ']*`(?!`)|``(?!`)(?:[^`\\n' + quote + ']|`(?!`))*``(?!`))';
-        return quote + '(?:' + code + '|(?!' + code + ')`+(?!`)|\\\\.|[^`|\\\\\\n' + quote + '])*' + quote;
+    const CELL_ATTRS = '[ \\t]*' + STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*[ \\t]*\\}';
+    // An unescaped pipe outside code ends the cell before its attributes are read (C2-B-169).
+    let cellEndLine = { start: 0, end: -1 };
+    const holdsCellEnd = (m) => {
+        if (!m[0].includes('|')) return false;
+        if (m.input !== cellEndLine.input || m.index < cellEndLine.start || m.index > cellEndLine.end) {
+            const start = lineStartBefore(m.input, m.index);
+            const end = lineEndFrom(m.input, m.index);
+            const parts = m.input.slice(start, end).matchAll(/\\.|(?<!`)(`+)(?!`)(?:.*?[^`])?\1(?!`)|`+|\|/g);
+            cellEndLine = { input: m.input, start, end, pipes: new Set([...parts].filter(([part]) => part === '|').map(({ index }) => start + index)) };
+        }
+        for (let at = m[0].indexOf('|'); at >= 0; at = m[0].indexOf('|', at + 1)) if (cellEndLine.pipes.has(m.index + at)) return true;
+        return false;
     };
-    const CELL_ATTR_ITEM = STRICT_ATTR_ITEM
-        .replace(/"\(.*?\)\*"/, () => cellValue('"'))
-        .replace(/'\(.*?\)\*'/, () => cellValue("'"));
-    const CELL_ATTRS = '[ \\t]*' + CELL_ATTR_ITEM + '(?:[ \\t]+' + CELL_ATTR_ITEM + ')*[ \\t]*\\}';
-    const CELL_BLOCKS_BEHIND = '(?:\\{' + CELL_ATTRS + ')*';
+    // Where the last block at the start of a cell ended, as only a block glued to it is one too.
+    let cellBlock = {};
+    const cellBlockBegin = (glued) => (m, resp) => {
+        if ((glued && (m.input !== cellBlock.input || m.index !== cellBlock.end)) || holdsCellEnd(m)) resp.ignoreMatch();
+        else cellBlock = { input: m.input, end: m.index + m[0].length };
+    };
     const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;
     const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
     // A row on a quote line or a list marker line, whose prefix belongs to the modes before it.
@@ -5000,10 +5010,12 @@ function isolateResumeMatchers(mode) {
             { begin: [/\|/, /=(?= |\{)/], beginScope: { 1: 'table-boundary', 2: 'table-header' } },
             // Braced cell alignment leads the cell's attribute blocks (C2-B-171, C2-B-182).
             {
-                begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~](?:[\^~v]|(?![\^~v]))|\?[\^~v])/, new RegExp('(?:' + CELL_ATTRS + '|[ \\t]*\\})' + CELL_BLOCKS_BEHIND)],
+                begin: [/(?<=(?<!\\)(?:\\\\)*\|=?)\{/, /(?:[<>~](?:[\^~v]|(?![\^~v]))|\?[\^~v])/, new RegExp('(?:' + CELL_ATTRS + '|[ \\t]*\\})')],
                 beginScope: { 1: 'attr', 2: 'table-alignment', 3: 'attr' },
+                'on:begin': cellBlockBegin(false),
             },
-            { className: 'attr', begin: new RegExp(/(?<=(?<!\\)(?:\\\\)*\|=?)\{/.source + CELL_ATTRS + CELL_BLOCKS_BEHIND) },
+            { className: 'attr', begin: new RegExp(/(?<=(?<!\\)(?:\\\\)*\|=?)\{/.source + CELL_ATTRS), 'on:begin': cellBlockBegin(false) },
+            { className: 'attr', begin: new RegExp('(?<=\\})\\{' + CELL_ATTRS), 'on:begin': cellBlockBegin(true) },
             { className: 'table-span', begin: /(?<=(?<!\\)(?:\\\\)*\|)[ \t]*[<^](?=[ \t]*\|)/, 'on:begin': tableSpan },
             { className: 'table-alignment', begin: /(?<=\|)(?:[<~>](?:[\^~v])?|\?[\^~v])(?= |\{)/ },
             { className: 'table-boundary', begin: new RegExp('\\|(?!' + ROW_END + ')(?=[^\\n]*\\|' + ROW_END + ')') },
