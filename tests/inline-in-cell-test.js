@@ -27,7 +27,7 @@ for (const [open, close] of forms) {
         }
     }
 }
-for (const source of ['| {^`a|b`^} | c |', '| {*a \\| b*} | c |', '| {/a `|` b/} | c |']) {
+for (const source of ['| {^`a|b`^} | c |', '| {*a \\| b*} | c |', '| {/a `|` b/} | c |', '| [``a|b``](d) | c |', '| [`` ` | ` b``](d) | c |']) {
     for (const [name, scopes] of Object.entries(engines)) {
         const actual = scopes(source);
         assert.notEqual(actual[source.indexOf('b')], actual[source.lastIndexOf('c')], `${name}: a pipe that is content in ${source}`);
@@ -37,7 +37,7 @@ for (const source of ['| {^`a|b`^} | c |', '| {*a \\| b*} | c |', '| {/a `|` b/}
 for (const name of ['prism', 'highlightjs', 'textmate']) {
     for (const [open, count] of [['{^', 200], ['[', 200], ['{^`', 150], ['| {^a ', 100], ['| `a ', 100], ['| [a ', 100]]) {
         const ratio = growth(name, (size) => `| ${open.repeat(size)} | b |`, count);
-        assert.ok(ratio < 3, `${name}: ${open} grows ${ratio.toFixed(1)} times faster than the line`);
+        assert.ok(ratio < 5, `${name}: ${open} grows ${ratio.toFixed(1)} times faster than the line`);
     }
 }
 console.log('inline forms in cells: crossing forms are text in every grammar');

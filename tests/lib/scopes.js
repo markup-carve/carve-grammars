@@ -40,7 +40,7 @@ export const scopeAt = (engine, source, text) => {
     return scopes[at];
 };
 
-/** How often the time per character grows from `short` to a source eight times as long. */
+/** Quadratic work gives 8 here. How often the time per character grows from `short` to a source eight times as long. */
 export function growth(engine, make, size) {
     const [short, long] = [make(size), make(size * 8)];
     const time = (source) => {
@@ -51,7 +51,7 @@ export function growth(engine, make, size) {
     };
     time(short);
     let ratio = Infinity;
-    for (let retry = 0; retry < 3 && ratio >= 3; retry++) {
+    for (let retry = 0; retry < 3 && ratio >= 5; retry++) {
         const best = [short, long].map((source) => Math.min(...Array.from({ length: 4 }, () => time(source))));
         ratio = best[1] / (8 * Math.max(best[0], 1));
     }

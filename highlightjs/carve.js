@@ -1269,16 +1269,17 @@ function isolateResumeMatchers(mode) {
     const LINE_MARKER = '(?:[-*]|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\\)|(?:[a-z]|[ivxlcdm]{2,9})\\.'
         + '|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?=(?:' + GLUED_ATTR_RUN + ')? {2})|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.))';
     const TASK_BOX = '\\[[ xX\\-_>\\/!?]\\]';
-    const MARKER_LINE_PREFIX = '(?:' + LINE_MARKER + '(?:' + GLUED_ATTR_RUN + ')? +(?:' + TASK_BOX + ' +)?)+';
-    // What follows the first marker of a line whose prefix is `line`: further markers, their
-    // attributes and a task box, one blank behind its marker or two behind an uppercase one with a dot.
+    // One blank stands before a task box, two behind an uppercase marker with a dot.
+    const BOX_BLANK = '(?<=[^ ] |(?<![A-Za-z])(?:[A-Z]|[IVXLCDM]{2,9})\\.(?:' + GLUED_ATTR_RUN + ')? {2})';
+    const MARKER_LINE_PREFIX = '(?:' + LINE_MARKER + '(?:' + GLUED_ATTR_RUN + ')? +(?:' + BOX_BLANK + TASK_BOX + ' +)?)+';
+    // What follows the first marker of a line whose prefix is `line`: further markers, their attributes and a task box.
     const markersBehindMarker = (line, isText) => {
         // A cap, since each marker reads the whole chain in front of it.
         const chain = MARKER_LINE_PREFIX.slice(0, -1) + '{1,16}';
         const mode = (scope, begin) => ({ begin: RegExp(begin), 'on:begin': (m) => { m.rule.scope = isText(m) ? undefined : scope; }, relevance: 0 });
         return [
             mode('bullet', '(?=[-*.\\dA-Za-z])(?<= )(?<=' + line + chain + ')' + LINE_MARKER + '(?:(?= )|' + GLUED_ATTR_BLOCK + ')(?![ \\t]*$(?![^\\r\\n]))'),
-            mode('bullet', '(?=\\[)(?<=[^ ] |(?<![A-Za-z])(?:[A-Z]|[IVXLCDM]{2,9})\\.(?:' + GLUED_ATTR_RUN + ')? {2})(?<!' + TASK_BOX + ' +)(?<=' + line + chain + ')' + TASK_BOX + '(?= +[^ \\t\\r\\n])'),
+            mode('bullet', '(?=\\[)' + BOX_BLANK + '(?<!' + TASK_BOX + ' +)(?<=' + line + chain + ')' + TASK_BOX + '(?= +[^ \\t\\r\\n])'),
             mode('attr', '(?=\\{)(?<=' + line + '(?:' + chain + ')?' + LINE_MARKER + ')' + GLUED_ATTR_RUN + '(?= +[^ \\t\\r\\n])'),
         ];
     };
@@ -5034,7 +5035,7 @@ function isolateResumeMatchers(mode) {
             },
             { className: 'attr', begin: new RegExp(/(?<=(?<!\\)(?:\\\\)*\|=?)\{/.source + CELL_ATTRS), 'on:begin': cellBlockBegin(false) },
             { className: 'attr', begin: new RegExp('(?<=\\})\\{' + CELL_ATTRS), 'on:begin': cellBlockBegin(true) },
-            { className: 'table-span', begin: /(?<=(?<!\\)(?:\\\\)*\|=?(?:\{[^{}\r\n]*\})*)[ \t]*[<^](?=[ \t]*\|)/, 'on:begin': tableSpan },
+            { className: 'table-span', begin: new RegExp('(?<=(?<!\\\\)(?:\\\\\\\\)*\\|=?(?:\\{(?:[<>~][\\^~v]?|\\?[\\^~v]|(?=' + CELL_ATTRS + '))(?:' + CELL_ATTRS.slice(0, -2) + ')?[ \\t]*\\})*)[ \\t]*[<^](?=[ \\t]*\\|)'), 'on:begin': tableSpan },
             { className: 'table-alignment', begin: /(?<=\|)(?:[<~>](?:[\^~v])?|\?[\^~v])(?= |\{)/ },
             { className: 'table-boundary', begin: new RegExp('\\|(?!' + ROW_END + ')(?=[^\\n]*\\|' + ROW_END + ')') },
         ],
@@ -5107,7 +5108,8 @@ function isolateResumeMatchers(mode) {
             } else if (commented && quoteAboveIsText(input, nextLineStart(input, lineEndFrom(input, host)))) return false;
             // C2-B-147: a code include takes a caption, but only one right below it.
             const include = line.replace(/^\uFEFF?[ \t]*(?:(?:[-*]|\d{1,9}[.)]) +)?/, '');
-            if (include.startsWith('{{ ') && /@code(?![\w-])/.test(include.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ''))) return shared.standaloneInclude(input, host, include);
+            const options = include.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ ]*)/, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
+            if (include.startsWith('{{ ') && /@code(?![\w-])/.test(options)) return (/^\uFEFF?[ \t]*\{/.test(line) || /^[ \t]/.test(input.slice(start, start + 1))) && shared.standaloneInclude(input, host, include);
         }
         if (TABLE_LINE.test(line) || BARE_CODE_FENCE_LINE.test(line)) return true;
         // A display-math block is a paragraph holding that span alone.
@@ -5417,10 +5419,15 @@ function isolateResumeMatchers(mode) {
     ];
     // A TABLE CELL IS AN INLINE RUN that ends at its pipe, so an opener whose
     // closer is not in the same cell is text.
+    // One step inside a cell: an escape, a whole code span, a run that opens none, or a character.
+    const cellStep = (group, not) => {
+        const span = (n) => '(`+)(?!`)(?:[^`\\n]|(?!\\' + n + '(?!`))`+(?!`)){1,512}?\\' + n + '(?!`)';
+        return '(?:\\\\.|(?<!`)' + span(group) + '|(?<!`)(?!' + span(group + 1) + ')`+(?!`)|[^\\\\\\n`|' + not + '])';
+    };
     const CELL_INLINE = [
-        { begin: /([*/_~=])(?!(?:\\.|`[^`\n]*`|`(?![^`\n]*`)|[^\\\n`|])*?(?<=\S)\1)/, relevance: 0 },
-        { begin: /\{(?=([*/_~=^,+\-#%])(?!(?:\\.|`[^`\n]*`|`(?![^`\n]*`)|[^\\\n`|])*?\1\}))/, relevance: 0 },
-        { begin: /(?::[\w-]+|!)?\[(?=(?:\\.|`[^`\n]*`|`(?![^`\n]*`)|[^\\\n`\]|]){0,512}\|)/, relevance: 0 },
+        { begin: new RegExp('([*/_~=])(?!' + cellStep(2, '') + '{0,1024}?(?<=\\S)\\1)'), relevance: 0 },
+        { begin: new RegExp('\\{(?=([*/_~=^,+\\-#%])(?!' + cellStep(2, '') + '{0,1024}?\\1\\}))'), relevance: 0 },
+        { begin: new RegExp('(?::[\\w-]+|!)?\\[(?=' + cellStep(1, '\\]') + '{0,512}\\|)'), relevance: 0 },
         ...LINE_INLINE.slice(2),
     ];
     for (const row of [TABLE_HEADER_ROW, TABLE_ROW, TABLE_CONTINUATION_ROW, ...ROWS_ON_MARKER_LINE, ...ROWS_IN_QUOTE]) {

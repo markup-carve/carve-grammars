@@ -120,6 +120,8 @@
     var gluedAttrBlock =
         '(?=\\{\\s*(?:' + attrItem + '(?:\\s+' + attrItem + ')*\\s*)?\\}[ \\t]+[^ \\t\\r\\n])';
     var gluedAttrRun = '\\{\\s*(?:' + attrItem + '(?:\\s+' + attrItem + ')*\\s*)?\\}';
+    // The blocks between a cell's pipe and its content: attributes, an alignment sign in front of them.
+    var cellBlocks = '(?:\\{(?:[<>~][\\^~v]?|\\?[\\^~v])?(?:[ \\t]*(?!_[^=}]*[ }])' + attrItem + '(?:[ \\t]+' + attrItem + ')*)?[ \\t]*(?<!\\{)\\})*';
     // BALANCED BRACKET TEXT - the body of a link label, an image alt text and a
     // bracketed span.
     //
@@ -883,19 +885,45 @@
         return closerAhead + line + '(?:' + softBreak + line + '){0,31}?';
     }
 
-    // Backtick runs pair from the left within a paragraph, so a code span before a
+    // Backtick runs pair from the left within a block, so a code span before a
     // raw inline keeps its closer. One walk per text finds every raw inline.
     function rawInlineMatcher() {
-        var span = /(?<!`)(`{1,16})(?!`)(?:(?!(?<!`)\1(?!`))[^\r\n]|(?:\r\n?|\n)(?![ \t]*(?:`{3}|[\r\n]|$))){1,4096}?(?<!`)\1(?!`)/.source;
+        var span = /(?<!`)(`{1,16})(?!`)(?:(?!(?<!`)\1(?!`))[^`]|(?!(?<!`)\1(?!`))`){1,4096}?(?<!`)\1(?!`)/.source;
         var format = '(\\{=[A-Za-z_][\\w-]*\\})';
-        var run = RegExp('\\\\[^\\r\\n]|' + span + format + '?|`+', 'g');
+        var run = RegExp('\\\\[^\\r\\n]|\\{%(?:[^%]|%(?!\\})){0,4096}%\\}|(?<=[ \\t])%%[^\\r\\n]*|' + span + format + '?|`+', 'g');
+        var alone = /^\uFEFF?[ \t]*(?:$|`{3}|%%|:{3}|\||(?:#{1,6}|={1,6}|::?|\^) )/;
+        var item = /^\uFEFF?[ \t]*(?:>[ \t]?)*(?:[-*]|\d+[.)]|[A-Za-z]+[.)]) /;
         var memo = { text: null, found: [] };
+        var collect = function (text) {
+            var found = [];
+            var block = 0;
+            var walk = function (end) {
+                var part = text.slice(block, end);
+                if (part.includes('`{=')) for (var m of part.matchAll(run)) if (m[2]) found.push(Object.assign(m, { index: m.index + block, input: text }));
+                block = end;
+            };
+            var single = false;
+            for (var line of text.matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)) {
+                var content = line[0].replace(/[\r\n]+$/, '');
+                var own = alone.test(content);
+                if (own || single || item.test(content)) walk(line.index);
+                single = own;
+            }
+            walk(text.length);
+            return found;
+        };
         // The source stays a rule of its own, for the code that copies it.
         var matcher = RegExp(span + format, 'g');
         matcher.exec = function (text) {
-            if (text !== memo.text) memo = { text: text, found: text.includes('`{=') ? Array.from(text.matchAll(run)).filter(function (m) { return m[2]; }) : [] };
-            var from = this.lastIndex;
-            var match = memo.found.find(function (m) { return m.index >= from; }) || null;
+            if (text !== memo.text) memo = { text: text, found: text.includes('`{=') ? collect(text) : [] };
+            var low = 0;
+            var high = memo.found.length;
+            while (low < high) {
+                var middle = (low + high) >> 1;
+                if (memo.found[middle].index < this.lastIndex) low = middle + 1;
+                else high = middle;
+            }
+            var match = memo.found[low] || null;
             this.lastIndex = match ? match.index + match[0].length : 0;
             return match;
         };
@@ -2749,7 +2777,7 @@
                 // rowspan `^` / colspan `<` markers - must precede `punctuation`
                 // so the surrounding `|` is not consumed first.
                 'table-span': {
-                    pattern: /((?<!\\)(?:\\\\)*\|=?(?:\{[^{}\r\n]*\})*)[ \t]*(?:(?<!=)\^|(?<!^\uFEFF?[ \t]*\|=?(?:\{[^{}\r\n]*\})*[ \t]*)<)(?=[ \t]*\|)/,
+                    pattern: RegExp('((?<!\\\\)(?:\\\\\\\\)*\\|=?' + cellBlocks + ')[ \\t]*(?:(?<!=)\\^|(?<!^\\uFEFF?[ \\t]*\\|=?' + cellBlocks + '[ \\t]*)<)(?=[ \\t]*\\|)'),
                     lookbehind: true,
                     // Matched against the whole row, so `^` is its start.
                     greedy: true,
@@ -5272,9 +5300,12 @@ if (Prism?.languages.carve) {
         gateRule(Prism.languages.carve.caption, (source, start) => {
             let at = previousLine(source, start);
             while (at > 0 && commentOnly.test(lineText(source, at))) at = previousLine(source, at);
-            const host = at === -1 ? '' : strip(lineText(source, at)).replace(/^(?:[-*]|[0-9]{1,9}[.)]) +/, '');
+            const line = at === -1 ? '' : strip(lineText(source, at));
+            const host = line.replace(/^(?:[-*]|[0-9]{1,9}[.)]) +/, '');
             if (!host.startsWith('{{ ')) return false;
-            const options = host.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
+            // A caption of an item's include is indented.
+            if (host !== line && !/^[ \t]/.test(source.slice(start, start + 1))) return true;
+            const options = host.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ ]*)/, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
             return !INCLUDE_LINE.test(host) || !/@code(?![\w-])/.test(options) || headingInParagraph(source, at);
         });
         const lazyPattern = (candidate) => {
