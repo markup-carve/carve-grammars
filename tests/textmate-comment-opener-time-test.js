@@ -66,4 +66,11 @@ assert.equal(bold('= a *b {% %*c %}* d* e\n'), 'b {% %*c %}* d');
 assert.equal(bold(`= a *b${' * c'.repeat(31)}* d\n`), `b${' * c'.repeat(31)}`);
 const hashes = oniguruma(`= a {# ${'#1 '.repeat(40)}#} b\n`).filter((token) => token.scope.includes('comment')).map((token) => token.text).join('');
 assert.equal(hashes, `{# ${'#1 '.repeat(40)}#}`);
+// Ordinary braces, percent signs and closed comments do not count toward the bound.
+const boldLater = (source) => oniguruma(`${source}\nplain\n`).some((token) => token.text.includes('plain') && token.scope.includes('markup.bold'));
+assert.equal(boldLater(`a *b {% ${'{}'.repeat(40)} c* d`), false);
+assert.equal(boldLater(`a *b {# ${'{}'.repeat(40)} c* d`), false);
+assert.equal(bold(`a *b ${'10% '.repeat(40)}%% note\nplain\n`), '');
+assert.equal(bold(`= a *b ${'{% c %}'.repeat(40)}* d* e\n`), `b ${'{% c %}'.repeat(40)}* d`);
+assert.equal(bold(`a *b ${'{% c %}'.repeat(40)}* d* e\n`), `b ${'{% c %}'.repeat(40)}* d`);
 console.log('TextMate repeated bold and comment openers: scopes unchanged');
