@@ -2319,7 +2319,7 @@ function isolateResumeMatchers(mode) {
     // Footnote references: [^note]
     const FOOTNOTE_REF = {
         className: 'symbol',
-        begin: /\[\^(?![ \t\n]+\])[^\[\]]{1,512}\]/,
+        begin: /\[\^(?![ \t\r\n]+\])[^\[\]]{1,512}\]/,
         relevance: 5,
     };
 

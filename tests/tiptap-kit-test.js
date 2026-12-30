@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { Window } from 'happy-dom'
 import * as carve from '@markup-carve/carve'
 import { Node as PMNode } from '@tiptap/pm/model'
+import { clauseCases } from './lib/clause-cases.js'
 
 const window = new Window()
 for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'ClipboardEvent']) {
@@ -41,20 +42,26 @@ function assertRoundTrip(source, label = JSON.stringify(source)) {
             && error.diagnostics.every((entry) => entry.code === 'field-unspellable' && entry.path.endsWith('/key'))
         const layoutBreak = error.diagnostics.length > 0
             && error.diagnostics.every((entry) => entry.code === 'structure-unspellable' && entry.message.includes('hard_break'))
-        // A lone CR that ends the input is content with no canonical spelling (C2-W-016), so the
-        // engine refuses it for every caller: the kit surfaces that refusal and keeps the loaded source.
-        const finalCarriageReturn = source.endsWith('\r') && error.diagnostics.length > 0
-            && error.diagnostics.every((entry) => entry.code.endsWith('-unspellable'))
-        if (finalCarriageReturn) {
+        const refused = () => {
+            // `back` is the parsed tree, so the refusal is the engine's: the kit surfaces it and keeps the loaded source.
             assert.throws(() => carve.write(tree), carve.CarveWriteError, `${label}: the engine refuses the parsed tree too`)
             assert.throws(() => serializeToCarve(json, { engine }), carve.CarveWriteError, `${label}: the kit reports the loss`)
             assert.strictEqual(serializeToCarve(json, { engine, source }), source, `${label}: unedited source is kept byte for byte`)
+            return json
+        }
+        const unspellable = error.diagnostics.length > 0 && error.diagnostics.every((entry) => entry.code.endsWith('-unspellable'))
+        // A lone CR that ends the input is content with no canonical spelling (C2-W-016).
+        if (source.endsWith('\r') && unspellable) {
+            refused()
             const edited = structuredClone(json)
             edited.content.unshift({ type: 'paragraph', content: [{ type: 'text', text: 'Added.' }] })
             assert.strictEqual(serializeToCarve(edited, { engine, source }), `Added.\n\n${source}`, `${label}: an edit above keeps the final CR`)
             return json
         }
-        if (!collapsedKey && !layoutBreak) throw error
+        if (!collapsedKey && !layoutBreak) {
+            if (unspellable) return refused()
+            throw error
+        }
         const { tree: layoutTree, layout } = carve.parseWithLayout(source)
         written = carve.write(collapsedKey ? layoutTree : back, { layout })
     }
@@ -106,7 +113,6 @@ for (const [source, expected] of CASES) {
 // Every conformance example and clause case of the 0.2 corpus.
 const dir = new URL('../spec/spec/0.2/conformance/', import.meta.url)
 const examples = JSON.parse(fs.readFileSync(new URL('examples.json', dir), 'utf8')).examples
-const clauseCases = JSON.parse(fs.readFileSync(new URL('clause-cases.json', dir), 'utf8')).cases
 const expectsWriterLoss = (entry) => entry.expected?.diagnostics?.some((diagnostic) =>
     diagnostic.code?.endsWith('-unspellable'))
 const corpus = [

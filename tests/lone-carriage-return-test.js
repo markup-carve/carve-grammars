@@ -1,11 +1,11 @@
 // C2-B-010: a lone CR is not a line end, so no block starts behind it and none ends at it.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { parse } from '@markup-carve/carve';
 import Prism from 'prismjs';
 import hljs from 'highlight.js';
 import carve from '../highlightjs/carve.mjs';
 import { csv, tsv } from '../highlightjs/delimited.mjs';
+import { clauseCases } from './lib/clause-cases.js';
 
 globalThis.Prism = Prism;
 await import('../prism/carve.js');
@@ -45,7 +45,7 @@ const inputs = [];
     if (!node || typeof node !== 'object') return;
     if (typeof node.input === 'string') inputs.push(node.input);
     for (const value of Object.values(node)) walk(value);
-})(JSON.parse(readFileSync(new URL('../spec/spec/0.2/conformance/clause-cases.json', import.meta.url), 'utf8')));
+})(clauseCases);
 let checked = 0;
 for (const input of inputs) {
     // An embedded language has line ends of its own.

@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 
 import hljs from 'highlight.js';
 import carve from '../highlightjs/carve.mjs';
+import { clauseCases } from './lib/clause-cases.js';
 
 hljs.registerLanguage('carve', carve);
 const hl = (source) => hljs.highlight(source, { language: 'carve', ignoreIllegals: true }).value;
@@ -56,7 +57,9 @@ const shapes = [
     "- > q\n---yaml\nk: v\n---\n",
     ":: t\n: :: inner\n  : innerd",
     "- :: t\n  : ::::\n    :: u\n    : x\n   - y\n",
-    "- x\n  - %%%\n%% c\n  y"
+    "- x\n  - %%%\n%% c\n  y",
+    "x [^\n] y",
+    "[^ \n](u)"
 ];
 const spec = new URL('../spec/spec/0.2/', import.meta.url);
 const inputs = [];
@@ -66,7 +69,7 @@ const walk = (node) => {
     if (typeof node.source === 'string') inputs.push(node.source);
     for (const value of Object.values(node)) walk(value);
 };
-walk(JSON.parse(readFileSync(new URL('conformance/clause-cases.json', spec), 'utf8')));
+walk(clauseCases);
 walk(JSON.parse(readFileSync(new URL('conformance/examples.json', spec), 'utf8')));
 
 let checked = 0;

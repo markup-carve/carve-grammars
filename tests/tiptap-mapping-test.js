@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { Window } from 'happy-dom'
 import * as carve from '@markup-carve/carve'
 import { Node as PMNode } from '@tiptap/pm/model'
+import { clauseCases } from './lib/clause-cases.js'
 
 const window = new Window()
 for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'DOMParser', 'MutationObserver', 'getComputedStyle', 'ClipboardEvent']) {
@@ -233,7 +234,6 @@ const SOURCES = {
 // Every node of every corpus tree, after the editor, has a pointer that resolves in the editor's JSON.
 const dir = new URL('../spec/spec/0.2/conformance/', import.meta.url)
 const examples = JSON.parse(fs.readFileSync(new URL('examples.json', dir), 'utf8')).examples
-const clauseCases = JSON.parse(fs.readFileSync(new URL('clause-cases.json', dir), 'utf8')).cases
 const corpus = [
     ...examples.filter((example) => typeof example.input === 'string').map((example) => [example.id, example.input]),
     ...clauseCases.filter((entry) => typeof entry.input === 'string').map((entry) => [entry.id, entry.input]),
