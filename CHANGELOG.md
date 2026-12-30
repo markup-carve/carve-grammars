@@ -42,6 +42,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - Prism colors a quoted heading written with `=`, as in `> = Heading`. (#1244)
 - `themes/carve-code.css` styles the marks that the highlight.js GitHub themes and the Prism themes leave plain: links, images, extensions and the `:` of a description for highlight.js, and letter list markers, inline code and `{_underline_}` for Prism. (#1244)
 - highlight.js colors a blank footnote key as text, as in `[^ ]: d` or a `[^` at the end of a line with a CRLF line end. (#1239)
+- highlight.js: the first document on a page is colored with about a third to a fifth of the work. It could block a browser tab for several seconds. The colors are unchanged. (#1247)
 - `require` of `highlightjs/carve.js` and `highlightjs/delimited.js` returns the language. It returned an empty object in Node. (#1208)
 - Shiki: a lone carriage return no longer shifts the blank lines, and `lineOptionsTransformer` leaves the empty line behind the final line feed without a number or highlight. (#1208)
 - Several Graphviz or D2 diagrams rendered at the same time share one renderer, a second D2 call with several diagrams finishes, and a failed load is tried again on the next call. (#1208)

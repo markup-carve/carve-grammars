@@ -26,6 +26,7 @@ for (const file of [
     'tests/prism-hljs-snippet-test.js',
     'tests/hljs-call-order-test.js',
     'tests/hljs-resume-index-test.js',
+    'tests/hljs-first-run-test.js',
     'tests/hljs-crlf-lazy-line-test.js',
     'tests/hljs-crlf-line-ends-test.js',
     'tests/prism-crlf-token-ends-test.js',
