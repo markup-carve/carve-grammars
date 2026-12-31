@@ -236,6 +236,11 @@ const SOURCES = {
     'items below quoted text in open divs': (size) => '::: n\n> q\n> - b\n\n'.repeat(size * 3),
     'fences below quoted text': (size) => `> q\n> > ${F}\n> > *b*\n> > ${F}\n\n`.repeat(size * 3),
     'code in a quoted text line': (size) => `\`a\`\n> > ${F}\n> > *b*\n> > ${F}\n> c `.repeat(size * 3),
+    'indented descriptions': (size) => ':: a\n  : b\nc\n\n'.repeat(size * 3),
+    'indented terms': (size) => ':: a\n  :: b\nc\n\n'.repeat(size * 3),
+    'indented descriptions behind an open fence': (size) => `${F}\n:: a\n  : - b\n`.repeat(size * 3),
+    'comment fences in lazy lines': (size) => ': a\n> %%%\n'.repeat(size * 3),
+    'open code above terms': (size) => 'b` c\n:: a\n'.repeat(size * 3),
     'open divs': (size) => '::: n\nb\n\n'.repeat(size * 30),
     'open fences in descriptions': (size) => `:: t\n: - ${F}\n`.repeat(size * 6),
 };
@@ -262,5 +267,33 @@ for (const [name, make] of Object.entries(SOURCES)) {
         String.prototype.indexOf = indexOf;
     }
     assert.ok(searched < source.length * 50, `prism searched ${searched} characters for line breaks in ${source.length}`);
+}
+
+// Prism runs its rules again for each token that a later rule takes back. They must not read the text to its end each time.
+{
+    const { exec } = RegExp.prototype;
+    const searched = (source) => {
+        let total = 0;
+        RegExp.prototype.exec = function (text) {
+            const from = this.global || this.sticky ? this.lastIndex : 0;
+            const match = exec.call(this, text);
+            if (text === source && !this.sticky) total += (match ? match.index + match[0].length : text.length) - from;
+            return match;
+        };
+        try {
+            engines.prism(source);
+        } finally {
+            RegExp.prototype.exec = exec;
+        }
+        return total / source.length;
+    };
+    const shapes = [
+        ':: a\n  : b\nc\n\n', ':: a\n  :: b\nc\n\n', `${F}\n:: a\n  : - b\n`, `1. a\n    ${F}\n${F}\n%% b\n`, ': a\n> %%%\n', 'b` c\n:: a\n',
+        ':: %%%\n> ~~~\n', '> q\n> - b\n\n', '`a` b\n$`c\n', '  %%%\na. *b\n', '*a `x` b*\n', '| a %% c | b |\n\n',
+    ];
+    for (const shape of shapes) {
+        const [few, many] = [50, 400].map((count) => searched(shape.repeat(count)));
+        assert.ok(many < few * 2, `prism searches ${few.toFixed(0)} characters per character of 50 times ${JSON.stringify(shape)}, and ${many.toFixed(0)} of 400 times`);
+    }
 }
 console.log(`${checked} item, fence and heading checks passed`);

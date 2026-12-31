@@ -6376,6 +6376,16 @@ if (Prism?.languages.carve) {
         'item-marker': rulesOf(carve['item-marker']).map((rule) => leaving(rule, entries)),
         'code-lines': carve['code-lines'].map((rule) => leaving(rule, lines)),
     };
+    // An entry that starts at a lazy line or in code is none; any other takes the lazy lines below its first.
+    const code = claimsOf(left['code-lines']);
+    const entriesBelow = (source) => {
+        const { starts, ends } = entries(source);
+        const lazy = new Set(lines(source).starts);
+        const spans = code(source);
+        const own = starts.map((start, n) => n).filter((n) => !lazy.has(starts[n]) && !(spans.ends[firstAtOrAfter(spans.starts, starts[n] + 1) - 1] > starts[n]));
+        return { starts: own.map((n) => starts[n] + 1), ends: own.map((n) => ends[n]) };
+    };
+    const belowEntry = (source) => (blockScan(source).belowEntry ??= entriesBelow(source));
     const seen = new Set();
     const visit = (set) => {
         if (!set || typeof set !== 'object' || seen.has(set)) return;
@@ -6393,7 +6403,7 @@ if (Prism?.languages.carve) {
     const at = carve.blockquote.findIndex(({ pattern }) => pattern.source.includes('{0,64}?(?:\\r\\n?|\\n)[ \\t]*>(?!\\2 >)'));
     const quotedText = carve['lazy-line'][1];
     const { pattern } = leaving(carve.blockquote[at], claimsOf([quotedText]));
-    carve['lazy-line'] = carve['lazy-line'].map((rule) => (rule === quotedText ? leaving(quotedText, claimsOf([{ pattern }])) : rule));
+    carve['lazy-line'] = carve['lazy-line'].map((rule) => leaving(rule, rule === quotedText ? claimsOf([{ pattern }]) : belowEntry));
     carve.blockquote.splice(at + 1, 0, { ...quotedText, alias: 'lazy-line' });
 }
 
@@ -6562,6 +6572,82 @@ if (Prism?.languages.carve) {
         });
         visit(env.tokens);
     });
+}
+
+// When a rule takes back a token of an earlier rule, Prism runs every rule before it again from there,
+// and each that matches nothing near reads the text to its end. So a greedy rule keeps what it found:
+// the first match from an offset is also the first from any offset between the two. The last rules
+// built must be in the grammar by now.
+if (Prism?.languages.carve) {
+    const KEPT_TEXTS = 4;
+    const SHORT = 512;
+    const keepsMatches = (pattern) => {
+        const flags = pattern.global ? pattern.flags : pattern.flags + 'g';
+        const inner = Object.hasOwn(pattern, 'exec') ? pattern : RegExp(pattern.source, flags);
+        const texts = [];
+        const foundIn = (source) => {
+            const at = texts.findIndex((text) => text.source === source);
+            const text = at === -1 ? { source, from: [], at: [], matches: [], none: Infinity } : texts[at];
+            if (at !== 0) {
+                if (at !== -1) texts.splice(at, 1);
+                texts.unshift(text);
+                texts.length = Math.min(texts.length, KEPT_TEXTS);
+            }
+            return text;
+        };
+        const kept = RegExp(pattern.source, flags);
+        kept.exec = function (source) {
+            const from = this.lastIndex;
+            if (source.length < SHORT) {
+                inner.lastIndex = from;
+                const match = inner.exec(source);
+                this.lastIndex = inner.lastIndex;
+                return match;
+            }
+            const text = foundIn(source);
+            if (from >= text.none) {
+                this.lastIndex = 0;
+                return null;
+            }
+            let n = carveBlocks.firstAtOrAfter(text.at, from);
+            if (!(text.from[n] <= from)) {
+                inner.lastIndex = from;
+                const match = inner.exec(source);
+                if (!match) {
+                    text.none = from;
+                    this.lastIndex = 0;
+                    return null;
+                }
+                n = carveBlocks.firstAtOrAfter(text.at, match.index);
+                const { lastEntry, quoted } = carveBlocks;
+                text.from.splice(n, text.at[n] === match.index ? 1 : 0, from);
+                text.matches.splice(n, text.at[n] === match.index ? 1 : 0, { match, end: inner.lastIndex, lastEntry, quoted });
+                if (text.at[n] !== match.index) text.at.splice(n, 0, match.index);
+            }
+            const { match, end, lastEntry, quoted } = text.matches[n];
+            // What the rules inside the match read, and a copy, because Prism writes to it.
+            Object.assign(carveBlocks, { lastEntry, quoted });
+            this.lastIndex = end;
+            return Object.assign([...match], { index: match.index, input: source });
+        };
+        return kept;
+    };
+    const kept = new Map();
+    const seen = new Set();
+    const visit = (set) => {
+        if (!set || typeof set !== 'object' || seen.has(set)) return;
+        seen.add(set);
+        for (const rule of Object.values(set).flat()) {
+            if (!rule || typeof rule !== 'object' || rule instanceof RegExp || seen.has(rule)) continue;
+            seen.add(rule);
+            if (rule.greedy) {
+                if (!kept.has(rule.pattern)) kept.set(rule.pattern, keepsMatches(rule.pattern));
+                rule.pattern = kept.get(rule.pattern);
+            }
+            visit(rule.inside);
+        }
+    };
+    visit(Prism.languages.carve);
 }
 
 // A lone CR is not a line end (C2-B-010), but `^`, `$` and `.` of a JS regex
