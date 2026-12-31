@@ -937,7 +937,8 @@ const carveBlocks = (() => {
         }
         return low;
     }
-    return { ATTRIBUTE_BLOCKS, INCLUDE_LINE, strip, firstAtOrAfter, blockScan: blockScanner(ATTRIBUTE_BLOCKS, (line) => INCLUDE_LINE.test(strip(line))) };
+    const METADATA_RULES = new Set(['front-matter', 'metadata-block']);
+    return { METADATA_RULES, ATTRIBUTE_BLOCKS, INCLUDE_LINE, strip, firstAtOrAfter, blockScan: blockScanner(ATTRIBUTE_BLOCKS, (line) => INCLUDE_LINE.test(strip(line))) };
 })();
 
 (function (Prism) {
@@ -5980,6 +5981,8 @@ if (Prism?.languages.carve) {
             if (!set || typeof set !== 'object' || seen.has(set)) return;
             seen.add(set);
             for (const [name, entry] of Object.entries(set)) {
+                // The rules of an embedded language may have the same names.
+                if (carveBlocks.METADATA_RULES.has(name)) continue;
                 for (const rule of [].concat(entry)) {
                     if (!rule || typeof rule !== 'object') continue;
                     if (names.has(name) && rule.pattern instanceof RegExp && !seen.has(rule)) {
@@ -6313,7 +6316,7 @@ if (Prism?.languages.carve) {
     }));
     // The rules inside a heading, a term or a note see their own text only.
     const passesComment = (source, start, end) => /\n[ \t]*(?:>[ \t]+)*%%(?!%)/.test(source.slice(start, end));
-    visitRules(Object.values(Prism.languages.carve).flat().map(({ inside }) => ({ inside })), new Set(['math', 'literal', 'raw-inline', 'code']),
+    visitRules(Object.entries(Prism.languages.carve).filter(([name]) => !carveBlocks.METADATA_RULES.has(name)).flatMap(([, rules]) => rules).map(({ inside }) => ({ inside })), new Set(['math', 'literal', 'raw-inline', 'code']),
         (rule) => gateRule(rule, passesComment));
     // Every inline set that reads a tag or emphasis reads an unattached block as one atom first.
     {
@@ -6748,7 +6751,9 @@ if (Prism?.languages.carve) {
     const visit = (set) => {
         if (!set || typeof set !== 'object' || seen.has(set)) return;
         seen.add(set);
-        Object.values(set).flat().forEach((rule) => visit(rule?.inside));
+        for (const [name, entry] of Object.entries(set)) {
+            if (!carveBlocks.METADATA_RULES.has(name)) [].concat(entry).forEach((rule) => visit(rule?.inside));
+        }
         if (set.table === table) set.table = rules;
         else if (set.table?.lookbehind) set.table = [set.table, behindQuote];
         else if ('definition-term' in set && !('table' in set)) {

@@ -49,6 +49,7 @@ for (const file of [
     'tests/cell-quote-comment-colors-test.js',
     'tests/unclosed-attribute-block-time-test.js',
     'tests/second-quote-markers-test.js',
+    'tests/color-regressions-test.js',
     'tests/hljs-container-row-test.js',
     'tests/hljs-raw-format-test.js',
     'tests/prism-letter-marker-comment-test.js',
