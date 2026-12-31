@@ -98,7 +98,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const CONTENT = '(?=[ \\t]*[^ \\t])';
     const LABEL = '(?=[^\\]]*[^ \\t\\]])(?:[^\\[\\]\\\\]|\\\\.)*\\]: ';
     const TITLE = '(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\')';
-    const shape = (source) => new RegExp(source, 'y');
+    // U+2028 is a character of its line.
+    const shape = (source) => new RegExp(source, 'sy');
     const BULLET = shape('([-*])(' + ATTRIBUTES + ') ' + CONTENT);
     const ORDERED = shape('([0-9]{1,9}|[A-Za-z]'
         + '|(?=[ivxlcdm]{2,9}[.)])m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})'
@@ -156,6 +157,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             this.textLines = new Set();
             this.definitions = new Set();
             this.headings = [];
+            this.rows = new Set();
             this.stack = [{ kind: 'document', column: 0, content: 0, style: '' }];
             // The open paragraph, label, fence, table or definition.
             this.leaf = null;
@@ -209,7 +211,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, definitions: this.definitions, headings: this.headings };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, definitions: this.definitions, headings: this.headings, rows: this.rows };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -319,7 +321,11 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // Whether the open fence or table takes the line.
         bodyLine(matched) {
             const owned = matched === this.stack.length;
-            if (this.leaf.kind === 'table') return !this.atEnd() && owned && this.isRow();
+            if (this.leaf.kind === 'table') {
+                if (this.atEnd() || !owned || !this.isRow()) return false;
+                this.rows.add(this.start);
+                return true;
+            }
             if (owned || this.closesComment()) {
                 this.fencedLine();
                 return true;
@@ -682,7 +688,10 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 if (this.top().kind !== 'descriptions') this.stack.push({ kind: 'descriptions', column, content: 0 });
                 return { kind: 'term', column };
             }
-            if (this.closesRow('|')) return { kind: 'table' };
+            if (this.closesRow('|')) {
+                this.rows.add(this.start);
+                return { kind: 'table' };
+            }
             if (this.test(ATTRIBUTE_LINE)) {
                 this.attributesDepth = this.stack.length;
                 this.idAbove ||= this.test(ID_IN_ATTRIBUTES) !== null;
@@ -6451,16 +6460,19 @@ if (Prism?.languages.carve) {
 /*
  * C2-B-172, C2-B-173: a `^` cell joins the cell above it in the same table head
  * or body, unless a `<` joined that one to its neighbor. The reader returns the
- * row of the line at `start`, or null. Its `joined` holds the offsets of the `^`
- * marks that join and its `pipes` those that start or end a cell. Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ * row of the line at `start`, or null. Its `joined` holds the offsets of the marks
+ * that join and its `pipes` those that start or end a cell. `rowsOf` gives the line
+ * starts of the rows in a text. Keep this function identical in prism/carve.js and highlightjs/carve.js.
  */
-function spanRowReader() {
+function spanRowReader(rowsOf) {
     const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
     // An unquoted value may hold an opening brace, and it ends at a blank, a quote, a pipe or the closing brace.
     const rowBlock = '\\{(?:"(?:\\\\[^]|[^"\\\\])*"|\'(?:\\\\[^]|[^\'\\\\])*\'|=[^ \\t"\'}|\\\\]*(?=[ \\t"\'}])|[^{}"\'=|])*\\}';
     const marker = '(?:[-*]|\\d+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})[.)]|\\.)(?:' + block + '|(?!' + block + ')\\{[^{}]*\\})?(?= )(?: +\\[[ xX\\-_>\\/!?]\\](?= ))?';
-    const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + marker + ')[ \\t]*)*(?=[|+])');
-    const markers = RegExp(marker, 'g');
+    // A description and a footnote hold rows as an item does.
+    const opener = '(?:' + marker + '|\\[\\^(?:[^\\[\\]\\\\]|\\\\.)+\\]:(?= )|:(?= ))';
+    const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + opener + ')[ \\t]*)*(?=[|+])');
+    const markers = RegExp(opener, 'g');
     const comment = /^\uFEFF?[ \t]*(?:>[ \t]*)*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
     const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + rowBlock + ')*');
     const rowEnd = RegExp('^[ \\t]*(?:' + rowBlock + '[ \\t]*)*(?:%%[^|]*)?$');
@@ -6529,7 +6541,7 @@ function spanRowReader() {
         if (above) row.item = above.item;
         if (row.continues) {
             // Without a row above it the line is paragraph text.
-            row.text = !above;
+            row.text ||= !above;
             row.head = above?.head;
             row.index = above?.index ?? 0;
             row.headRows = above?.headRows;
@@ -6548,7 +6560,10 @@ function spanRowReader() {
         row.cells.forEach(({ content, at }, i) => {
             row.open[i] = true;
             if (content === '^' && above?.open[i] && above.head === row.head) row.joined.add(at);
-            else if (content === '<' && i > 0 && !row.joined.has(row.cells[i - 1].at)) row.open[i - 1] = row.open[i] = false;
+            else if (content === '<' && i > 0 && !(row.cells[i - 1].content === '^' && row.joined.has(row.cells[i - 1].at))) {
+                row.joined.add(at);
+                row.open[i - 1] = row.open[i] = false;
+            }
         });
     };
     let source;
@@ -6569,7 +6584,10 @@ function spanRowReader() {
             while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end++;
             const line = text.slice(at, end);
             const read = readRow(line, at);
-            if (read) pending.push([at, read]);
+            if (read) {
+                read.text = !rowsOf(text).has(at);
+                pending.push([at, read]);
+            }
             if (at === 0 || read?.opensItem || (!read && !(pending.length && comment.test(line)))) break;
             at -= text[at - 1] === '\n' && text[at - 2] === '\r' ? 2 : 1;
             while (at > 0 && text[at - 1] !== '\n' && text[at - 1] !== '\r') at--;
@@ -6585,10 +6603,10 @@ function spanRowReader() {
 
 if (Prism?.languages.carve) {
     const carve = Prism.languages.carve;
-    const readSpanRow = spanRowReader();
+    const readSpanRow = spanRowReader((text) => carveBlocks.blockScan(text).rows);
     // The rules see one row at a time, so the marks that join nothing are read with the whole document.
     Prism.hooks.add('after-tokenize', (env) => {
-        if (env.grammar !== carve || !/\^[ \t]*\|/.test(env.code)) return;
+        if (env.grammar !== carve || !/[<^][ \t]*\|/.test(env.code)) return;
         let offset = 0;
         let start = 0;
         const visit = (tokens) => tokens.forEach((token, i) => {
@@ -6601,7 +6619,7 @@ if (Prism?.languages.carve) {
                 visit([text]);
                 return;
             }
-            if (token.type === 'table-span' && text.endsWith('^') && !(readSpanRow(env.code, start)?.joined.has(offset + text.length - 1))) tokens[i] = text;
+            if (token.type === 'table-span' && !(readSpanRow(env.code, start)?.joined.has(offset + text.length - 1))) tokens[i] = text;
             const lineEnd = Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r'));
             offset += text.length;
             if (lineEnd !== -1) start = offset - text.length + lineEnd + 1;
