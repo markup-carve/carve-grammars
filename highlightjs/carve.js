@@ -5274,9 +5274,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const CELL_BLOCKS = '(?:\\{(?![ \\t]*\\})(?:[<>~][\\^~v]?|\\?[\\^~v])?(?:[ \\t]*' + CELL_ITEMS + ')?[ \\t]*\\}(?:\\{[ \\t]*' + CELL_ITEMS + '[ \\t]*\\})*)?';
     const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;
     const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
-    // A row on a quote line or a list marker line, whose prefix belongs to the modes before it.
-    const ROW_IN_QUOTE = '(?=\\|)(?<=' + QUOTE_MARKER_BEFORE_FENCE + '[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?)';
-    const ROW_ON_MARKER_LINE = '(?=\\|)(?<=' + LIST_MARKER_BEFORE_BLOCK + ')';
+    // A row behind the markers of a quote, an item, a description or a footnote, which belong to the modes before it.
+    const ROW_BEHIND_MARKER = '(?=\\|)(?<=' + BLOCK_PREFIX + ')';
     const readSpanRow = spanRowReader((text) => blockScan(text).rows);
     let spanLine = { start: 0, end: -1 };
     const rowAt = (m) => {
@@ -5305,7 +5304,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         else cellBlock = { input, end: index + block.length };
     };
     // C2-B-166: a line whose last pipe ends no row is a paragraph.
-    const isRow = (m) => blockScan(m.input).rows.has(lineStartBefore(m.input, m.index));
+    const isRow = (m) => blockScan(m.input).rows.get(lineStartBefore(m.input, m.index)) === m.index + m[0].indexOf('|');
     const tableRow = (header, start = ROW_START) => ({
         begin: header
             ? [
@@ -5353,8 +5352,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
     });
     const TABLE_HEADER_ROW = tableRow(true);
     const TABLE_ROW = tableRow(false);
-    const ROWS_ON_MARKER_LINE = [true, false].map((header) => tableRow(header, ROW_ON_MARKER_LINE));
-    const ROWS_IN_QUOTE = [true, false].map((header) => tableRow(header, ROW_IN_QUOTE));
+    const ROWS_ON_MARKER_LINE = [true, false].map((header) => tableRow(header, ROW_BEHIND_MARKER));
+    const ROWS_IN_QUOTE = [true, false].map((header) => tableRow(header, ROW_BEHIND_MARKER));
     BLOCKQUOTE.contains.unshift(...ROWS_IN_QUOTE);
 
     // Captions: ^ caption text
@@ -6274,6 +6273,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const ON_MARKER_LINE = new Set([...CODE_BLOCK_ON_MARKER_LINE, ...RAW_BLOCK_ON_MARKER_LINE]);
     DEFINITION_LIST_ENTRY.contains.unshift(...CONTAINS.slice(CONTAINS.indexOf(CODE_BLOCK), CONTAINS.indexOf(LONE_CODE_FENCE)).filter((mode) => !ON_MARKER_LINE.has(mode)), BLOCKQUOTE, MARKER_BELOW_ENTRY, PLUS_ATTACH[0]);
     FOOTNOTE_DEF.contains.unshift(CONTAINER_FENCE_ON_MARKER_LINE, BLOCKQUOTE);
+    for (const body of [DEFINITION_LIST_ENTRY, FOOTNOTE_DEF]) body.contains.unshift(...ROWS_ON_MARKER_LINE);
     // A comment block hides line-block lines too (C2-B-109, C2-B-111), but a
     // line comment there is text (C2-B-135).
     LINE_BLOCK.contains = [BLOCK_COMMENT, UNCLOSED_BLOCK_COMMENT, ...CONTAINS.slice(CONTAINS.indexOf(INLINE_FOOTNOTE))
