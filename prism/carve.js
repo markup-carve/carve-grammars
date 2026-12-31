@@ -6060,6 +6060,16 @@ if (Prism?.languages.carve) {
             const span = scan.codeSpans[firstAtOrAfter(scan.codeStarts, at) - 1];
             return span && span[1] > at ? span : [Infinity, -1];
         };
+        // Whether a description line stands below a term, whose text it then is and keeps plain.
+        const describesTerm = (source, at, text) => {
+            if (!/^\uFEFF?: /.test(text)) return false;
+            for (let line = previousLine(source, at), n = 0; line !== -1 && n < 64; line = previousLine(source, line), n++) {
+                const above = lineText(source, line);
+                if (/^[ \t]*$/.test(above)) return true;
+                if (/^\uFEFF?:: /.test(above)) return !blockScan(source).textLines.has(line);
+            }
+            return true;
+        };
         const lineEndAfter = (source, at) => at + /[^\r\n]*/y.exec(source.slice(at))[0].length;
         const lazyPattern = (candidate) => {
             const pattern = /(?:)/g;
@@ -6070,7 +6080,7 @@ if (Prism?.languages.carve) {
                     const [from, to] = codeAt(source, candidate.lastIndex);
                     if (from < match.index) continue;
                     const quote = /^\uFEFF?[ \t]*(?=>)/.exec(match[0]);
-                    if (quote ? !marks.has(match.index + quote[0].length) : textLines.has(match.index)) {
+                    if (quote ? !marks.has(match.index + quote[0].length) : textLines.has(match.index) && !describesTerm(source, match.index, match[0])) {
                         if (to > candidate.lastIndex) match[0] = source.slice(match.index, lineEndAfter(source, to));
                         this.lastIndex = match.index + match[0].length;
                         return match;
