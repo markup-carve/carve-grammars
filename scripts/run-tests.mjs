@@ -43,6 +43,7 @@ for (const file of [
     'tests/hljs-container-table-test.js',
     'tests/hljs-marker-below-block-test.js',
     'tests/hljs-marker-line-fence-test.js',
+    'tests/list-marks-below-blocks-test.js',
     'tests/hljs-csv-header-test.js',
     'tests/hljs-csv-open-quote-test.js',
     'tests/hljs-nested-fence-depth-test.js',

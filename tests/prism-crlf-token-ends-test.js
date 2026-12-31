@@ -15,6 +15,22 @@ const walk = (node) => {
 };
 walk(clauseCases);
 walk(JSON.parse(readFileSync(new URL('../spec/spec/0.2/conformance/examples.json', import.meta.url), 'utf8')));
+// Entries in a container that a fence, a comment or an item cuts.
+const FENCE = '```';
+const wraps = {
+    '': (lines) => lines,
+    quote: (lines) => lines.map((line) => `> ${line}`),
+    item: (lines) => lines.map((line, index) => (index === 0 ? '- ' : '  ') + line),
+    description: (lines) => [':: t', ...lines.map((line, index) => (index === 0 ? ': ' : '  ') + line)],
+    note: (lines) => lines.map((line, index) => (index === 0 ? '[^1]: ' : '  ') + line),
+};
+for (const inner of Object.values(wraps)) {
+    for (const outer of Object.values(wraps)) {
+        for (const body of [[`${FENCE}js`, 'body', FENCE], [`${FENCE}js`, 'body'], ['%%%', 'body', '%%%'], ['# h', 'x'], ['> a', '# b'], ['`a', 'b` c'], ['| a |', '^ c'], ['a', '- b', '', 'c']]) {
+            inputs.add(outer(inner(body)).join('\n'));
+        }
+    }
+}
 let checked = 0;
 for (const source of inputs) {
     if (!source.includes('\n') || source.includes('\r')) continue;

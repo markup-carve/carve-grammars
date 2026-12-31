@@ -4,12 +4,21 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-31
+
+Prism no longer garbles a text that is highlighted twice, and highlight.js colors code fences on lettered and attributed list items as code again. Both broke in 0.2.10. Lists, quotes, notes and descriptions are read block by block in both grammars.
+
 ### Fixes
 
-- highlight.js colors a code fence behind a lettered or Roman marker (`a.`, `i.`) or a marker with attributes (`-{.x}`) as code again. Since 0.2.10 its content was colored as markup. Such a fence without a closer is now code to the end of its item, too.
-- highlight.js: a CSV or TSV grammar that the application registered itself is no longer written to. A frozen one left the whole document uncolored in 0.2.10.
-- highlight.js: a quoted footnote with a list no longer changes the colors of the next document with the same lines.
-- highlight.js leaves a `<` in the first table column plain when the cell attributes hold an opening brace, as in `|{k=a{b} < |`. It and Prism color a `^` behind such attributes as a row span.
+- highlight.js colors a code fence behind a lettered or Roman marker (`a.`, `i.`) or a marker with attributes (`-{.x}`) as code again. Since 0.2.10 its content was colored as markup. Such a fence without a closer is now code to the end of its item, too. (#1256)
+- highlight.js: a CSV or TSV grammar that the application registered itself is no longer written to. A frozen one left the whole document uncolored in 0.2.10. (#1256)
+- highlight.js: a quoted footnote with a list no longer changes the colors of the next document with the same lines. (#1256)
+- highlight.js leaves a `<` in the first table column plain when the cell attributes hold an opening brace, as in `|{k=a{b} < |`. It and Prism color a `^` behind such attributes as a row span. (#1256)
+- Prism: highlighting the same text a second time no longer mixes up its parts when it holds two or more raw inlines, as in `` `<br>`{=html} ``. Two equal snippets on a page were enough. (#1259)
+- highlight.js and Prism read the lines of a document from the top. List markers, headings and fences below a footnote, a description, a quote, a caption or an attached block have the colors the engine gives them, such as the marker of an item directly below a footnote that starts with a list. (#1257, #1259)
+- Prism and highlight.js color multi-line code inside a quoted note or description, and keep a paragraph that goes on below a quote plain. (#1259)
+- Prism: with CRLF line ends, an unclosed code fence, `:::` block or inline note no longer doubles the time with every line below it. A few dozen lines could hang the page. (#1259)
+- Prism: a closed fence in a description no longer costs quadratic time when many follow each other, and CRLF line ends are not split at the end of a quoted entry. (#1259)
 
 ## [0.2.10] - 2026-12-31
 

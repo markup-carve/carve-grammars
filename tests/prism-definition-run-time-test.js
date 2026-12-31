@@ -29,16 +29,16 @@ function median(values) {
     return sorted[sorted.length >> 1];
 }
 
+let run = 0;
 for (const unit of ['[a]: /u\n', '*[A]: x\n']) {
-    const input = (size) => unit.repeat(Math.ceil(size / unit.length)).slice(0, size);
-    const short = input(SHORT);
-    const long = input(LONG);
+    // A new text every time: the rules keep their matches of the last ones.
+    const input = (size) => `${run++}\n\n${unit.repeat(Math.ceil(size / unit.length))}`.slice(0, size);
     for (let i = 0; i < 3; i++) {
-        cpuMs(short);
-        cpuMs(long);
+        cpuMs(input(SHORT));
+        cpuMs(input(LONG));
     }
     const ratios = [];
-    for (let i = 0; i < SAMPLES; i++) ratios.push(cpuMs(long) / cpuMs(short));
+    for (let i = 0; i < SAMPLES; i++) ratios.push(cpuMs(input(LONG)) / cpuMs(input(SHORT)));
     const growth = median(ratios);
     assert.ok(growth < MAX_GROWTH, `${JSON.stringify(unit)}: 8x more input cost ${growth.toFixed(2)}x`);
 }
