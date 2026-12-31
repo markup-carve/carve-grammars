@@ -296,4 +296,24 @@ for (const [name, make] of Object.entries(SOURCES)) {
         assert.ok(many < few * 2, `prism searches ${few.toFixed(0)} characters per character of 50 times ${JSON.stringify(shape)}, and ${many.toFixed(0)} of 400 times`);
     }
 }
+
+// A CRLF is one line end. Read as two, it doubles the time with each line below an open block.
+for (const opener of [F, '::: note', '%%%', '> q', `> ${F}`, `- ${F}`]) {
+    for (const line of ['some words', 'a\n', '> b']) {
+        for (const engine of ['highlightjs', 'prism']) {
+            const time = (count) => Math.min(...[1, 2, 3].map((run) => {
+                const source = `Text ${run}.\n\n${opener}\n${`${line}\n`.repeat(count)}`.replaceAll('\n', '\r\n');
+                const start = performance.now();
+                engines[engine](source);
+                return performance.now() - start;
+            }));
+            const name = `${engine}: ${JSON.stringify(opener)} above lines of ${JSON.stringify(line)}`;
+            // Ends a broken run before the sizes that would not finish.
+            const [short, longer] = [16, 21].map(time);
+            assert.ok(longer < short * 5 + 30, `${name} takes ${short.toFixed(0)} ms for 16 lines and ${longer.toFixed(0)} for 21`);
+            const [few, many] = [30, 300].map(time);
+            assert.ok(many < few * 60 + 100, `${name} takes ${few.toFixed(0)} ms for 30 lines and ${many.toFixed(0)} for 300`);
+        }
+    }
+}
 console.log(`${checked} item, fence and heading checks passed`);

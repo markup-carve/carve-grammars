@@ -965,7 +965,7 @@ const carveBlocks = (() => {
     }
     // An inline note's body: the same nesting, but a soft line break and not a
     // blank line.
-    var noteChar = '(?:[^\\[\\]\\\\\\n]|\\\\[^\\r\\n]|\\\\?(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:\\r\\n?|\\n)))';
+    var noteChar = '(?:[^\\[\\]\\\\\\n]|\\\\[^\\r\\n]|\\\\?(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n)))';
     var noteText = noteChar + '{0,512}';
     for (var noteDepth = 0; noteDepth < 3; noteDepth++) {
         noteText = '(?:' + noteChar + '|\\[' + noteText + '\\])' + BRACKET_SCAN;
@@ -1041,7 +1041,7 @@ const carveBlocks = (() => {
     // The attribute blocks ending a code fence opener whose fence follows `lead`; a raw fence takes none.
     var fenceAttributes = (lead) => ({
         pattern: RegExp('(^' + lead + '(?:`{3,}(?!`)|~{3,}(?!~))(?![^\\r\\n]*`)(?: ?(?:(?:[A-Za-z0-9_+#./-]+(?: +' + fenceTitle + ')?(?: +\\[[^\\]\\r\\n]*\\])?|' + fenceTitle + '(?: +\\[[^\\]\\r\\n]*\\])?|\\[[^\\]\\r\\n]*\\]) *)?)?)'
-            + openerAttrRun + '(?=[ \\t]*(?:\\r\\n?|\\n|$(?![\\s\\S])))'),
+            + openerAttrRun + '(?=[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n|$(?![\\s\\S])))'),
         lookbehind: true,
         alias: 'attr-value',
         inside: null,
@@ -1055,15 +1055,15 @@ const carveBlocks = (() => {
     // only after a block matched; bounded, so a run past 64 blocks scopes its tail.
     // The closer a block glues to is not an escaped character: `x\]{.c}` is text.
     var afterEscape = '(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\[^\\r\\n])';
-    var noCommentRun = '(?<!\\{%(?:[^%\\r\\n]|%(?!\\})|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:\\r\\n?|\\n))){0,4096}%\\}(?:[ \\t]{0,64}\\{[^{}\\r\\n]{0,512}\\}){1,64})';
-    var linkDestinationBeforeAttr = '(?:(?=\\{)(?<=(?<!\\\\)(?:\\\\\\\\){0,32}\\[(?:[^\\[\\]\\\\\\n]|\\\\.){0,4096}\\]\\((?:[^()\\r\\n]|\\([^()\\r\\n]{0,256}\\)|\\([^()\\r\\n]{0,256}\\([^()\\r\\n]{0,256}\\)[^()\\r\\n]{0,256}\\)){0,2048}\\))|(?=\\{)(?<=(?:^(?<![^\\r\\n])|(?:\\r\\n?|\\n))[^\\[\\]\\r\\n]{0,4096}(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\)\\]\\((?:[^()\\r\\n]|\\([^()\\r\\n]{0,256}\\)|\\([^()\\r\\n]{0,256}\\([^()\\r\\n]{0,256}\\)[^()\\r\\n]{0,256}\\)){0,2048}\\)))';
+    var noCommentRun = '(?<!\\{%(?:[^%\\r\\n]|%(?!\\})|(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n))){0,4096}%\\}(?:[ \\t]{0,64}\\{[^{}\\r\\n]{0,512}\\}){1,64})';
+    var linkDestinationBeforeAttr = '(?:(?=\\{)(?<=(?<!\\\\)(?:\\\\\\\\){0,32}\\[(?:[^\\[\\]\\\\\\n]|\\\\.){0,4096}\\]\\((?:[^()\\r\\n]|\\([^()\\r\\n]{0,256}\\)|\\([^()\\r\\n]{0,256}\\([^()\\r\\n]{0,256}\\)[^()\\r\\n]{0,256}\\)){0,2048}\\))|(?=\\{)(?<=(?:^(?<![^\\r\\n])|(?:\\r\\n|\\r(?!\\n)|\\n))[^\\[\\]\\r\\n]{0,4096}(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\)\\]\\((?:[^()\\r\\n]|\\([^()\\r\\n]{0,256}\\)|\\([^()\\r\\n]{0,256}\\([^()\\r\\n]{0,256}\\)[^()\\r\\n]{0,256}\\)){0,2048}\\)))';
     // `08-attributes.ebnf` `continuation`: an attribute line wraps only onto a
     // non-blank line indented past its `{`, so `{.a` + newline + `.b}` is text.
     // A regex cannot compare tab-expanded columns, so the pattern admits any
     // indented line and `pastOpenerColumn` checks the columns.
     var attrLineIndent = '[ \\t]+';
-    var attrLinePad = '[ \\t]*(?:(?:\\r\\n?|\\n)' + attrLineIndent + ')?';
-    var attrLineSep = '(?:[ \\t]*(?:\\r\\n?|\\n)' + attrLineIndent + '|[ \\t]+)';
+    var attrLinePad = '[ \\t]*(?:(?:\\r\\n|\\r(?!\\n)|\\n)' + attrLineIndent + ')?';
+    var attrLineSep = '(?:[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n)' + attrLineIndent + '|[ \\t]+)';
     var indentColumn = function (text, from) {
         var column = 0;
         for (var at = from; at < text.length; at++) {
@@ -1125,7 +1125,7 @@ const carveBlocks = (() => {
     function pastOpenerColumn(pattern) {
         var gated = RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g');
         var probe = RegExp(pattern.source, pattern.flags.replace('g', '') + 'y');
-        var lineBreak = /\r\n?|\n/g;
+        var lineBreak = /\r\n|\r(?!\n)|\n/g;
         // The `{` that opens the block a `}` at `close` ends: quoted values are skipped, -1 when none.
         var blockOpener = function (source, close) {
             var open = source.lastIndexOf('{', close - 1);
@@ -1291,12 +1291,12 @@ const carveBlocks = (() => {
             // `(?=\{)` first: every branch starts at `{`, and checking it before the
             // line-prefix lookbehinds keeps a long run of spaces linear.
             // A block at a line start must fill its line: `{.c} para` and `- {.c} text` are text.
-            '(?=\\{)(?:(?<=(?:^(?<![^\\r\\n])|(?:\\r\\n?|\\n))([ \\t]*))\\{(?!__\\})' + attrLinePad + attrItem + '(?:' + attrLineSep + attrItem + ')*' + attrLinePad + '\\}' + '(?=(?:[ \\t]*\\{(?:"(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\'|[^{}"\'\\r\\n])*\\})*[ \\t]*(?:(?:\\r\\n?|\\n)|$(?![^\\r\\n])))'
+            '(?=\\{)(?:(?<=(?:^(?<![^\\r\\n])|(?:\\r\\n|\\r(?!\\n)|\\n))([ \\t]*))\\{(?!__\\})' + attrLinePad + attrItem + '(?:' + attrLineSep + attrItem + ')*' + attrLinePad + '\\}' + '(?=(?:[ \\t]*\\{(?:"(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\'|[^{}"\'\\r\\n])*\\})*[ \\t]*(?:(?:\\r\\n|\\r(?!\\n)|\\n)|$(?![^\\r\\n])))'
             + '|(?:(?<=[*/_~=`>}:\\]$<|])|' + linkDestinationBeforeAttr + ')' + afterEscape + '\\{(?!__\\})[ \\t]*' + attrItem + '(?:[ \\t]+' + attrItem + ')*[ \\t]*\\}' + noCommentRun
             // Inside a lookbehind the engine reads right to left, so the `(?<=\.)` after
             // each marker lookahead tests the `.` before its 4096-character scan (#988).
-            + '|(?<=(?:^(?<![^\\r\\n])|(?:\\r\\n?|\\n))[ \\t]*(?:[-+*]|\\d{1,9}[.)]|[A-Za-z]{1,8}(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})(?<=\\.))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.)))' + '\\{(?!__\\})[ \\t]*' + attrItem + '(?:[ \\t]+' + attrItem + ')*[ \\t]*\\}'
-            + '|(?<=(?:^(?<![^\\r\\n])|(?:\\r\\n?|\\n))[ \\t]*(?:[-+*]|\\d{1,9}[.)]|[A-Za-z]{1,8}(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})(?<=\\.))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.))(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+\\[[ xX]\\])?[ \\t]+)' + '\\{(?!__\\})' + attrLinePad + attrItem + '(?:' + attrLineSep + attrItem + ')*' + attrLinePad + '\\}' + '(?=[ \\t]*(?:(?:\\r\\n?|\\n)|$(?![^\\r\\n])))' + ')',
+            + '|(?<=(?:^(?<![^\\r\\n])|(?:\\r\\n|\\r(?!\\n)|\\n))[ \\t]*(?:[-+*]|\\d{1,9}[.)]|[A-Za-z]{1,8}(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})(?<=\\.))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.)))' + '\\{(?!__\\})[ \\t]*' + attrItem + '(?:[ \\t]+' + attrItem + ')*[ \\t]*\\}'
+            + '|(?<=(?:^(?<![^\\r\\n])|(?:\\r\\n|\\r(?!\\n)|\\n))[ \\t]*(?:[-+*]|\\d{1,9}[.)]|[A-Za-z]{1,8}(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})(?<=\\.))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )(?<=\\.))(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+\\[[ xX]\\])?[ \\t]+)' + '\\{(?!__\\})' + attrLinePad + attrItem + '(?:' + attrLineSep + attrItem + ')*' + attrLinePad + '\\}' + '(?=[ \\t]*(?:(?:\\r\\n|\\r(?!\\n)|\\n)|$(?![^\\r\\n])))' + ')',
         )),
         greedy: true,
         alias: 'attr-value',
@@ -1320,8 +1320,8 @@ const carveBlocks = (() => {
     // A block-attribute line as a whole body, such as the `{empty}` sentinel.
     var bodyAttributes = function (marker) {
         return {
-            pattern: RegExp('(?=\\{)(?<=(?:^(?<![^\\r\\n])|(?:\\r\\n?|\\n))(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*' + marker + '[ \\t]+)'
-                + '\\{(?!__\\})[ \\t]*' + attrItem + '(?:[ \\t]+' + attrItem + ')*[ \\t]*\\}(?=[ \\t]*(?:(?:\\r\\n?|\\n)|$(?![^\\r\\n])))'),
+            pattern: RegExp('(?=\\{)(?<=(?:^(?<![^\\r\\n])|(?:\\r\\n|\\r(?!\\n)|\\n))(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*' + marker + '[ \\t]+)'
+                + '\\{(?!__\\})[ \\t]*' + attrItem + '(?:[ \\t]+' + attrItem + ')*[ \\t]*\\}(?=[ \\t]*(?:(?:\\r\\n|\\r(?!\\n)|\\n)|$(?![^\\r\\n])))'),
             greedy: true,
             alias: 'attr-value',
             inside: attributes.inside,
@@ -1374,9 +1374,9 @@ const carveBlocks = (() => {
     // began with a plain unindented line (after a blank line, the start, or a
     // one-line block) continues that paragraph. Indented lines stay ambiguous.
     // 'list' is greedy so this lookbehind reads the real lines, not a fragment.
-    var lonePlusBlock = '(?:\\+|[ \\t]*(?:> )+\\+)[ \\t\\r]*(?=(?:\\r\\n?|\\n))';
-    var lonePlusLine = '(?:\\+|[ \\t]*(?:> )+\\+)[ \\t\\r]*(?:\\r\\n?|\\n)';
-    var oneLineBlock = '(?:[ \\t]*(?:> ?)*(?:#{1,6} |(?:-{3,}|\\*{3,}|_{3,})[ \\t\\r]*(?=(?:\\r\\n?|\\n))|\\||:{2,}|`{3,}|~{3,}|\\{|%%|\\^ |\\*?\\[[^\\]\\r\\n]*\\]: )|' + lonePlusBlock + ')';
+    var lonePlusBlock = '(?:\\+|[ \\t]*(?:> )+\\+)[ \\t\\r]*(?=(?:\\r\\n|\\r(?!\\n)|\\n))';
+    var lonePlusLine = '(?:\\+|[ \\t]*(?:> )+\\+)[ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n)';
+    var oneLineBlock = '(?:[ \\t]*(?:> ?)*(?:#{1,6} |(?:-{3,}|\\*{3,}|_{3,})[ \\t\\r]*(?=(?:\\r\\n|\\r(?!\\n)|\\n))|\\||:{2,}|`{3,}|~{3,}|\\{|%%|\\^ |\\*?\\[[^\\]\\r\\n]*\\]: )|' + lonePlusBlock + ')';
     var markerLine = '(?:: +|[-*][ {]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))[ {]|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )[ {])';
     // A lone `+` line, and an attribute line right after one, attach the next
     // block to the container, so neither starts a paragraph run.
@@ -1385,13 +1385,13 @@ const carveBlocks = (() => {
     // A quoted item's paragraph takes no unquoted marker line (carve-grammars#856).
     var quotedItemLine = '>(?: ?>)* +' + markerLine;
     // A deeper quote below one opens a paragraph of its own.
-    var deeperThanQuotedItem = '(?<![^\\r\\n])>[ \\t]+' + markerLine + '[^\\r\\n]{0,4096}(?:\\r\\n?|\\n)(?=>[ \\t]*>)'
-        + '|(?<![^\\r\\n])>[ \\t]*>[ \\t]+' + markerLine + '[^\\r\\n]{0,4096}(?:\\r\\n?|\\n)(?=>[ \\t]*>[ \\t]*>)';
-    var notParagraphContinuation = '(?<!(?:(?<![\\s\\S])|(?<![^\\r\\n])[ \\t\\r>]*(?:\\r\\n?|\\n)'
-        + '|(?!' + lonePlusLine + ')(?!(?<=(?<![^\\r\\n])' + lonePlusLine + ')[ \\t]*\\{)(?=' + oneLineBlock + ')(?<![^\\r\\n])[^\\r\\n]*(?:\\r\\n?|\\n)'
+    var deeperThanQuotedItem = '(?<![^\\r\\n])>[ \\t]+' + markerLine + '[^\\r\\n]{0,4096}(?:\\r\\n|\\r(?!\\n)|\\n)(?=>[ \\t]*>)'
+        + '|(?<![^\\r\\n])>[ \\t]*>[ \\t]+' + markerLine + '[^\\r\\n]{0,4096}(?:\\r\\n|\\r(?!\\n)|\\n)(?=>[ \\t]*>[ \\t]*>)';
+    var notParagraphContinuation = '(?<!(?:(?<![\\s\\S])|(?<![^\\r\\n])[ \\t\\r>]*(?:\\r\\n|\\r(?!\\n)|\\n)'
+        + '|(?!' + lonePlusLine + ')(?!(?<=(?<![^\\r\\n])' + lonePlusLine + ')[ \\t]*\\{)(?=' + oneLineBlock + ')(?<![^\\r\\n])[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)'
         + '|' + deeperThanQuotedItem + ')'
-        + '(?![ \\t\\r]|' + markerLine + '|' + oneLineBlock + '|' + quotedItemLine + ')(?<![^\\r\\n])[^\\r\\n]+(?:\\r\\n?|\\n)'
-        + '(?:(?![ \\t\\r]*(?:\\r\\n?|\\n))(?!' + oneLineBlock + ')(?<![^\\r\\n])[^\\r\\n]*(?:\\r\\n?|\\n)){0,16})';
+        + '(?![ \\t\\r]|' + markerLine + '|' + oneLineBlock + '|' + quotedItemLine + ')(?<![^\\r\\n])[^\\r\\n]+(?:\\r\\n|\\r(?!\\n)|\\n)'
+        + '(?:(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n))(?!' + oneLineBlock + ')(?<![^\\r\\n])[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)){0,16})';
     var quoteLineStart = '(?:(?<![\\s\\S])\\uFEFF)?(?:[ \\t]*>(?= |$)|'
         + notParagraphContinuation + listMarkerBeforeBlock + '>(?= |$))';
     var commentAfterPrefix = '^(?<![^\\r\\n])(?!' + quoteLineStart + ')('
@@ -1439,7 +1439,7 @@ const carveBlocks = (() => {
     function metadataRanges(source) {
         if (namedContainerRanges.source === source) return namedContainerRanges.ranges;
         var lines = [];
-        var linePattern = /[^\r\n]*(?:\r\n|\r|(?:\r\n?|\n)|$(?![^\r\n]))/g;
+        var linePattern = /[^\r\n]*(?:\r\n|\r|(?:\r\n|\r(?!\n)|\n)|$(?![^\r\n]))/g;
         var match;
         while ((match = linePattern.exec(source)) && match[0].length) {
             var text = match[0].replace(/[\r\n]+$(?![^\r\n])/, '');
@@ -1557,7 +1557,7 @@ const carveBlocks = (() => {
         return filtered;
     }
 
-    var bracedCommentPattern = RegExp(notEscaped + /\{%(?:[^%\r\n]|(?:\r\n?|\n)(?![ \t\r]*(?:\r\n?|\n))){0,4096}(?:%(?!\})(?:[^%\r\n]|(?:\r\n?|\n)(?![ \t\r]*(?:\r\n?|\n))){0,4096}){0,32}%\}/.source);
+    var bracedCommentPattern = RegExp(notEscaped + /\{%(?:[^%\r\n]|(?:\r\n|\r(?!\n)|\n)(?![ \t\r]*(?:\r\n|\r(?!\n)|\n))){0,4096}(?:%(?!\})(?:[^%\r\n]|(?:\r\n|\r(?!\n)|\n)(?![ \t\r]*(?:\r\n|\r(?!\n)|\n))){0,4096}){0,32}%\}/.source);
 
     // A bare delimiter cannot close through a braced inline. Keep each member
     // of the brace-pair family atomic while a surrounding bare span searches
@@ -1574,7 +1574,7 @@ const carveBlocks = (() => {
     // literal text that never closes the run around it. The body never reads
     // `{` before its own delimiter as text, so the scan stays unambiguous.
     function sameKindBraced(kind, depth) {
-        var body = '\\\\[^\\r\\n]|[^' + kind + '\\r\\n{\\\\]|' + kind + '(?!\\})|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:\\r\\n?|\\n))'
+        var body = '\\\\[^\\r\\n]|[^' + kind + '\\r\\n{\\\\]|' + kind + '(?!\\})|(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n))'
             + '|\\{' + kind + kind + '\\}|\\{(?!' + kind + ')'
             + (depth > 0 ? '|' + sameKindBraced(kind, depth - 1) : '');
         return '\\{' + kind + '(?!' + kind + '\\})(?:' + body + '){1,4096}' + kind + '\\}';
@@ -1589,13 +1589,13 @@ const carveBlocks = (() => {
     // (`link_text`, four levels deep), the destination and title escapes, one
     // space before a title, and the `url_char` and `email_autolink` alphabets.
     // Parentheses nest two levels inside a destination.
-    var labelLineEnd = '(?:\\r\\n?|\\n)(?![ \\t]*(?:\\r\\n?|\\n))';
+    var labelLineEnd = '(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n))';
     var labelComment = '#(?:[^#\\r\\n]|#(?!\\})|' + labelLineEnd + '){1,512}#\\}';
     var labelCode = [3, 2, 1].map(function (n) {
         var run = '```'.slice(0, n);
         return run + '(?:[^`\\r\\n]|' + (n > 1 ? '`(?!' + run.slice(1) + ')|' : '') + labelLineEnd + '){1,512}' + run + '(?!`)';
     }).join('|');
-    var labelChar = '\\\\(?:[^\\r\\n]|(?=(?:\\r\\n?|\\n)))|' + labelCode + '|\\{' + labelComment
+    var labelChar = '\\\\(?:[^\\r\\n]|(?=(?:\\r\\n|\\r(?!\\n)|\\n)))|' + labelCode + '|\\{' + labelComment
         + '|\\{(?!' + labelComment + ')|[^\\[\\]\\\\`{\\r\\n]|' + labelLineEnd;
     var opaqueLabel = '(?:' + labelChar + '){0,512}';
     for (var labelDepth = 0; labelDepth < 3; labelDepth++) {
@@ -1646,9 +1646,9 @@ const carveBlocks = (() => {
             + '|<' + emailClass('0-9\\-_.+') + '{1,512}@(?:' + emailClass('0-9\\-_') + '{1,512}\\.){1,64}' + emailClass('') + '{1,512}>)';
         // The cheap scan, tempered on the delimiter, fails fast where no closer
         // exists at all.
-        var run = '(?:[^' + delimiter + '\\r\\n]|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:\\r\\n?|\\n))){0,4096}';
+        var run = '(?:[^' + delimiter + '\\r\\n]|(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n))){0,4096}';
         return '(?=' + run + '(?:' + delimiter + '(?!\\})' + run + '){0,32}' + delimiter + '\\})'
-            + '(?:' + atom + '|\\\\[^\\r\\n]|(?!' + atom + ')[^\\r\\n\\\\]|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:\\r\\n?|\\n))){0,4096}?';
+            + '(?:' + atom + '|\\\\[^\\r\\n]|(?!' + atom + ')[^\\r\\n\\\\]|(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n))){0,4096}?';
     }
 
     // An OTHER block opener ends a definition-list entry: a heading, a
@@ -1674,7 +1674,7 @@ const carveBlocks = (() => {
         var atom = '(?:\\\\[^\\r\\n]|' + bareCode + '|' + opaque
             + '|(?<=\\s' + bracedComments + ')' + delimiter + '(?!' + bracedComments + '[\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}]\\p{M}*' + bracedComments + ')' + delimiter + '(?=' + bracedComments + '[\\p{L}\\p{N}])';
         // One soft break, never a blank line or a line opening another block.
-        var softBreak = '(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:(?:\\r\\n?|\\n)|$))(?!' + otherBlockOpener + ')';
+        var softBreak = '(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:(?:\\r\\n|\\r(?!\\n)|\\n)|$))(?!' + otherBlockOpener + ')';
         // A cheap scan for a possible closer in the paragraph, so an
         // opener with none fails without walking the atoms (each braced one
         // scans its line).
@@ -1685,7 +1685,7 @@ const carveBlocks = (() => {
         var step = '(?:\\\\[^\\r\\n]|\\\\(?![^\\r\\n])|`[^`\\r\\n]{0,4096}`|`(?![^`\\r\\n]{0,4096}`)'
             + '|\\[[^\\[\\]\\r\\n]{0,512}\\]\\([^\\s)]{0,2048}\\)|\\[(?![^\\[\\]\\r\\n]{0,512}\\]\\([^\\s)]{0,2048}\\))'
             + '|<[a-zA-Z][a-zA-Z0-9+.\\-]{0,2047}:[^\\s<>]{0,2048}>|<(?![a-zA-Z][a-zA-Z0-9+.\\-]{0,2047}:[^\\s<>]{0,2048}>)|[^\\r\\n\\\\`\\[<])';
-        var closerAhead = '(?=(?:' + step + '|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:(?:\\r\\n?|\\n)|$))){0,8192}?(?<=\\S)' + delimiter + '(?![\\p{L}\\p{N}]))';
+        var closerAhead = '(?=(?:' + step + '|(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:(?:\\r\\n|\\r(?!\\n)|\\n)|$))){0,8192}?(?<=\\S)' + delimiter + '(?![\\p{L}\\p{N}]))';
         // The `=` of a comparison neither opens nor closes (PART 9 §9).
         if (delimiter === '=') atom += '|[>!]=|<=(?![=>])';
         var line = atom + '|(?!' + opaque + ')[^' + delimiter + '\\\\\\r\\n`]){1,4096}?';
@@ -1715,7 +1715,7 @@ const carveBlocks = (() => {
             // What the block above is: nothing open, a list item or a paragraph.
             var open = '';
             var quoted = false;
-            for (var line of text.matchAll(/[^\r\n]*(?:\r\n?|\n|$)/g)) {
+            for (var line of text.matchAll(/[^\r\n]*(?:\r\n|\r(?!\n)|\n|$)/g)) {
                 // Below a paragraph outside a quote, a `>` is text.
                 if (!open) quoted = /^\uFEFF?[ \t]*>/.test(line[0]);
                 var content = line[0].replace(quoted || !open ? /^\uFEFF?[ \t]*(?:>[ \t]*)*/ : /^[ \t]*/, '').replace(/(?<![ \t])[ \t]*[\r\n]*$/, '');
@@ -1799,7 +1799,7 @@ const carveBlocks = (() => {
         // is `<em>*b *</em>` and not a combined run; the old `[^*]+` body,
         // guarded only at the opener, read it as one.
         'bold-italic': {
-            pattern: /\/\*(?=\S)(?:[^*\r\n]|\*(?!\/)|(?:\r\n?|\n)(?!\s*(?:\r\n?|\n))){1,4096}(?<=\S)\*\/|(?<![\p{L}\p{N}*/])\*\/(?=\S)(?!\*[\s*])(?:[^/\r\n]|(?:\r\n?|\n)(?!\s*(?:\r\n?|\n))){1,4096}(?<![\s*])\/\*(?![\p{L}\p{N}])/u,
+            pattern: /\/\*(?=\S)(?:[^*\r\n]|\*(?!\/)|(?:\r\n|\r(?!\n)|\n)(?!\s*(?:\r\n|\r(?!\n)|\n))){1,4096}(?<=\S)\*\/|(?<![\p{L}\p{N}*/])\*\/(?=\S)(?!\*[\s*])(?:[^/\r\n]|(?:\r\n|\r(?!\n)|\n)(?!\s*(?:\r\n|\r(?!\n)|\n))){1,4096}(?<![\s*])\/\*(?![\p{L}\p{N}])/u,
             alias: 'important',
         },
         // Bare runs require non-space flanks. Forced runs do not: braces make
@@ -2037,7 +2037,7 @@ const carveBlocks = (() => {
     var quoteOpener = '[ \\t]*>(?:[ \\t]|$(?![^\\r\\n]))';
     // A sigil span opens on a maximal run and closes on a run of the same width in its
     // paragraph. A run with no partner opens nothing, sigil included (C2-I-017).
-    var sigilSpan = '(`+)(?!`)(?:[^`]|[^`](?:[^\\r\\n]|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:\\r\\n?|\\n))(?!' + quoteOpener + '))*?[^`])(?<!`)\\1(?!`)';
+    var sigilSpan = '(`+)(?!`)(?:[^`]|[^`](?:[^\\r\\n]|(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n))(?!' + quoteOpener + '))*?[^`])(?<!`)\\1(?!`)';
 
     /**
      * One PART of an include directive - what sits between two spaces inside
@@ -2532,7 +2532,7 @@ const carveBlocks = (() => {
                     if (end < best) continue;
                 }
                 // As a paragraph does, an entry at the end of the text takes its last line break.
-                if (/^(?:\r\n?|\n)$/.test(text.slice(end))) end = text.length;
+                if (/^(?:\r\n|\r(?!\n)|\n)$/.test(text.slice(end))) end = text.length;
                 // Never before `lastIndex`: a list marker in front is a token already.
                 var start = Math.max(from, quoted || /^\uFEFF?[ \t]*$/.test(before) ? lineStart : best);
                 var match = [text.slice(start, end)];
@@ -2666,7 +2666,7 @@ const carveBlocks = (() => {
     // longer trade characters with what follows it. The matched LANGUAGE is
     // unchanged - a whitespace-only indented line is still the blank branch -
     // so no highlighting moves.
-    var blankOrIndentedLine = '(?:[ \\t]*(?:\\r\\n?|\\n)|[ \\t]+[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n?|\\n))';
+    var blankOrIndentedLine = '(?:[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n)|[ \\t]+[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n))';
 
     // A `:::` container opens at a line start, or on a LIST ITEM'S OWN MARKER
     // LINE (`- ::: note`), which the spec nests inside the item (corpus
@@ -2692,19 +2692,19 @@ const carveBlocks = (() => {
     // a colon line inside it neither nests nor closes. An unclosed one takes the
     // rest of the document (PART 0 S1), so its container never reaches a closer.
     // Atomic, and a fence line takes no other branch.
-    var bodyFenceOpener = '(?:`{3,}|~{3,})(?: ?(?:' + codeFenceInfo + '))?[ \\t]*(?:\\r\\n?|\\n)';
+    var bodyFenceOpener = '(?:`{3,}|~{3,})(?: ?(?:' + codeFenceInfo + '))?[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n)';
     // A nested body skips its own closed fences the same way; an unclosed one
     // leaves the nested container unclosed too (carve-grammars#840).
-    var containerBody = '(?:(?=(^(?<![^\\r\\n])' + colonFenceLine + '[^\\r\\n]*(?:\\r\\n?|\\n)'
-        + '(?:(?=(((`|~)\\8{2,})(?: ?(?:' + codeFenceInfo + '))?[ \\t]*(?:\\r\\n?|\\n)(?:[^\\r\\n]*(?:\\r\\n?|\\n)){0,512}?\\7\\8*[ \\t]*(?:\\r\\n?|\\n)))\\6'
-        + '|(?!' + bodyFenceOpener + ')[^\\r\\n]*(?:\\r\\n?|\\n)){0,512}?[ \\t]*\\5[ \\t]*$(?![^\\r\\n])(?:\\r\\n?|\\n)))\\4'
-        + '|(?=(((`|~)\\11{2,})(?: ?(?:' + codeFenceInfo + '))?[ \\t]*(?:\\r\\n?|\\n)(?:[^\\r\\n]*(?:\\r\\n?|\\n)){0,512}?\\10\\11*[ \\t]*(?:\\r\\n?|\\n)))\\9'
-        + '|(?!' + colonFenceLine.replace('(:{3,})', ':{3,}') + '|' + bodyFenceOpener + ')[^\\r\\n]*(?:\\r\\n?|\\n))*?';
+    var containerBody = '(?:(?=(^(?<![^\\r\\n])' + colonFenceLine + '[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)'
+        + '(?:(?=(((`|~)\\8{2,})(?: ?(?:' + codeFenceInfo + '))?[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n)(?:[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)){0,512}?\\7\\8*[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n)))\\6'
+        + '|(?!' + bodyFenceOpener + ')[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)){0,512}?[ \\t]*\\5[ \\t]*$(?![^\\r\\n])(?:\\r\\n|\\r(?!\\n)|\\n)))\\4'
+        + '|(?=(((`|~)\\11{2,})(?: ?(?:' + codeFenceInfo + '))?[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n)(?:[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)){0,512}?\\10\\11*[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n)))\\9'
+        + '|(?!' + colonFenceLine.replace('(:{3,})', ':{3,}') + '|' + bodyFenceOpener + ')[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n))*?';
     var containerPattern = function (opener) {
         return RegExp(
             '^(?<![^\\r\\n])((?:(?<![\\s\\S])\\uFEFF)?' + listMarkerBeforeBlock + '(?=:))(:{3,})' + opener
-            + '(?!(?:\\r\\n?|\\n)[^ \\t\\r\\n])(?:(?:\\r\\n?|\\n)' + blankOrIndentedLine + '*?[ \\t]+\\2[ \\t]*$(?![^\\r\\n]))?'
-            + '|^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*(:{3,})' + opener + '(?:(?:\\r\\n?|\\n)' + containerBody + '^(?<![^\\r\\n])[ \\t]*\\3[ \\t]*$(?![^\\r\\n]))?',
+            + '(?!(?:\\r\\n|\\r(?!\\n)|\\n)[^ \\t\\r\\n])(?:(?:\\r\\n|\\r(?!\\n)|\\n)' + blankOrIndentedLine + '*?[ \\t]+\\2[ \\t]*$(?![^\\r\\n]))?'
+            + '|^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*(:{3,})' + opener + '(?:(?:\\r\\n|\\r(?!\\n)|\\n)' + containerBody + '^(?<![^\\r\\n])[ \\t]*\\3[ \\t]*$(?![^\\r\\n]))?',
             'm',
         );
     };
@@ -2729,7 +2729,7 @@ const carveBlocks = (() => {
     // opener to its closer has to be one of these: an UNMARKED line is where
     // the quote can end, and a fence that scanned across one would hide text
     // the engine renders (see the note on the quote branch below).
-    var quoteMarkedLine = '(?:[ \\t]*>[^\\r\\n]*(?:\\r\\n?|\\n))';
+    var quoteMarkedLine = '(?:[ \\t]*>[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n))';
 
     var continuationInside = {
         'punctuation': /\+/,
@@ -2746,16 +2746,16 @@ const carveBlocks = (() => {
         var item = '(?:[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. ))';
         var notItem = '(?!' + item + '(?:[ \\t]|\\r?$|\\{))';
         // A list item does not interrupt a paragraph, so one under prose opens nothing.
-        var notUnderProse = '(?<!(?<![^\\r\\n])[^ \\t\\r\\n>|#:`~*\\-+\\d[{%][^\\r\\n]*(?:\\r\\n?|\\n))';
+        var notUnderProse = '(?<!(?<![^\\r\\n])[^ \\t\\r\\n>|#:`~*\\-+\\d[{%][^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n))';
         var listOpener = notUnderProse + item + '(?:[ \\t]|\\{)';
         var holderOpener = '(?:>|:[ \\t]|\\[\\^[^\\]\\r\\n]+\\]:[ \\t])';
         var opener = '(?:' + listOpener + '|' + holderOpener + ')';
         var comment = '[ \\t]*%%[^\\r\\n]*';
         // `(?=[^\\r\\n])` is each inner lookbehind's sentinel: these lines are never empty.
-        var underText = '(?=[^\\r\\n])(?<=(?<![^\\r\\n])[ \\t>]*[^ \\t\\r\\n>][^\\r\\n]*(?:\\r\\n?|\\n))';
+        var underText = '(?=[^\\r\\n])(?<=(?<![^\\r\\n])[ \\t>]*[^ \\t\\r\\n>][^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n))';
         var lazyText = '(?!#{1,6}(?:[ \\t]|\\r?$)|[>|:{]|%%|\\^[ \\t]|[`~]{3}|\\$\\$|\\[\\^|[-*+](?:[ \\t]|\\r?$)|(?:[-*_][ \\t]*){3,}\\r?$)[^ \\t\\r\\n][^\\r\\n]*';
         var lineAt = '(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?((?:> )*)( *)';
-        var lone = '\\+[ \\t]*(?=(?:\\r\\n?|\\n)';
+        var lone = '\\+[ \\t]*(?=(?:\\r\\n|\\r(?!\\n)|\\n)';
         // The lines between the opener and the `+` that keep the container
         // open, for quote prefix `q` and column `s`. The classes are disjoint,
         // so a run that reaches no opener fails once rather than once per way
@@ -2769,19 +2769,19 @@ const carveBlocks = (() => {
             var lazy = underText + q + '(?!' + s + opener + ')' + lazyText;
             var plus = q + s + '\\+[ \\t]*\\r?';
             // The lines of the block an earlier `+` attached, up to a blank line.
-            var attached = '(?=[^\\r\\n])(?<=(?<![^\\r\\n])' + plus + '(?:\\r\\n?|\\n)(?:[ \\t>]*[^ \\t\\r\\n>][^\\r\\n]*(?:\\r\\n?|\\n)){0,64})'
-                + '(?!' + deeper + '|' + sibling + '|' + plus + '(?:\\r\\n?|\\n)|' + comment + '|' + lazy + ')[ \\t>]*[^ \\t\\r\\n>][^\\r\\n]*';
+            var attached = '(?=[^\\r\\n])(?<=(?<![^\\r\\n])' + plus + '(?:\\r\\n|\\r(?!\\n)|\\n)(?:[ \\t>]*[^ \\t\\r\\n>][^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)){0,64})'
+                + '(?!' + deeper + '|' + sibling + '|' + plus + '(?:\\r\\n|\\r(?!\\n)|\\n)|' + comment + '|' + lazy + ')[ \\t>]*[^ \\t\\r\\n>][^\\r\\n]*';
             var kept = '(?<![^\\r\\n])(?:' + deeper + '|' + sibling + '|' + lazy + '|' + attached
-                + (list ? '|[ \\t]*\\r?|[ \\t]*(?:>[ \\t]*)+\\r?|' + underText + q + '(?!' + s + opener + ')' + comment : '') + ')(?:\\r\\n?|\\n)';
-            return '(?:(?:' + kept + '){0,512}(?<![^\\r\\n])' + plus + '(?:\\r\\n?|\\n)){0,8}(?:' + kept + '){0,512}';
+                + (list ? '|[ \\t]*|[ \\t]*(?:>[ \\t]*)+|' + underText + q + '(?!' + s + opener + ')' + comment : '') + ')(?:\\r\\n|\\r(?!\\n)|\\n)';
+            return '(?:(?:' + kept + '){0,512}(?<![^\\r\\n])' + plus + '(?:\\r\\n|\\r(?!\\n)|\\n)){0,8}(?:' + kept + '){0,512}';
         };
         var at = function (n) { return { q: '\\' + n, s: '\\' + (n + 1) }; };
         // Under a list item, a list item below is a sibling, not the attached block.
         var a = at(g);
-        var listed = '(?=\\+)(?<=(?<![^\\r\\n])' + a.q + a.s + listOpener + '[^\\r\\n]*(?:\\r\\n?|\\n)' + run(a.q, a.s, true) + lineAt + ')'
+        var listed = '(?=\\+)(?<=(?<![^\\r\\n])' + a.q + a.s + listOpener + '[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)' + run(a.q, a.s, true) + lineAt + ')'
             + lone + a.q + a.s + '(?![ \\t])' + notItem + '[^\\r\\n])';
         var b = at(g + 2);
-        var held = '(?=\\+)(?<=(?<![^\\r\\n])' + b.q + b.s + holderOpener + '[^\\r\\n]*(?:\\r\\n?|\\n)' + run(b.q, b.s, false) + lineAt + ')'
+        var held = '(?=\\+)(?<=(?<![^\\r\\n])' + b.q + b.s + holderOpener + '[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)' + run(b.q, b.s, false) + lineAt + ')'
             + lone + b.q + b.s + '(?![ \\t])[^\\r\\n])';
         // A quote's own first line (`> +`, `  > > +`), one branch per depth k:
         // the line above is no quote line of depth exactly k, and then the `+`
@@ -2789,7 +2789,7 @@ const carveBlocks = (() => {
         // (markup-carve/carve#3421): `>+`, `>>+`, `>> +` are text.
         var opened = [];
         for (var k = 1; k <= 8; k++) {
-            opened.push('(?=\\+)(?<=(?:(?<![\\s\\S])\\uFEFF?|(?<![^\\r\\n])(?!(?:[ \\t]*(?:' + item + ') +)*(?:[ \\t]*>){' + k + '}(?![ \\t]*>)[ \\t\\r\\n])[^\\r\\n]*(?:\\r\\n?|\\n))(?:[ \\t]*>(?= )){' + k + '} )'
+            opened.push('(?=\\+)(?<=(?:(?<![\\s\\S])\\uFEFF?|(?<![^\\r\\n])(?!(?:[ \\t]*(?:' + item + ') +)*(?:[ \\t]*>){' + k + '}(?![ \\t]*>)[ \\t\\r\\n])[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n))(?:[ \\t]*>(?= )){' + k + '} )'
                 + '\\+[ \\t]*(?![^\\r\\n])');
         }
         opened = opened.join('|');
@@ -2806,7 +2806,7 @@ const carveBlocks = (() => {
         // Group `f` captures the opening run. Past 32 KB with neither a closer nor
         // the end of its container the fence counts as closed.
         var unclosedFence = function (P, f) {
-            return '(`{3,}(?!`)|~{3,}(?!~))(?=[\\s\\S]{0,32768}?(?:$(?![\\s\\S])|(?:\\r\\n?|\\n)(?!' + P + ')))(?![^\\r\\n]*(?:\\r\\n?|\\n)[\\s\\S]{0,32768}?(?<![^\\r\\n])' + P + '[ \\t]*\\' + f + '(?:(?<=`)`|(?<=~)~)*[ \\t]*\\r?(?:(?:\\r\\n?|\\n)|$(?![\\s\\S])))[^\\r\\n]*';
+            return '(`{3,}(?!`)|~{3,}(?!~))(?=[\\s\\S]{0,32768}?(?:$(?![\\s\\S])|(?:\\r\\n|\\r(?!\\n)|\\n)(?!' + P + ')))(?![^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)[\\s\\S]{0,32768}?(?<![^\\r\\n])' + P + '[ \\t]*\\' + f + '(?:(?<=`)`|(?<=~)~)*[ \\t]*(?:(?:\\r\\n|\\r(?!\\n)|\\n)|$(?![\\s\\S])))[^\\r\\n]*';
         };
         // `base` is the number of the first group this branch captures: the
         // prefix of a quote holding the host (often empty). The `+` line's own
@@ -2823,13 +2823,13 @@ const carveBlocks = (() => {
             var follow = [];
             // An indented quote with fewer `> ` than the `+` line attaches too.
             var q = next++;
-            var quoteFollow = held + '(?= )(?<=(?<![^\\r\\n])' + P + ' +((?:> ){2,})\\+[ \\t]*(?:\\r\\n?|\\n)' + P + ') +(?!\\' + q + ')(?:> )+(?![ \\t>])' + notItem + '[^\\r\\n]|';
+            var quoteFollow = held + '(?= )(?<=(?<![^\\r\\n])' + P + ' +((?:> ){2,})\\+[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n)' + P + ') +(?!\\' + q + ')(?:> )+(?![ \\t>])' + notItem + '[^\\r\\n]|';
             for (var n = 1; n <= 12; n++) {
-                var host = '(?=[^\\r\\n]{0,' + n + '}(?=[^ \\t\\r\\n])(?<=(?<![^\\r\\n])' + P + '[ \\t]*(?:' + item + '|(?=:)(?<=(?<![^\\r\\n])' + P + '[ \\t]*::?[ \\t][^\\r\\n]*(?:\\r\\n?|\\n)' + P + '[ \\t]*):)[ \\t]+)[^ \\t\\r\\n])';
-                hosted.push('(?=\\+)(?<=(?<![^\\r\\n])' + P + host + '[^\\r\\n]*(?:\\r\\n?|\\n)(?:' + P + '(?:[ \\t]*\\r?|[ \\t]+[^ \\t\\r\\n][^\\r\\n]*)(?:\\r\\n?|\\n)){0,64}' + P + ' {' + n + '}(?:> )+)'
-                    + '(?=\\+)(?<=(?<![^\\r\\n])' + P + '(?![ \\t]*(?:' + item + '[ \\t]+)*>)[^\\r\\n]*(?:\\r\\n?|\\n)' + P + ' {' + n + '}(?:> )+)');
+                var host = '(?=[^\\r\\n]{0,' + n + '}(?=[^ \\t\\r\\n])(?<=(?<![^\\r\\n])' + P + '[ \\t]*(?:' + item + '|(?=:)(?<=(?<![^\\r\\n])' + P + '[ \\t]*::?[ \\t][^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)' + P + '[ \\t]*):)[ \\t]+)[^ \\t\\r\\n])';
+                hosted.push('(?=\\+)(?<=(?<![^\\r\\n])' + P + host + '[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)(?:' + P + '(?:[ \\t]*|[ \\t]+[^ \\t\\r\\n][^\\r\\n]*)(?:\\r\\n|\\r(?!\\n)|\\n)){0,64}' + P + ' {' + n + '}(?:> )+)'
+                    + '(?=\\+)(?<=(?<![^\\r\\n])' + P + '(?![ \\t]*(?:' + item + '[ \\t]+)*>)[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)' + P + ' {' + n + '}(?:> )+)');
                 var k = next++;
-                follow.push('(?= {' + n + '})(?<=(?<![^\\r\\n])' + P + ' {' + n + '}((?:> )+)\\+[ \\t]*(?:\\r\\n?|\\n)' + P + ') {' + n + '}(?!\\' + k + ')(?:> )*');
+                follow.push('(?= {' + n + '})(?<=(?<![^\\r\\n])' + P + ' {' + n + '}((?:> )+)\\+[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n)' + P + ') {' + n + '}(?!\\' + k + ')(?:> )*');
             }
             // Under an outer quote, lazy text and an unclosed fence may drop
             // prefixes, and any non-list block indented past the prefix attaches.
@@ -2852,24 +2852,24 @@ const carveBlocks = (() => {
     var plusListMarker = '(?:[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. ))';
     // A `+ ... |` line is a row only directly under a row at its indent: a
     // table row, not the separator under a header, or a `+` row continuing one.
-    var plusRowSeparator = '[ \\t]*\\|(?:[ \\t]*:?-+:?[ \\t]*\\|)+[ \\t\\r]*(?:\\r\\n?|\\n)';
+    var plusRowSeparator = '[ \\t]*\\|(?:[ \\t]*:?-+:?[ \\t]*\\|)+[ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n)';
     // Group 1 is empty for a row at column 0, group 2 the indent of a row inside a
     // list item or description; the rule spells the indent as `\1\2`.
     // Read backwards from the `+` line, so the comment has the plain form: the check of `rowComment` would run at each character.
-    var plusRowLine = '\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:\\{[^{}\\r\\n]*\\}|' + rowAttributes + ')[ \\t\\r]*|' + rowAttributes + '[ \\t]+%%[^|`\\r\\n]*)(?:\\r\\n?|\\n)';
-    var plusRowAbove = '(?<=(?<![^\\r\\n])(?!' + plusRowSeparator + '(?<=\\|[ \\t\\r]*(?:\\r\\n?|\\n)[^\\r\\n]*(?:\\r\\n?|\\n)))'
+    var plusRowLine = '\\|[^\\\\\\r\\n]*(?:\\\\.[^\\\\\\r\\n]*)*\\|(?:(?:\\{[^{}\\r\\n]*\\}|' + rowAttributes + ')[ \\t\\r]*|' + rowAttributes + '[ \\t]+%%[^|`\\r\\n]*)(?:\\r\\n|\\r(?!\\n)|\\n)';
+    var plusRowAbove = '(?<=(?<![^\\r\\n])(?!' + plusRowSeparator + '(?<=\\|[ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n)[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)))'
         + '(?:()' + plusRowLine
-        + '|(?<=(?<![^\\r\\n])[ \\t]*(?:' + plusListMarker + '|:)[ \\t]+[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n?|\\n)'
-        + '(?:(?<![^\\r\\n])(?:[ \\t\\r]*|[ \\t]+[^ \\t\\r\\n][^\\r\\n]*)(?:\\r\\n?|\\n)){0,256})([ \\t]+)' + plusRowLine + '))';
+        + '|(?<=(?<![^\\r\\n])[ \\t]*(?:' + plusListMarker + '|:)[ \\t]+[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)'
+        + '(?:(?<![^\\r\\n])(?:[ \\t\\r]*|[ \\t]+[^ \\t\\r\\n][^\\r\\n]*)(?:\\r\\n|\\r(?!\\n)|\\n)){0,256})([ \\t]+)' + plusRowLine + '))';
     var plusRowOnMarker = '(?<=(?<![^\\r\\n])[ \\t]*(?:(?:[-*:]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\\)|\\.(?= {2}|\\{[^}\\r\\n]{0,4096}\\} {2})))|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )) +)+'
-        + '\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?[ \\t\\r]*(?:\\r\\n?|\\n))';
+        + '\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?[ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n))';
     var plusRowTail = '\\+[^\\r\\n]*\\|[ \\t]*(?![^\\r\\n])';
 
     function delimitedBody(separator) {
         var escaped = separator === ',' ? ',' : '\\t';
         var string = {
             // A field opens at a separator or a row start; the row-start indent is a container's.
-            pattern: new RegExp('(?<=(?:^|(?:\\r\\n?|\\n))' + (separator === ',' ? '[ \\t]*' : ' *') + '|' + escaped + ')"(?:[^"]|"")*"(?!")'),
+            pattern: new RegExp('(?<=(?:^|(?:\\r\\n|\\r(?!\\n)|\\n))' + (separator === ',' ? '[ \\t]*' : ' *') + '|' + escaped + ')"(?:[^"]|"")*"(?!")'),
             greedy: true,
             inside: { escape: { pattern: /""/, alias: 'char' } },
         };
@@ -2962,7 +2962,7 @@ const carveBlocks = (() => {
                 // `blankOrIndentedLine`).
                 pattern: RegExp(
                     '^(?<![^\\r\\n])((?:(?<![\\s\\S])\\uFEFF)?' + listMarkerBeforeBlock + ')'
-                    + '(%{3,})(?!%)[^\\r\\n]*(?:\\r\\n?|\\n)' + blankOrIndentedLine + '*?[ \\t]+\\2(?!%)[^\\r\\n]*$(?![^\\r\\n])',
+                    + '(%{3,})(?!%)[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)' + blankOrIndentedLine + '*?[ \\t]+\\2(?!%)[^\\r\\n]*$(?![^\\r\\n])',
                     'm',
                 ),
                 lookbehind: true,
@@ -2993,7 +2993,7 @@ const carveBlocks = (() => {
                 // on that shape and buys never hiding a visible block.
                 pattern: RegExp(
                     '^(?<![^\\r\\n])((?:(?<![\\s\\S])\\uFEFF)?' + quoteMarkerBeforeBlock + ')'
-                    + '(%{3,})(?!%)[^\\r\\n]*(?:\\r\\n?|\\n)' + quoteMarkedLine + '*?[ \\t]*\\2\\3(?!%)[^\\r\\n]*$(?![^\\r\\n])',
+                    + '(%{3,})(?!%)[^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)' + quoteMarkedLine + '*?[ \\t]*\\2\\3(?!%)[^\\r\\n]*$(?![^\\r\\n])',
                     'm',
                 ),
                 lookbehind: true,
@@ -3016,7 +3016,7 @@ const carveBlocks = (() => {
                 // found and the run degrades to the unterminated pattern below,
                 // which is the SAFE direction: a run that opens nothing leaves
                 // the text under it VISIBLE.
-                pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*(%{3,})(?!%)[^\r\n]*(?:\r\n?|\n)[\s\S]{0,8000}?^(?<![^\r\n])[ \t]*\1(?!%)[^\r\n]*$(?![^\r\n])/m,
+                pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*(%{3,})(?!%)[^\r\n]*(?:\r\n|\r(?!\n)|\n)[\s\S]{0,8000}?^(?<![^\r\n])[ \t]*\1(?!%)[^\r\n]*$(?![^\r\n])/m,
                 greedy: true,
             },
             {
@@ -3108,7 +3108,7 @@ const carveBlocks = (() => {
         // highlighting. Unknown format tokens remain opaque metadata.
         'front-matter': [
             {
-                pattern: /^(?<![^\r\n])\uFEFF?--- ?json[ \t]*(?:(?:\r\n?|\n)|$(?![\s\S]))(?:(?:[\s\S]*?(?:\r\n?|\n))?---[ \t]*(?:(?:\r\n?|\n)|$(?![^\r\n]))|[\s\S]*)/,
+                pattern: /^(?<![^\r\n])\uFEFF?--- ?json[ \t]*(?:(?:\r\n|\r(?!\n)|\n)|$(?![\s\S]))(?:(?:[\s\S]*?(?:\r\n|\r(?!\n)|\n))?---[ \t]*(?:(?:\r\n|\r(?!\n)|\n)|$(?![^\r\n]))|[\s\S]*)/,
                 greedy: true,
                 inside: Object.assign({
                     'frontmatter-delimiter': { pattern: /^(?<![^\r\n])\uFEFF?--- ?json|^(?<![^\r\n])---[ \t]*$(?![^\r\n])/m, alias: 'punctuation' },
@@ -3124,7 +3124,7 @@ const carveBlocks = (() => {
                 }),
             },
             {
-                pattern: /^(?<![^\r\n])\uFEFF?--- ?toml[ \t]*(?:(?:\r\n?|\n)|$(?![\s\S]))(?:(?:[\s\S]*?(?:\r\n?|\n))?---[ \t]*(?:(?:\r\n?|\n)|$(?![^\r\n]))|[\s\S]*)/,
+                pattern: /^(?<![^\r\n])\uFEFF?--- ?toml[ \t]*(?:(?:\r\n|\r(?!\n)|\n)|$(?![\s\S]))(?:(?:[\s\S]*?(?:\r\n|\r(?!\n)|\n))?---[ \t]*(?:(?:\r\n|\r(?!\n)|\n)|$(?![^\r\n]))|[\s\S]*)/,
                 greedy: true,
                 inside: Object.assign({
                     'frontmatter-delimiter': { pattern: /^(?<![^\r\n])\uFEFF?--- ?toml|^(?<![^\r\n])---[ \t]*$(?![^\r\n])/m, alias: 'punctuation' },
@@ -3139,13 +3139,13 @@ const carveBlocks = (() => {
                 }),
             },
             {
-                pattern: /^(?<![^\r\n])\uFEFF?---(?: ?(?:yaml|yml))?[ \t]*(?:(?:\r\n?|\n)|$(?![\s\S]))(?:(?:[\s\S]*?(?:\r\n?|\n))?---[ \t]*(?:(?:\r\n?|\n)|$(?![^\r\n]))|[\s\S]*)/,
+                pattern: /^(?<![^\r\n])\uFEFF?---(?: ?(?:yaml|yml))?[ \t]*(?:(?:\r\n|\r(?!\n)|\n)|$(?![\s\S]))(?:(?:[\s\S]*?(?:\r\n|\r(?!\n)|\n))?---[ \t]*(?:(?:\r\n|\r(?!\n)|\n)|$(?![^\r\n]))|[\s\S]*)/,
                 greedy: true,
                 inside: Object.assign({
                     'frontmatter-delimiter': { pattern: /^(?<![^\r\n])\uFEFF?---(?: ?(?:yaml|yml))?|^(?<![^\r\n])---[ \t]*$(?![^\r\n])/m, alias: 'punctuation' },
                 }, Prism.languages.yaml || {
                     comment: /#.*/,
-                    key: { pattern: /(^(?<![^\r\n])|(?:\r\n?|\n))[ \t]*[\w.-]+(?=\s*:)/, lookbehind: true, alias: 'property' },
+                    key: { pattern: /(^(?<![^\r\n])|(?:\r\n|\r(?!\n)|\n))[ \t]*[\w.-]+(?=\s*:)/, lookbehind: true, alias: 'property' },
                     string: /"(?:\\.|[^"\\])*"|'(?:''|[^'])*'/,
                     number: /\b[+-]?(?:0x[\dA-Fa-f]+|\d*\.?\d+(?:[Ee][+-]?\d+)?)\b/,
                     boolean: /\b(?:false|true|null)\b/,
@@ -3153,7 +3153,7 @@ const carveBlocks = (() => {
                 }),
             },
             {
-                pattern: /^(?<![^\r\n])\uFEFF?--- ?[A-Za-z0-9]+[ \t]*(?:(?:\r\n?|\n)|$(?![\s\S]))(?:(?:[\s\S]*?(?:\r\n?|\n))?---[ \t]*(?:(?:\r\n?|\n)|$(?![^\r\n]))|[\s\S]*)/,
+                pattern: /^(?<![^\r\n])\uFEFF?--- ?[A-Za-z0-9]+[ \t]*(?:(?:\r\n|\r(?!\n)|\n)|$(?![\s\S]))(?:(?:[\s\S]*?(?:\r\n|\r(?!\n)|\n))?---[ \t]*(?:(?:\r\n|\r(?!\n)|\n)|$(?![^\r\n]))|[\s\S]*)/,
                 alias: 'comment',
                 greedy: true,
                 inside: { 'frontmatter-delimiter': { pattern: /^(?<![^\r\n])\uFEFF?--- ?[A-Za-z0-9]+|^(?<![^\r\n])---[ \t]*$(?![^\r\n])/m, alias: 'punctuation' } },
@@ -3165,9 +3165,9 @@ const carveBlocks = (() => {
             return {
                 pattern: RegExp('^(?<![^\\r\\n])' + notParagraphContinuation
                     + '((?:(?<![\\s\\S])\\uFEFF)?([ \\t]*)' + form[0] + ')'
-                    + '((`|~)\\4{2,})[ \\t]*[^\\r\\n]{0,512}(?:\\r\\n?|\\n)'
-                    + '(?:[ \\t]*(?:\\r\\n?|\\n)|\\2[ ]{' + form[1]
-                    + '}[ \\t]*[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n?|\\n))*?'
+                    + '((`|~)\\4{2,})[ \\t]*[^\\r\\n]{0,512}(?:\\r\\n|\\r(?!\\n)|\\n)'
+                    + '(?:[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n)|\\2[ ]{' + form[1]
+                    + '}[ \\t]*[^ \\t\\r\\n][^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n))*?'
                     + '\\2[ ]{' + form[1] + '}[ \\t]*\\3\\4*[ \\t]*$(?![^\\r\\n])', 'm'),
                 lookbehind: true,
                 greedy: true,
@@ -3200,21 +3200,21 @@ const carveBlocks = (() => {
             // which wants an exact length (§12) - the same distinction
             // `fencedVerbatim` states next to highlight.js's copy of this rule.
             pattern: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?([ \\t]*)((`|~)\\3{2,})[ \\t]*[^\\r\\n]{0,512}(?:'
-                + '(?<=(?<![^\\r\\n])\\uFEFF?`[^\\r\\n]*)(?:\\r\\n?|\\n)[\\s\\S]*?^(?<![^\\r\\n])[ \\t]*'
-                + '|(?:(?:\\r\\n|\\r(?!\\n)|\\n)(?:[ \\t][^\\r\\n]*)?)*?(?:\\r\\n?|\\n)[ \\t]*(?=\\2\\3*[ \\t]*$(?![^\\r\\n]))'
-                + '|(?:\\r\\n?|\\n)[\\s\\S]*?^(?<![^\\r\\n])(?:\\1|(?!\\1[ \\t])[ ]*)'
+                + '(?<=(?<![^\\r\\n])\\uFEFF?`[^\\r\\n]*)(?:\\r\\n|\\r(?!\\n)|\\n)[\\s\\S]*?^(?<![^\\r\\n])[ \\t]*'
+                + '|(?:(?:\\r\\n|\\r(?!\\n)|\\n)(?:[ \\t][^\\r\\n]*)?)*?(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*(?=\\2\\3*[ \\t]*$(?![^\\r\\n]))'
+                + '|(?:\\r\\n|\\r(?!\\n)|\\n)[\\s\\S]*?^(?<![^\\r\\n])(?:\\1|(?!\\1[ \\t])[ ]*)'
                 + ')\\2\\3*[ \\t]*$(?![^\\r\\n])', 'm'),
             greedy: true,
             inside: {
                 // An info string's quoted title and bracketed label, on the
                 // opener line only.
                 'csv-body': {
-                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[cC][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n?|\n))[\s\S]*(?!(?<=\r)\n)(?=(?:\r\n?|\n)[^\r\n]*$)/,
+                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[cC][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n|\r(?!\n)|\n))[\s\S]*(?!(?<=\r)\n)(?=(?:\r\n|\r(?!\n)|\n)[^\r\n]*$)/,
                     lookbehind: true,
                     inside: csvBody,
                 },
                 'tsv-body': {
-                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[tT][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n?|\n))[\s\S]*(?!(?<=\r)\n)(?=(?:\r\n?|\n)[^\r\n]*$)/,
+                    pattern: /(^\uFEFF?[ \t]*(?:`{3,}|~{3,})[ \t]?[tT][sS][vV](?![^\s"\[])[^\r\n]*(?:\r\n|\r(?!\n)|\n))[\s\S]*(?!(?<=\r)\n)(?=(?:\r\n|\r(?!\n)|\n)[^\r\n]*$)/,
                     lookbehind: true,
                     inside: tsvBody,
                 },
@@ -3397,7 +3397,7 @@ const carveBlocks = (() => {
                 // to its end (`$` with no `m` is the end of the token, and an
                 // unclosed group has no closer line to match).
                 'figure-group-delimiter': {
-                    pattern: RegExp('^(?<![^\\r\\n])\\uFEFF?[ \\t]*:{3,} +figure(?: *' + openerAttrRun + ')?[ \\t]*(?=(?:\\r\\n?|\\n)|$(?![^\\r\\n]))|(?<=(?:\\r\\n?|\\n))[ \\t]*:{3,}[ \\t]*$(?![^\\r\\n])'),
+                    pattern: RegExp('^(?<![^\\r\\n])\\uFEFF?[ \\t]*:{3,} +figure(?: *' + openerAttrRun + ')?[ \\t]*(?=(?:\\r\\n|\\r(?!\\n)|\\n)|$(?![^\\r\\n]))|(?<=(?:\\r\\n|\\r(?!\\n)|\\n))[ \\t]*:{3,}[ \\t]*$(?![^\\r\\n])'),
                     inside: {
                         'attributes': { pattern: RegExp(openerAttrRun + '(?=[ \\t]*$)'), alias: 'attr-value', inside: null },
                         'punctuation': /:{3,}/,
@@ -3575,8 +3575,8 @@ const carveBlocks = (() => {
         // `one + two` in prose stays literal.
         'table-continuation': {
             pattern: RegExp('^(?<![^\\r\\n])(?=[ \\t]*\\+[^\\r\\n]*\\|[ \\t]*$(?![^\\r\\n]))(?:'
-                + plusRowAbove + '\\1\\2' + plusRowTail + '(?:(?:\\r\\n?|\\n)\\1\\2' + plusRowTail + ')*'
-                + '|' + plusRowOnMarker + '([ \\t]+)' + plusRowTail + '(?:(?:\\r\\n?|\\n)\\3' + plusRowTail + ')*)', 'm'),
+                + plusRowAbove + '\\1\\2' + plusRowTail + '(?:(?:\\r\\n|\\r(?!\\n)|\\n)\\1\\2' + plusRowTail + ')*'
+                + '|' + plusRowOnMarker + '([ \\t]+)' + plusRowTail + '(?:(?:\\r\\n|\\r(?!\\n)|\\n)\\3' + plusRowTail + ')*)', 'm'),
             greedy: true,
             inside: Object.assign({
                 'code': /(?!)/,
@@ -3644,7 +3644,7 @@ const carveBlocks = (() => {
         // carve-grammars#856).
         'lazy-marker-definition': {
             pattern: RegExp('^(?<![^\\r\\n])' + notParagraphContinuation
-                + '(?<=(?<![^\\r\\n])[ \\t]*>(?: ?>)*[ \\t]+(?!#{1,6} |\\||`{3}|~{3}|:{2,}|%%|\\{|\\^ |\\*?\\[[^\\]\\r\\n]{0,512}\\]: )[^ \\t\\r\\n][^\\r\\n]{0,4096}(?:\\r\\n?|\\n))'
+                + '(?<=(?<![^\\r\\n])[ \\t]*>(?: ?>)*[ \\t]+(?!#{1,6} |\\||`{3}|~{3}|:{2,}|%%|\\{|\\^ |\\*?\\[[^\\]\\r\\n]{0,512}\\]: )[^ \\t\\r\\n][^\\r\\n]{0,4096}(?:\\r\\n|\\r(?!\\n)|\\n))'
                 + '[ \\t]*(?:(?:[-*] +)*[-*](?:\\{[^{}\\r\\n]{0,512}\\})? +(?:\\[[ xX\\-_>\\/!?]\\] +)?|(?:[0-9]+[.)]|[A-Za-z][.)])(?:\\{[^{}\\r\\n]{0,512}\\})? +)'
                 + '(?:> (?:(?:[-*]|[0-9]+[.)]) +)*)*(?=\\*\\[[A-Za-z0-9]+\\]: +[^ \\t\\r\\n])[^\\r\\n]{0,4096}', 'm'),
             greedy: true,
@@ -3718,7 +3718,7 @@ const carveBlocks = (() => {
                 inside: continuationInside,
             },
             {
-                pattern: /(^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?\[\^[^\]\r\n]+\]: +)\+[ \t]*(?=(?:\r\n?|\n)(?!(?:[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\)|\.(?= {2}|\{[^}\r\n]{0,4096}\} {2})))|\.(?! [ \t]*\. |\{[^}\r\n]{0,4096}\}[ \t]+\. ))(?:[ \t]|\r?$|\{))[^ \t\r\n])/m,
+                pattern: /(^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?\[\^[^\]\r\n]+\]: +)\+[ \t]*(?=(?:\r\n|\r(?!\n)|\n)(?!(?:[-*]|(?:[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\)|\.(?= {2}|\{[^}\r\n]{0,4096}\} {2})))|\.(?! [ \t]*\. |\{[^}\r\n]{0,4096}\}[ \t]+\. ))(?:[ \t]|\r?$|\{))[^ \t\r\n])/m,
                 lookbehind: true,
                 greedy: true,
                 inside: continuationInside,
@@ -3758,12 +3758,12 @@ const carveBlocks = (() => {
                 // A closed code fence inside a quote, every line carrying the
                 // opener's marker run; its body stays verbatim. A line's own
                 // indent is its container's, as on a marker line (`- > ```).
-                pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*((?:> )*>) ((`|~)\3{2,})(?:(?!\3)[^\r\n]){0,512}(?:(?:\r\n?|\n)[ \t]*\1(?: [^\r\n]*|\r)?(?![^\r\n]))*?(?:\r\n?|\n)[ \t]*\1 \2\3*[ \t]*$(?![^\r\n])/m,
+                pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*((?:> )*>) ((`|~)\3{2,})(?:(?!\3)[^\r\n]){0,512}(?:(?:\r\n|\r(?!\n)|\n)[ \t]*\1(?: [^\r\n]*|\r)?(?![^\r\n]))*?(?:\r\n|\r(?!\n)|\n)[ \t]*\1 \2\3*[ \t]*$(?![^\r\n])/m,
                 greedy: true,
                 inside: {
                     'code-block': [
                         {
-                            pattern: /((?:\r\n?|\n)[ \t]*(?:> )*>) [ \t]*(?:`{3,}|~{3,})[ \t]*$/,
+                            pattern: /((?:\r\n|\r(?!\n)|\n)[ \t]*(?:> )*>) [ \t]*(?:`{3,}|~{3,})[ \t]*$/,
                             lookbehind: true,
                             inside: { 'punctuation': /`{3,}|~{3,}/ },
                         },
@@ -3780,7 +3780,7 @@ const carveBlocks = (() => {
                                 'punctuation': /^ [ \t]*(?:`{3,}|~{3,})/,
                             },
                         },
-                        { pattern: /((?:\r\n?|\n)[ \t]*(?:> )*>)(?! >)[^\r\n]+(?=[\r\n]|$)/, lookbehind: true },
+                        { pattern: /((?:\r\n|\r(?!\n)|\n)[ \t]*(?:> )*>)(?! >)[^\r\n]+(?=[\r\n]|$)/, lookbehind: true },
                     ],
                     'punctuation': /^(?<![^\r\n])\uFEFF?[ \t]*>(?: >(?= |$))*/m,
                 },
@@ -3790,12 +3790,12 @@ const carveBlocks = (() => {
                 // carve-grammars#849). Its body lines are indented past the quote
                 // marker; a line back at the quote's content column ends the
                 // item, and then this does not match.
-                pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*((?:> )*>) (?:[-*](?: +\[[ xX\-_>\/!?]\])?|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\)|\.(?= {2}))) +((`|~)\3{2,})(?:(?!\3)[^\r\n]){0,512}(?:(?:\r\n?|\n)[ \t]*\1(?: {2}[^\r\n]*| ?\r?)(?![^\r\n]))*?(?:\r\n?|\n)[ \t]*\1 +\2\3*[ \t]*$(?![^\r\n])/m,
+                pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*((?:> )*>) (?:[-*](?: +\[[ xX\-_>\/!?]\])?|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\)|\.(?= {2}))) +((`|~)\3{2,})(?:(?!\3)[^\r\n]){0,512}(?:(?:\r\n|\r(?!\n)|\n)[ \t]*\1(?: {2}[^\r\n]*| ?\r?)(?![^\r\n]))*?(?:\r\n|\r(?!\n)|\n)[ \t]*\1 +\2\3*[ \t]*$(?![^\r\n])/m,
                 greedy: true,
                 inside: {
                     'code-block': [
                         {
-                            pattern: /((?:\r\n?|\n)[ \t]*(?:> )*>) +(?:`{3,}|~{3,})[ \t]*$/,
+                            pattern: /((?:\r\n|\r(?!\n)|\n)[ \t]*(?:> )*>) +(?:`{3,}|~{3,})[ \t]*$/,
                             lookbehind: true,
                             inside: { 'punctuation': /`{3,}|~{3,}/ },
                         },
@@ -3812,7 +3812,7 @@ const carveBlocks = (() => {
                                 'punctuation': /^(?:`{3,}|~{3,})/,
                             },
                         },
-                        { pattern: /((?:\r\n?|\n)[ \t]*(?:> )*>)[^\r\n]+(?=(?:\r\n?|\n))/, lookbehind: true },
+                        { pattern: /((?:\r\n|\r(?!\n)|\n)[ \t]*(?:> )*>)[^\r\n]+(?=(?:\r\n|\r(?!\n)|\n))/, lookbehind: true },
                     ],
                     'list': {
                         pattern: /(^\uFEFF?[ \t]*(?:> )*>) [^ \t\r\n]+(?: +\[.\])?(?= )/,
@@ -4069,7 +4069,7 @@ const carveBlocks = (() => {
                  * the same statement about the opener - a run is entered at
                  * its own start, never one character in.
                  */
-                pattern: RegExp(attrValueFree + notEscaped + '(?<!`)(`{1,2})(?:[^`]|[^`](?:[^\\r\\n]|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:\\r\\n?|\\n))(?!' + quoteOpener + ')){0,4096}?[^`])\\1(?!`)'),
+                pattern: RegExp(attrValueFree + notEscaped + '(?<!`)(`{1,2})(?:[^`]|[^`](?:[^\\r\\n]|(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n))(?!' + quoteOpener + ')){0,4096}?[^`])\\1(?!`)'),
                 greedy: true,
             },
             {
@@ -4078,7 +4078,7 @@ const carveBlocks = (() => {
                 // span ends with its paragraph (carve#2074).
                 // A quote line ends the paragraph for both widths
                 // (carve-grammars#856).
-                pattern: RegExp(attrValueFree + notEscaped + '(?<!`)(`{3,16})(?:[^`]|[^`](?:[^\\r\\n]|(?:\\r\\n?|\\n)(?!' + quoteOpener + ')){0,4096}?[^`])\\1(?!`)'),
+                pattern: RegExp(attrValueFree + notEscaped + '(?<!`)(`{3,16})(?:[^`]|[^`](?:[^\\r\\n]|(?:\\r\\n|\\r(?!\\n)|\\n)(?!' + quoteOpener + ')){0,4096}?[^`])\\1(?!`)'),
                 greedy: true,
             },
         ],
@@ -4228,7 +4228,7 @@ const carveBlocks = (() => {
         // text may be empty too, so it uses `bracketText` rather than the
         // non-empty body: `![][r]` is an image, where `[][r]` is not a link.
         'reference-image': {
-            pattern: new RegExp(unescaped('!') + '\\[' + bracketText + '\\]\\[(?![ \\t]+\\]|\\^|@)(?:[^\\] \\t\\r\\n]|[ \\t](?!%%)|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:(?:\\r\\n?|\\n)|$))(?![ \\t]*(?:`{3,}|:{3,}|%{3,}|%%|\\*{3,}[ \\t]*(?:\\r?\\n|$)|\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+%%[^\\r\\n]*)?[ \\t]*(?:\\r?\\n|$)))){0,512}\\]'),
+            pattern: new RegExp(unescaped('!') + '\\[' + bracketText + '\\]\\[(?![ \\t]+\\]|\\^|@)(?:[^\\] \\t\\r\\n]|[ \\t](?!%%)|(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:(?:\\r\\n|\\r(?!\\n)|\\n)|$))(?![ \\t]*(?:`{3,}|:{3,}|%{3,}|%%|\\*{3,}[ \\t]*(?:\\r?\\n|$)|\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+%%[^\\r\\n]*)?[ \\t]*(?:\\r?\\n|$)))){0,512}\\]'),
             greedy: true,
             alias: 'url',
             inside: {
@@ -4319,7 +4319,7 @@ const carveBlocks = (() => {
                 },
             },
             {
-                pattern: new RegExp(unescaped('\\[') + bracketTextNonEmpty + '\\]\\[(?![ \\t\\r\\n]+\\]|\\^|@)(?:[^\\] \\t\\r\\n]|[ \\t](?!%%)|(?:\\r\\n?|\\n)(?![ \\t\\r]*(?:(?:\\r\\n?|\\n)|$))(?![ \\t]*(?:`{3,}|:{3,}|%{3,}|%%|\\*{3,}[ \\t]*(?:\\r?\\n|$)|\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+%%[^\\r\\n]*)?[ \\t]*(?:\\r?\\n|$)))){0,512}\\]'),
+                pattern: new RegExp(unescaped('\\[') + bracketTextNonEmpty + '\\]\\[(?![ \\t\\r\\n]+\\]|\\^|@)(?:[^\\] \\t\\r\\n]|[ \\t](?!%%)|(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:(?:\\r\\n|\\r(?!\\n)|\\n)|$))(?![ \\t]*(?:`{3,}|:{3,}|%{3,}|%%|\\*{3,}[ \\t]*(?:\\r?\\n|$)|\\|[^\\r\\n]*\\|(?:\\{[^{}\\r\\n]*\\})?(?:[ \\t]+%%[^\\r\\n]*)?[ \\t]*(?:\\r?\\n|$)))){0,512}\\]'),
                 greedy: true,
                 inside: {
                     'punctuation': /\[|\]\[|\]/,
@@ -4365,7 +4365,7 @@ const carveBlocks = (() => {
         'critic-comment': {
             // A `}` inside the payload is text; glued to a construct and closed
             // by `}`, the braces are an attribute block instead.
-            pattern: RegExp(notEscaped + /\{#(?!#\})(?=(?:[^#\r\n]|#(?!\})|(?:\r\n?|\n)(?![ \t\r]*(?:\r\n?|\n))){0,4096}#\})(?:(?<![^\s\w"'][{]#)|(?![^}\r\n]{0,4096}(?<!#)[}]))(?:[^#\r\n]|#(?!\})|(?:\r\n?|\n)(?![ \t\r]*(?:\r\n?|\n))){0,4096}#\}/.source),
+            pattern: RegExp(notEscaped + /\{#(?!#\})(?=(?:[^#\r\n]|#(?!\})|(?:\r\n|\r(?!\n)|\n)(?![ \t\r]*(?:\r\n|\r(?!\n)|\n))){0,4096}#\})(?:(?<![^\s\w"'][{]#)|(?![^}\r\n]{0,4096}(?<!#)[}]))(?:[^#\r\n]|#(?!\})|(?:\r\n|\r(?!\n)|\n)(?![ \t\r]*(?:\r\n|\r(?!\n)|\n))){0,4096}#\}/.source),
             greedy: true,
             alias: 'comment',
         },
@@ -4441,7 +4441,7 @@ const carveBlocks = (() => {
         // scoped as a hard break (corpus 163-quote-flanking-after-an-escaped-
         // character, 137-inline-literal-3).
         'hard-break': {
-            pattern: /\\(?=(?:\r\n?|\n))/,
+            pattern: /\\(?=(?:\r\n|\r(?!\n)|\n))/,
             alias: 'constant',
         },
         // C2-I-115 and C2-I-117: take an entire operator run before a dash or
@@ -4776,7 +4776,7 @@ const carveBlocks = (() => {
     // The same spans in a token that holds only paragraph lines: they cross
     // its lines, and the quote prefixes inside them are punctuation.
     function quotedSpans() {
-        const prefix = { 'punctuation': { pattern: /((?:\r\n?|\n))[ \t]*>(?: >)*/, lookbehind: true } };
+        const prefix = { 'punctuation': { pattern: /((?:\r\n|\r(?!\n)|\n))[ \t]*>(?: >)*/, lookbehind: true } };
         return ['math', 'literal', 'raw-inline', 'code'].reduce(function (set, name) {
             set[name] = [].concat(Prism.languages.carve[name]).map(function (entry) {
                 const source = entry.pattern.source.split('(?!' + quoteOpener + ')').join('');
@@ -4904,7 +4904,7 @@ const carveBlocks = (() => {
         Prism.languages.carve.blockquote.splice(1, 0, {
             pattern: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?([ \\t]*(?:> )*>) (:{3,})' + fenceOpener + '$(?![^\\r\\n])'
                 // An unclosed run ends with the quote.
-                + '(?:(?:\\r\\n?|\\n)\\1(?: [^\\r\\n]*)?)*?(?:(?:\\r\\n?|\\n)\\1 \\2[ \\t]*$(?![^\\r\\n])|$(?![^\\r\\n])(?!(?:\\r\\n?|\\n)\\1(?: |$)))', 'm'),
+                + '(?:(?:\\r\\n|\\r(?!\\n)|\\n)\\1(?: [^\\r\\n]*)?)*?(?:(?:\\r\\n|\\r(?!\\n)|\\n)\\1 \\2[ \\t]*$(?![^\\r\\n])|$(?![^\\r\\n])(?!(?:\\r\\n|\\r(?!\\n)|\\n)\\1(?: |$)))', 'm'),
             greedy: true,
             inside: Object.assign({
                 'punctuation': own.punctuation,
@@ -4953,8 +4953,8 @@ const carveBlocks = (() => {
         const quote = Prism.languages.carve.blockquote;
         Prism.languages.carve.blockquote.splice(1, 0, {
             pattern: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*((?:> )*>) (:{3,}) +\\|[^\\r\\n]*$(?![^\\r\\n])'
-                + '(?:(?:\\r\\n?|\\n)[ \\t]*\\1(?! \\2[ \\t]*$(?![^\\r\\n]))(?: [^\\r\\n]*)?(?![^\\r\\n]))*'
-                + '(?:(?:\\r\\n?|\\n)[ \\t]*\\1 \\2[ \\t]*$(?![^\\r\\n]))?', 'm'),
+                + '(?:(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*\\1(?! \\2[ \\t]*$(?![^\\r\\n]))(?: [^\\r\\n]*)?(?![^\\r\\n]))*'
+                + '(?:(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*\\1 \\2[ \\t]*$(?![^\\r\\n]))?', 'm'),
             greedy: true,
             inside: Object.assign({
                 // The opener and the token's last line only: a colon line of
@@ -4966,7 +4966,7 @@ const carveBlocks = (() => {
                         inside: { 'punctuation': /:{3,}/, 'class-name': /\|/ },
                     },
                     {
-                        pattern: /((?:\r\n?|\n)[ \t]*(?:> )*> ):{3,}[ \t]*$/,
+                        pattern: /((?:\r\n|\r(?!\n)|\n)[ \t]*(?:> )*> ):{3,}[ \t]*$/,
                         lookbehind: true,
                         inside: { 'punctuation': /:{3,}/ },
                     },
@@ -4983,7 +4983,7 @@ const carveBlocks = (() => {
         // A description's `: ` marker holds them too; a term above it is no
         // paragraph (carve-grammars#859).
         const widths = quoteMarkerWidths;
-        widths.push([2, '(?<=(?<![^\\r\\n])::? [^\\r\\n]*(?:\\r\\n?|\\n))(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?([ \\t]*): ']);
+        widths.push([2, '(?<=(?<![^\\r\\n])::? [^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n))(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?([ \\t]*): ']);
         const byWidth = {};
         for (const form of markerCodeForms) (byWidth[form[1]] = byWidth[form[1]] || []).push(form[0]);
         for (const width of Object.keys(byWidth)) {
@@ -4995,7 +4995,7 @@ const carveBlocks = (() => {
             if (!source.startsWith(head)) throw new Error('quote fence rule changed shape');
             return {
                 pattern: RegExp('(?<=' + marker + ')'
-                    + source.slice(head.length).split('(?:\\r\\n?|\\n)[ \\t]*\\2').join('(?:\\r\\n?|\\n)\\1 {' + width + '}[ \\t]*\\2'), 'm'),
+                    + source.slice(head.length).split('(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*\\2').join('(?:\\r\\n|\\r(?!\\n)|\\n)\\1 {' + width + '}[ \\t]*\\2'), 'm'),
                 greedy: true,
                 inside: rule.inside,
             };
@@ -5003,11 +5003,11 @@ const carveBlocks = (() => {
         quote.splice(1, 0, ...behindMarker(quote[0]), ...behindMarker(quote[1]));
         // An unclosed code fence ends with the quote (carve-grammars#859). It
         // comes after the blocks whose payload may hold a fence line.
-        const closer = '(?:\\r\\n?|\\n)[ \\t]*\\1 \\2\\3*[ \\t]*$(?![^\\r\\n])';
+        const closer = '(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*\\1 \\2\\3*[ \\t]*$(?![^\\r\\n])';
         if (!quote[0].pattern.source.endsWith(closer)) throw new Error('quote fence rule changed shape');
         // At column 0 only: an indented quote line's host is not in view.
         const unclosed = {
-            pattern: RegExp(quote[0].pattern.source.slice(0, -closer.length).replace(/\*\?$/, '*') + '(?![^\\r\\n])(?!(?:\\r\\n?|\\n)[ \\t]*\\1(?: [^\\r\\n]*|\\r)?(?![^\\r\\n]))', 'm'),
+            pattern: RegExp(quote[0].pattern.source.slice(0, -closer.length).replace(/\*\?$/, '*') + '(?![^\\r\\n])(?!(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*\\1(?: [^\\r\\n]*|\\r)?(?![^\\r\\n]))', 'm'),
             greedy: true,
             inside: quote[0].inside,
         };
@@ -5028,8 +5028,8 @@ const carveBlocks = (() => {
         // Quoted lines only: an unquoted line after a quote may be a lazy line
         // or a sibling item of a `+`-attached quote, which no pattern can tell.
         const lead = '[ \\t]*>(?!\\2 >)(?: >)* [ \\t]*';
-        const line = '(?:\\r\\n?|\\n)' + lead + '(?!' + breaks + ')[^ \\t\\r\\n>][^\\r\\n]*';
-        const markerLine = '(?:\\r\\n?|\\n)' + lead + '(?=' + marker + '|\\^(?:[ \\t]|$))[^\\r\\n]*';
+        const line = '(?:\\r\\n|\\r(?!\\n)|\\n)' + lead + '(?!' + breaks + ')[^ \\t\\r\\n>][^\\r\\n]*';
+        const markerLine = '(?:\\r\\n|\\r(?!\\n)|\\n)' + lead + '(?=' + marker + '|\\^(?:[ \\t]|$))[^\\r\\n]*';
         const quote = Prism.languages.carve.blockquote;
         quote.splice(quote.length - 1, 0, {
             pattern: RegExp('^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?([ \\t]*)>((?: >)*) [ \\t]*(?!' + opener + ')[^ \\t\\r\\n>][^\\r\\n]*'
@@ -5058,7 +5058,7 @@ const carveBlocks = (() => {
                 + '(?:(?!(?<=[ \\t])%%)[^\\r\\n`\\\\]|\\\\[^\\r\\n]|(?<!`)(`{1,16})(?!`)(?:[^\\r\\n`]|(?!(?<!`)\\3(?!`))`)*(?<!`)\\3(?!`))*?'
                 + '(?<!`)(`{1,16})(?!`)' + notCloser + '*CONT(?:' + notCloser + '|CONT)*?'
                 + '(?:(?<!`)\\4(?!`)[^\\r\\n]*|$(?![^\\r\\n])(?!CONT))').split('CONT').join(
-                '(?:\\r\\n?|\\n)' + indent + '[ \\t]*>(?!\\2 >)(?: >)* [ \\t]*(?!' + breaks + (item ? '|' + marker : '') + ')(?=[^ \\t\\r\\n>])'), 'm'),
+                '(?:\\r\\n|\\r(?!\\n)|\\n)' + indent + '[ \\t]*>(?!\\2 >)(?: >)* [ \\t]*(?!' + breaks + (item ? '|' + marker : '') + ')(?=[^ \\t\\r\\n>])'), 'm'),
             // An item line's span stays in its own string: greedy, every match
             // here re-runs the earlier rules over the rest of the document.
             greedy: !item || start[0] !== '^',
@@ -5097,7 +5097,7 @@ const carveBlocks = (() => {
         }, {
             pattern: RegExp('^(?<![^\\r\\n])(?=[ \\t]*(?:>[ \\t]?)+[ \\t]*\\+[^\\r\\n]*\\|[ \\t]*$(?![^\\r\\n]))'
                 + '(?<=(?<![^\\r\\n])[^\\r\\n>]*((?:>[ \\t]?)+)(?:' + plusListMarker + ' +)*(?!' + plusRowSeparator + ')' + plusRowLine + ')'
-                + '[ \\t]*\\1[ \\t]*' + plusRowTail + '(?:(?:\\r\\n?|\\n)[ \\t]*\\1[ \\t]*' + plusRowTail + ')*', 'm'),
+                + '[ \\t]*\\1[ \\t]*' + plusRowTail + '(?:(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*\\1[ \\t]*' + plusRowTail + ')*', 'm'),
             greedy: true,
             inside: {
                 'punctuation': quotePrefix,
@@ -5339,8 +5339,8 @@ if (Prism?.languages.carve) {
     {
         const unterminated = grammar.comment.find((rule) => rule.pattern.source === '^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*%{3,}[^\\r\\n]*$(?![^\\r\\n])');
         // A run under a marker line that opened one closes that comment instead.
-        unterminated.pattern = RegExp('^(?<![^\\r\\n])(?=\\uFEFF?%%%)(?<!^(?<![^\\r\\n])[ \\t]*(?:[-*+]|[0-9]+[.)]|:|\\[\\^[^\\]\\r\\n]+\\]:|(?:> ?)+)[ \\t]+%{3,}[ \\t]*(?:\\r\\n?|\\n))(?:(?<![\\s\\S])\\uFEFF)?(%{3,})(?!%)[^\\r\\n]*'
-            + '(?![\\s\\S]*?(?:\\r\\n?|\\n)[ \\t]*\\1%*[ \\t]*$(?![^\\r\\n]))(?:(?:\\r\\n|\\n|\\r(?!\\n))(?![ \\t]*:{3,}[ \\t]*$)[^\\r\\n]*)*'
+        unterminated.pattern = RegExp('^(?<![^\\r\\n])(?=\\uFEFF?%%%)(?<!^(?<![^\\r\\n])[ \\t]*(?:[-*+]|[0-9]+[.)]|:|\\[\\^[^\\]\\r\\n]+\\]:|(?:> ?)+)[ \\t]+%{3,}[ \\t]*(?:\\r\\n|\\r(?!\\n)|\\n))(?:(?<![\\s\\S])\\uFEFF)?(%{3,})(?!%)[^\\r\\n]*'
+            + '(?![\\s\\S]*?(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*\\1%*[ \\t]*$(?![^\\r\\n]))(?:(?:\\r\\n|\\n|\\r(?!\\n))(?![ \\t]*:{3,}[ \\t]*$)[^\\r\\n]*)*'
             + '|' + unterminated.pattern.source, 'm');
     }
 
@@ -5355,7 +5355,7 @@ if (Prism?.languages.carve) {
     const titleLine = /[^\r\n]*/y;
     // A heading is a label: it holds every line below it indented past its
     // marker by column, up to a blank line or an interrupter (C2-B-154, C2-B-234).
-    const labelLine = /(\r\n?|\n)[^\r\n]*/y;
+    const labelLine = /(\r\n|\r(?!\n)|\n)[^\r\n]*/y;
     titlePattern.exec = function (source) {
         const { headings, textLines } = blockScan(source);
         for (let n = firstAtOrAfter(headings, this.lastIndex); n < headings.length; n++) {
@@ -5382,7 +5382,7 @@ if (Prism?.languages.carve) {
         pattern: titlePattern,
         inside: {
             // A comment-only line inside the heading's lines.
-            'comment-line': { pattern: /((?:\r\n?|\n)[ \t]*)%%(?!%)[^\r\n]*/, lookbehind: true, alias: 'comment' },
+            'comment-line': { pattern: /((?:\r\n|\r(?!\n)|\n)[ \t]*)%%(?!%)[^\r\n]*/, lookbehind: true, alias: 'comment' },
             ...grammar.title.inside,
             punctuation: /^(?<![^\r\n])\uFEFF?(?:#{1,6}|={1,6})/,
         },
@@ -5799,8 +5799,8 @@ if (Prism?.languages.carve) {
     // opener inside a fence or a div body as their own content.
     {
         const carve = Prism.languages.carve;
-        const attributes = String.raw`(?:\{[^{}\r\n]*\}[ \t]*)+(?:\r\n?|\n)`;
-        const later = String.raw`(?<![^\r\n])(?=---)(?<=(?:^|\r\n?|\n)[ \t]*(?:\r\n?|\n)(?:${attributes})*|^\uFEFF?(?:${attributes})+)`;
+        const attributes = String.raw`(?:\{[^{}\r\n]*\}[ \t]*)+(?:\r\n|\r(?!\n)|\n)`;
+        const later = String.raw`(?<![^\r\n])(?=---)(?<=(?:^|\r\n|\r(?!\n)|\n)[ \t]*(?:\r\n|\r(?!\n)|\n)(?:${attributes})*|^\uFEFF?(?:${attributes})+)`;
         const lineOne = String.raw`^(?<![^\r\n])\uFEFF?`;
         const metadata = carve['front-matter'].map((rule) => {
             const source = rule.pattern.source;
@@ -6018,7 +6018,7 @@ if (Prism?.languages.carve) {
             'forced-underline', 'forced-strike', 'underline', 'strike', 'highlight', 'superscript', 'subscript', 'inline-footnote',
             'inserted', 'deleted']);
         // A comment on an earlier line of a form that closes later stays inside it.
-        const lineComment = { pattern: /((?:\r\n?|\n)[ \t>]*|[ \t])%%[^\r\n]*/, lookbehind: true, alias: 'comment' };
+        const lineComment = { pattern: /((?:\r\n|\r(?!\n)|\n)[ \t>]*|[ \t])%%[^\r\n]*/, lookbehind: true, alias: 'comment' };
         const withLineComment = (set) => {
             if ('line-comment' in set) return;
             const entries = Object.entries(set);
@@ -6400,7 +6400,7 @@ if (Prism?.languages.carve) {
     Object.assign(carve, left);
     // One quote rule reads a text line of `quotedText` with the lines above it, unless the first of
     // them is such a line too. What it then does not take is read right behind it.
-    const at = carve.blockquote.findIndex(({ pattern }) => pattern.source.includes('{0,64}?(?:\\r\\n?|\\n)[ \\t]*>(?!\\2 >)'));
+    const at = carve.blockquote.findIndex(({ pattern }) => pattern.source.includes('{0,64}?(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*>(?!\\2 >)'));
     const quotedText = carve['lazy-line'][1];
     const { pattern } = leaving(carve.blockquote[at], claimsOf([quotedText]));
     carve['lazy-line'] = carve['lazy-line'].map((rule) => leaving(rule, rule === quotedText ? claimsOf([{ pattern }]) : belowEntry));
