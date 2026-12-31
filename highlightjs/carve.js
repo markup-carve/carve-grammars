@@ -761,13 +761,15 @@ function brokenBlockReader(item) {
  * engine's block pass (C2-B-008 to C2-B-058, C2-B-240 to C2-B-252). The result holds the offset
  * of each marker that opens an item, of its attribute block and of its task box.
  */
-function blockScanner(attributeBlock, isIncludeLine) {
+function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     const ATTRIBUTES = '(?:' + attributeBlock + ')*';
     const CONTENT = '(?=[ \\t]*[^ \\t])';
     const LABEL = '(?=[^\\]]*[^ \\t\\]])(?:[^\\[\\]\\\\]|\\\\.)*\\]: ';
     const TITLE = '(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\')';
     // U+2028 is a character of its line.
     const shape = (source) => new RegExp(source, 'sy');
+    const ATTRIBUTE_BLOCK = shape(attributeBlock);
+    const isBrokenBlock = brokenBlockReader(attributePart);
     const BULLET = shape('([-*])(' + ATTRIBUTES + ') ' + CONTENT);
     const ORDERED = shape('([0-9]{1,9}|[A-Za-z]'
         + '|(?=[ivxlcdm]{2,9}[.)])m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})'
@@ -1223,7 +1225,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // The offset behind the bracket that closes the one at `from`, or -1.
         labelEnd(from) {
             const lastRuns = this.lastRuns(this.line);
-            const parts = /\\.?|`+|\{[%#]|[[\]]/g;
+            const parts = /\\.?|`+|\{[%#]?|[[\]]/g;
             const ends = {};
             parts.lastIndex = from;
             let depth = 0;
@@ -1235,7 +1237,11 @@ function blockScanner(attributeBlock, isIncludeLine) {
                     else if (lastRuns.get(found.length) > part.index) code = found.length;
                 } else if (code > 0) {
                     if (found.length > 1) parts.lastIndex--;
+                } else if (found[0] === '{' && !isBrokenBlock(this.line, part.index) && this.test(ATTRIBUTE_BLOCK, part.index)) {
+                    // C2-I-043: a valid attribute block comes first, and what it holds is no bracket or comment.
+                    parts.lastIndex = ATTRIBUTE_BLOCK.lastIndex;
                 } else if (found[0] === '{') {
+                    if (found.length === 1) continue;
                     // A bracket in a braced comment is none (C2-I-025).
                     const closer = found[1] + '}';
                     ends[closer] ??= this.line.lastIndexOf(closer);
@@ -3813,7 +3819,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         if (definition !== -1) return 'boundary';
         return kind === 'note' ? 'text' : kind;
     };
-    const blockScan = blockScanner(ATTRIBUTE_BLOCKS, (line) => shared.isInclude(line));
+    const blockScan = blockScanner(ATTRIBUTE_BLOCKS, ATTRIBUTE_PART, (line) => shared.isInclude(line));
     shared.blockScan = blockScan;
     // Whether the line goes on with the text above it, or its marker opens no item.
     const markerIsParagraphText = (m) => {

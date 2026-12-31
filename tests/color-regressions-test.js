@@ -8,7 +8,7 @@ import Prism from 'prismjs';
 globalThis.Prism = Prism;
 const require = createRequire(import.meta.url);
 for (const language of ['toml', 'yaml', 'json']) require(`prismjs/components/prism-${language}`);
-const { engines } = await import('./lib/scopes.js');
+const { engines, growth } = await import('./lib/scopes.js');
 
 let checks = 0;
 // The text of `source` whose scope has `scope`, a line break and other text between two parts shown as one blank.
@@ -90,5 +90,21 @@ check(/table-boundary/, [
     [':: t\n: - [>] | a |\n', '<td>a</td>', '| |'],
     ['- [>] > | a |\n', '<blockquote><table>', '| |'],
 ]);
+
+// C2-I-043: a valid attribute block in a label is no comment, so its image takes the caption and the heading below is one.
+check(/title\.important|important|section/, [
+    ['![{#id}](dest "#}")\n^ cap\n# h\n', '<h1>h</h1>', '# h'],
+    ['![{#a b="c" }](dest "#}")\n^ cap\n# h\n', '<h1>h</h1>', '# h'],
+    ['![{t="{#"}](dest "#}")\n^ cap\n# h\n', '<h1>h</h1>', '# h'],
+    ['![{#id} {# ] #}](dest)\n^ cap\n# h\n', '<h1>h</h1>', '# h'],
+    ['![{#id=}](dest "#}")\n^ cap\n# h\n', '^ cap# h</p>', ''],
+]);
+for (const name of ['prism', 'highlightjs']) {
+    for (const unit of ['{#a=', '{a=', '{#a ', '{#a="b" ', '{#id}']) {
+        const ratio = growth(name, (size) => `![${unit.repeat(size)}](u)\n`, 300);
+        assert.ok(ratio < 5, `${name}: ${unit} grows ${ratio.toFixed(1)} times faster than the text`);
+        checks++;
+    }
+}
 
 console.log(`color-regressions: ${checks} checks passed`);
