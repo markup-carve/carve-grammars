@@ -5611,12 +5611,6 @@ function isolateResumeMatchers(mode) {
         }
         return { end };
     };
-    // Whether the run at `at` opens a code span that closes behind text of its paragraph.
-    const opensCodeSpan = (input, at) => {
-        const [text, run] = /^(`*)[^]*/.exec(input.slice(at, at + 4096));
-        const span = run && RegExp('^' + run + '(?:[^`\\n]|\\n(?![ \\t]*(?:\\r?\\n|`{3}))|(?!(?<!`)' + run + '(?!`))`)*(?<!`)' + run + '(?!`)');
-        return run !== '' && span.test(text);
-    };
     const documentFence = (m, at) => {
         const run = fenceRunAt(m, at);
         return run?.depth === 0 && !run.inItem;
@@ -5634,10 +5628,6 @@ function isolateResumeMatchers(mode) {
         'on:begin': (m, resp) => {
             const at = m.index + m[0].search(/[`~%]/);
             const run = containerFenceRun(m, at, quoted) ?? (onMarkerLine ? markerLineFenceRun(m.input, at) : null);
-            if (!run && onMarkerLine && opensCodeSpan(m.input, at)) {
-                resp.ignoreMatch();
-                return;
-            }
             const comment = m.input.charAt(at) === '%';
             m.rule.scope = run ? (comment ? 'comment' : 'code') : (comment ? 'comment' : quoted || onMarkerLine ? undefined : 'keyword');
             resp.data.fenceEnd = run ? run.end : -1;
