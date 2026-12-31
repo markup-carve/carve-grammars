@@ -63,6 +63,8 @@ for (const source of [
     `-{k="civil. x"} ${F}\n  *strong*\n  ${F}\n\n# After`,
     `xiv. ${F}\n     *strong*\n     ${F}\n\n# After`,
 ]) isCode(source);
+// Only the mark at the start of the document is no column.
+assert.equal(scopeAt('highlightjs', `-{k="\uFEFF"} a. ${F}js\n         *strong*`, '*strong*'), 'strong');
 // An open fence ends with its item.
 for (const marker of ['a.', '-{.x}']) {
     const source = `${marker} ${F}\n   *code*\n\n*strong*\n`;
@@ -74,6 +76,16 @@ for (const word of ['civil', 'iiii', 'ic']) {
     const source = `${word}. ${F}js\n   *strong*\n`;
     assert.ok(has(parse(source), 'strong'), source);
     assert.equal(scopeAt('highlightjs', source, '*strong*'), 'strong', source);
+}
+// Its run may open a code span, which ends at the paragraph's end at the latest.
+for (const [source, type] of [
+    [`civil. ${F}js\n   *strong* here${F}`, 'code'],
+    [`  text\na. ${F}js\n   *strong* here${F} x`, 'code'],
+    [`civil. ${F}js\n   *strong*\n\nx${F}`, 'strong'],
+    [`civil. ${F}js\n   *strong*\n   ${F}\n   x${F}`, 'strong'],
+]) {
+    assert.equal(has(parse(source), 'strong'), type === 'strong', source);
+    assert.match(scopeAt('highlightjs', source, '*strong*'), RegExp(type), source);
 }
 // Under paragraph text the marker opens no item, so the line opens no fence.
 assert.equal(scopeAt('highlightjs', `  text\na. ${F}js\n   *strong*\n   x`, '*strong*'), 'strong');
