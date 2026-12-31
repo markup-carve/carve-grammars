@@ -236,8 +236,8 @@ function crlfLineEnds(grammar) {
  * C2-B-172, C2-B-173: a `^` cell joins the cell above it in the same table head
  * or body, unless a `<` joined that one to its neighbor. The reader returns the
  * row of the line at `start`, or null. Its `joined` holds the offsets of the marks
- * that join and its `pipes` those that start or end a cell. `rowsOf` gives the line
- * starts of the rows in a text. Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ * that join and its `pipes` those that start or end a cell. `rowsOf` gives the rows
+ * in a text by their line starts. Keep this function identical in prism/carve.js and highlightjs/carve.js.
  */
 function spanRowReader(rowsOf) {
     const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
@@ -774,7 +774,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
             this.comments = new Set();
             this.definitions = new Set();
             this.headings = [];
-            this.rows = new Set();
+            // The line starts of the table rows, each with the offset of its first pipe.
+            this.rows = new Map();
             this.stack = [{ kind: 'document', column: 0, content: 0, style: '' }];
             // The open paragraph, label, fence, table or definition.
             this.leaf = null;
@@ -943,7 +944,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             const owned = matched === this.stack.length;
             if (this.leaf.kind === 'table') {
                 if (this.atEnd() || !owned || !this.isRow()) return false;
-                this.rows.add(this.start);
+                this.rows.set(this.start, this.start + this.pos);
                 return true;
             }
             if (owned || this.closesComment()) {
@@ -1315,7 +1316,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 return { kind: 'term', column };
             }
             if (this.closesRow('|')) {
-                this.rows.add(this.start);
+                this.rows.set(this.start, this.start + this.pos);
                 return { kind: 'table' };
             }
             if (this.test(ATTRIBUTE_LINE)) {

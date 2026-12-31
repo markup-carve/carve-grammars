@@ -161,7 +161,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
             this.comments = new Set();
             this.definitions = new Set();
             this.headings = [];
-            this.rows = new Set();
+            // The line starts of the table rows, each with the offset of its first pipe.
+            this.rows = new Map();
             this.stack = [{ kind: 'document', column: 0, content: 0, style: '' }];
             // The open paragraph, label, fence, table or definition.
             this.leaf = null;
@@ -330,7 +331,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             const owned = matched === this.stack.length;
             if (this.leaf.kind === 'table') {
                 if (this.atEnd() || !owned || !this.isRow()) return false;
-                this.rows.add(this.start);
+                this.rows.set(this.start, this.start + this.pos);
                 return true;
             }
             if (owned || this.closesComment()) {
@@ -702,7 +703,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 return { kind: 'term', column };
             }
             if (this.closesRow('|')) {
-                this.rows.add(this.start);
+                this.rows.set(this.start, this.start + this.pos);
                 return { kind: 'table' };
             }
             if (this.test(ATTRIBUTE_LINE)) {
@@ -6481,8 +6482,8 @@ if (Prism?.languages.carve) {
  * C2-B-172, C2-B-173: a `^` cell joins the cell above it in the same table head
  * or body, unless a `<` joined that one to its neighbor. The reader returns the
  * row of the line at `start`, or null. Its `joined` holds the offsets of the marks
- * that join and its `pipes` those that start or end a cell. `rowsOf` gives the line
- * starts of the rows in a text. Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ * that join and its `pipes` those that start or end a cell. `rowsOf` gives the rows
+ * in a text by their line starts. Keep this function identical in prism/carve.js and highlightjs/carve.js.
  */
 function spanRowReader(rowsOf) {
     const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
@@ -6646,6 +6647,38 @@ if (Prism?.languages.carve) {
         });
         visit(env.tokens);
     });
+}
+
+// A row on the line of a list marker (C2-B-166), read from its first pipe as one at the start of a line is.
+if (Prism?.languages.carve) {
+    const { carve } = Prism.languages;
+    const { table } = carve;
+    const { blockScan, firstAtOrAfter } = carveBlocks;
+    const row = RegExp(table.pattern.source.replace(/^.*?(?=\\\|)/, ''), 'my');
+    const pattern = /(?:)/g;
+    pattern.exec = function (source) {
+        const scan = blockScan(source);
+        scan.markerRows ??= [...scan.rows].filter(([start, pipe]) => /[^\uFEFF \t|+]/.test(source.slice(start, pipe)) && !source.slice(start, pipe).includes('>')).map(([, pipe]) => pipe);
+        for (let n = firstAtOrAfter(scan.markerRows, this.lastIndex); n < scan.markerRows.length; n++) {
+            row.lastIndex = scan.markerRows[n];
+            const match = row.exec(source);
+            if (match) {
+                this.lastIndex = row.lastIndex;
+                return match;
+            }
+        }
+        this.lastIndex = 0;
+        return null;
+    };
+    const rules = [table, { ...table, pattern }];
+    const seen = new Set();
+    const visit = (set) => {
+        if (!set || typeof set !== 'object' || seen.has(set)) return;
+        seen.add(set);
+        Object.values(set).flat().forEach((rule) => visit(rule?.inside));
+        if (set.table === table) set.table = rules;
+    };
+    visit(carve);
 }
 
 // The span that starts first is the code span, whatever the length of its run. As two rules,
