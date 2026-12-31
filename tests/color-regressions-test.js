@@ -52,4 +52,19 @@ check(/code/, [
     ['# a `b\n  %% note\n  c` d\n', 'a `bc` d', ''],
 ], ['prism']);
 
+// C2-I-025: a backtick in an editorial comment is text, but a pipe in code still ends no cell.
+for (const [scope, texts] of [
+    [/comment/, ['{# stray ` #}', '{# a `|` #}', '{# a `` #}', '{# a ` #}', '{# `a #}']],
+    [/code/, ['`code`', '', '`x`', '', '`c* d`']],
+]) {
+    const cells = [
+        ['| {# stray ` #} and `code` |\n', ' and <code>code</code></td>'],
+        ['| {# a `|` #} b | c |\n', ' b</td><td>c</td>'],
+        ['> | {# a `` #} `x` | c |\n', ' <code>x</code></td><td>c</td>'],
+        ['| {# a ` #} b ` c | d |\n', ' b ` c</td><td>d</td>'],
+        ['- | {# `a #} *b `c* d` |\n', ' *b <code>c* d</code></td>'],
+    ];
+    check(scope, cells.map((cell, i) => [...cell, texts[i]]));
+}
+
 console.log(`color-regressions: ${checks} checks passed`);

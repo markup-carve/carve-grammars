@@ -5720,12 +5720,15 @@ function blockScanner(attributeBlock, isIncludeLine) {
         const unclosed = new Set();
         let at = from;
         let closes = false;
-        for (; at < source.length && source[at] !== '\n' && !(inCell && source[at] === '|'); at++) {
+        // The end of the code span at `at`. A comment closes in one, but its pipe ends no cell.
+        let code = from;
+        for (; at < source.length && source[at] !== '\n' && !(inCell && source[at] === '|' && at >= code); at++) {
             if (inCell && source[at] === '\\') {
                 if (!/./.test(source[at + 1] ?? '')) break;
                 at++;
-            } else if (inCell && source[at] === '`') {
-                at = codeEnd(source, at, unclosed) - 1;
+            } else if (inCell && source[at] === '`' && at >= code) {
+                code = codeEnd(source, at, unclosed);
+                if (delimiter !== '#') at = code - 1;
             } else if (source[at] === delimiter && (braced ? source[at + 1] === '}' : /\S/.test(source[at - 1]))) {
                 closes = true;
                 break;
