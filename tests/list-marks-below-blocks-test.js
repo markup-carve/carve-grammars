@@ -122,6 +122,7 @@ for (const info of ['', 'js']) {
     check(`> b\n> > ${F}${info}\n> > x\n> > ${F}\n> ⟦*ls*⟧`, 'strong');
 }
 check(`> b\n> > ${F}\n> > x\n\n⟦*ls*⟧`, 'strong');
+isText('::: note\n> q\n> ⟦#⟧ r\n:::', 'heading');
 
 // C2-B-243: comment lines at any indent stand between a `+` and its block.
 check('> x\n+\n  %% note\n⟦-⟧ last', 'marker');
@@ -224,6 +225,14 @@ const SOURCES = {
     'images with nested parentheses': (size) => `![a](${'(b'.repeat(size * 25)}${')'.repeat(size * 25)})\n^ cap\n`,
     'open images on a line': (size) => '![a]('.repeat(size * 25),
     'open code in quoted notes': (size) => '[^1]: > `abc\n  last` x\n\n'.repeat(size),
+    'items in descriptions': (size) => ':: t\n: - d\n\nx\n\n'.repeat(size * 3),
+    'headings in descriptions': (size) => ':: t\n: # h\n\nx\n\n'.repeat(size * 3),
+    'items in descriptions in items': (size) => '- a\n\n  :: t\n  : - d\n\n'.repeat(size * 3),
+    'items below quoted text': (size) => '> q\n> - b\n\n'.repeat(size * 3),
+    'items below quoted text in a div': (size) => `::: n\n${'> q\n> - b\n\n'.repeat(size * 3)}`,
+    'items below quoted text in open divs': (size) => '::: n\n> q\n> - b\n\n'.repeat(size * 3),
+    'fences below quoted text': (size) => `> q\n> > ${F}\n> > *b*\n> > ${F}\n\n`.repeat(size * 3),
+    'code in a quoted text line': (size) => `\`a\`\n> > ${F}\n> > *b*\n> > ${F}\n> c `.repeat(size * 3),
     'open fences in descriptions': (size) => `:: t\n: - ${F}\n`.repeat(size * 6),
 };
 for (const [name, make] of Object.entries(SOURCES)) {

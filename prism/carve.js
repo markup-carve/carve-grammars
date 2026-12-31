@@ -2003,7 +2003,7 @@ const carveBlocks = (() => {
                 return null;
             }
             var stop = found.index + found[0].length;
-            var entry = lastEntry && lastEntry.text === text ? lastEntry : null;
+            var entry = carveBlocks.lastEntry && carveBlocks.lastEntry.text === text ? carveBlocks.lastEntry : null;
             var to = entry && entry.termEnds.get(entry.base + text.indexOf('::', found.index));
             if (to !== undefined && to !== null && to - entry.base > stop) stop = to - entry.base;
             var match = [text.slice(found.index, stop)];
@@ -2538,7 +2538,7 @@ const carveBlocks = (() => {
                 match.index = start;
                 match.input = text;
                 this.lastIndex = end;
-                lastEntry = { text: match[0], base: start, markers: lines.markers, termEnds: lines.termEnds };
+                carveBlocks.lastEntry = { text: match[0], base: start, markers: lines.markers, termEnds: lines.termEnds };
                 return match;
             }
             this.lastIndex = 0;
@@ -2596,7 +2596,7 @@ const carveBlocks = (() => {
     }
     // The entry definitionListLineMatcher returned last, which Prism tokenizes
     // right away: its markers, with the entry's offset in the whole text.
-    var lastEntry = null;
+    carveBlocks.lastEntry = null;
 
     /**
      * The description markers of the entry being tokenized: `lead` (regex
@@ -2611,7 +2611,7 @@ const carveBlocks = (() => {
         var matcher = /(?:)/g;
         var shape = RegExp('(' + lead + '):(?!:) +', 'y');
         matcher.exec = function (text) {
-            var entry = lastEntry && lastEntry.text === text ? lastEntry : null;
+            var entry = carveBlocks.lastEntry && carveBlocks.lastEntry.text === text ? carveBlocks.lastEntry : null;
             var at = this.lastIndex;
             while (entry && at < text.length) {
                 var lineStart = at === 0 || /[\r\n]/.test(text.charAt(at - 1)) ? at : null;
@@ -5867,7 +5867,7 @@ if (Prism?.languages.carve) {
         };
         return gated;
     }
-    // Retries a rule's match one character on while `reject` refuses it.
+    // Retries a rule's match one character on while `reject` refuses it, or from the offset that it returns.
     const gateRule = (rule, reject) => {
         const pattern = rule.pattern;
         const plain = !Object.hasOwn(pattern, 'exec');
@@ -5878,8 +5878,9 @@ if (Prism?.languages.carve) {
             let match;
             while ((match = (plain ? RegExp.prototype.exec : pattern.exec).call(runner, source))) {
                 const start = match.index + (rule.lookbehind && match[1] ? match[1].length : 0);
-                if (!reject(source, start, match.index + match[0].length)) break;
-                runner.lastIndex = match.index + 1;
+                const refused = reject(source, start, match.index + match[0].length);
+                if (!refused) break;
+                runner.lastIndex = typeof refused === 'number' ? refused : match.index + 1;
             }
             if (!plain) this.lastIndex = pattern.lastIndex;
             return match;
@@ -5938,7 +5939,8 @@ if (Prism?.languages.carve) {
         });
     };
     for (const rule of carveBlocks.codeLines) {
-        gateRule(rule, (source, start, end) => source.startsWith('{=', end) || leavesText(source, start, end) || !passesTextQuote(source, start, end, true));
+        // The closer of a span that another rule reads opens none.
+        gateRule(rule, (source, start, end) => leavesText(source, start, end) || ((source.startsWith('{=', end) || !passesTextQuote(source, start, end, true)) && end));
         // Most texts hold no such `>`: they are left at once, not span by span.
         const { exec } = rule.pattern;
         rule.pattern.exec = function (source) {
@@ -6082,7 +6084,7 @@ if (Prism?.languages.carve) {
                     const [from, to] = codeAt(source, match.index + match[0].length);
                     if (from < match.index) continue;
                     if (to !== -1) match[0] = source.slice(match.index, lineEndAfter(source, to));
-                    quoted = { text: match[0], length: end - match.index };
+                    carveBlocks.quoted = { text: match[0], length: end - match.index };
                     this.lastIndex = match.index + match[0].length;
                     return match;
                 }
@@ -6092,12 +6094,12 @@ if (Prism?.languages.carve) {
             return pattern;
         };
         // Prism tokenizes a match right after its rule finds it.
-        let quoted = { text: '', length: 0 };
+        carveBlocks.quoted = { text: '', length: 0 };
         const quotedMark = /(?:)/g;
         quotedMark.exec = function (source) {
-            if (this.lastIndex > 0 || source !== quoted.text) return null;
-            this.lastIndex = quoted.length;
-            return Object.assign([source.slice(0, quoted.length)], { index: 0, input: source });
+            if (this.lastIndex > 0 || source !== carveBlocks.quoted.text) return null;
+            this.lastIndex = carveBlocks.quoted.length;
+            return Object.assign([source.slice(0, carveBlocks.quoted.length)], { index: 0, input: source });
         };
         // The code over several lines that starts last before `at`, if it ends behind it.
         const codeAt = (source, at) => {
@@ -6318,6 +6320,80 @@ if (Prism?.languages.carve) {
         Object.assign(set, Object.fromEntries(entries));
     };
     visit(carve);
+}
+
+// Prism reads the whole text again for each token that a later rule takes back. So the
+// rules here leave alone what a later rule of their set is known to match.
+if (Prism?.languages.carve) {
+    const { blockScan, firstAtOrAfter } = carveBlocks;
+    // The ranges that the rules match in a text, in order.
+    const claimsOf = (rules) => {
+        const scans = new WeakMap();
+        const patterns = rules.map(({ pattern }) => (Object.hasOwn(pattern, 'exec') ? pattern : RegExp(pattern.source, pattern.flags.replace('g', '') + 'g')));
+        return (source) => {
+            const scan = blockScan(source);
+            if (!scans.has(scan)) {
+                const { lastEntry, quoted } = carveBlocks;
+                const ranges = [];
+                for (const pattern of patterns) {
+                    pattern.lastIndex = 0;
+                    for (let match; (match = pattern.exec(source));) {
+                        ranges.push([match.index, match.index + match[0].length]);
+                        if (match[0] === '') pattern.lastIndex++;
+                    }
+                }
+                Object.assign(carveBlocks, { lastEntry, quoted });
+                ranges.sort(([a], [b]) => a - b);
+                scans.set(scan, { starts: ranges.map(([start]) => start), ends: ranges.map(([, end]) => end) });
+            }
+            return scans.get(scan);
+        };
+    };
+    const leaving = (rule, claims) => {
+        const inner = Object.hasOwn(rule.pattern, 'exec') ? rule.pattern : RegExp(rule.pattern.source, rule.pattern.flags.replace('g', '') + 'g');
+        const pattern = RegExp(inner.source, inner.flags);
+        pattern.exec = function (source) {
+            inner.lastIndex = this.lastIndex;
+            let match;
+            while ((match = inner.exec(source))) {
+                const { starts, ends } = claims(source);
+                const end = ends[firstAtOrAfter(starts, match.index + 1) - 1];
+                if (!(end > match.index)) break;
+                inner.lastIndex = end;
+            }
+            this.lastIndex = inner.lastIndex;
+            return match;
+        };
+        return { ...rule, pattern };
+    };
+    const { carve } = Prism.languages;
+    const rulesOf = (entry) => [].concat(entry);
+    const entries = claimsOf(rulesOf(carve['definition-list']).slice(0, 1));
+    const lines = claimsOf(carve['lazy-line']);
+    const left = {
+        title: rulesOf(carve.title).map((rule) => leaving(rule, entries)),
+        'item-marker': rulesOf(carve['item-marker']).map((rule) => leaving(rule, entries)),
+        'code-lines': carve['code-lines'].map((rule) => leaving(rule, lines)),
+    };
+    const seen = new Set();
+    const visit = (set) => {
+        if (!set || typeof set !== 'object' || seen.has(set)) return;
+        seen.add(set);
+        for (const entry of Object.values(set)) {
+            for (const rule of rulesOf(entry)) if (rule && typeof rule === 'object' && rule.inside) visit(rule.inside);
+        }
+        if (!('definition-list' in set)) return;
+        for (const name of ['title', 'item-marker']) if (set[name] === carve[name] && set !== carve) set[name] = left[name];
+    };
+    visit(carve);
+    Object.assign(carve, left);
+    // One quote rule reads a text line of `quotedText` with the lines above it, unless the first of
+    // them is such a line too. What it then does not take is read right behind it.
+    const at = carve.blockquote.findIndex(({ pattern }) => pattern.source.includes('{0,64}?(?:\\r\\n?|\\n)[ \\t]*>(?!\\2 >)'));
+    const quotedText = carve['lazy-line'][1];
+    const { pattern } = leaving(carve.blockquote[at], claimsOf([quotedText]));
+    carve['lazy-line'] = carve['lazy-line'].map((rule) => (rule === quotedText ? leaving(quotedText, claimsOf([{ pattern }])) : rule));
+    carve.blockquote.splice(at + 1, 0, { ...quotedText, alias: 'lazy-line' });
 }
 
 if (Prism?.languages.carve) {
