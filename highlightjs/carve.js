@@ -690,6 +690,8 @@ function isolateResumeMatchers(mode) {
 }
 
 /*
+ * Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ *
  * WHICH LIST MARKERS OPEN AN ITEM, AND WHERE EACH FENCE ENDS. Both turn on every open
  * container above it, so the document is read once, forward, with a container stack as in the
  * engine's block pass (C2-B-008 to C2-B-058, C2-B-240 to C2-B-252). The result holds the offset
@@ -748,6 +750,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             this.fences = [];
             this.textLines = new Set();
             this.definitions = new Set();
+            this.headings = [];
             this.stack = [{ kind: 'document', column: 0, content: 0, style: '' }];
             // The open paragraph, label, fence, table or definition.
             this.leaf = null;
@@ -798,7 +801,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, definitions: this.definitions };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, definitions: this.definitions, headings: this.headings };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -1189,7 +1192,10 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // The block at the cursor, or null for one that holds no further line.
         openLeaf() {
             const column = this.indent();
-            if (this.test(HEADING)) return { kind: 'heading', column };
+            if (this.test(HEADING)) {
+                this.headings.push(this.start + this.pos);
+                return { kind: 'heading', column };
+            }
             const code = this.test(CODE_FENCE);
             if (code) return { kind: 'code', char: '`', length: code[1].length, column, raw: /^`+ ?=/.test(code[0]), run: this.openRun('`') };
             const comment = this.test(COMMENT_FENCE);
