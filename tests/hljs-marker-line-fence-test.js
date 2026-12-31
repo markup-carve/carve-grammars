@@ -77,8 +77,8 @@ for (const word of ['civil', 'iiii', 'ic']) {
     assert.ok(has(parse(source), 'strong'), source);
     assert.equal(scopeAt('highlightjs', source, '*strong*'), 'strong', source);
 }
-// Known limit: a code span over several lines that starts there is not read, and its text keeps the inline colors.
-assert.equal(scopeAt('highlightjs', `civil. ${F}js\n   *strong* here${F}`, '*strong*'), 'strong');
+// The run there may open a code span over several lines.
+assert.match(scopeAt('highlightjs', `civil. ${F}js\n   *strong* here${F}`, '*strong*'), /^code/);
 // Under paragraph text the marker opens no item, so the line opens no fence.
 assert.equal(scopeAt('highlightjs', `  text\na. ${F}js\n   *strong*\n   x`, '*strong*'), 'strong');
 
