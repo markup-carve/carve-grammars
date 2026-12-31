@@ -720,6 +720,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 if (div.captioned) this.captionDepth = this.stack.length;
                 return null;
             }
+            if (this.stack.length > MAX_DEPTH) return { kind: 'paragraph', lines: 1, captioned: false };
             if (sign === '|') return { kind: 'verse', char: ':', length, column: 0, comment: 0, stanza: false };
             this.stack.push({ kind: 'div', length, column: 0, content: 0, captioned: sign === '>' || this.test(FIGURE) !== null });
             return null;

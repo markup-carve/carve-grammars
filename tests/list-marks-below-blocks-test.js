@@ -123,6 +123,9 @@ for (const info of ['', 'js']) {
 }
 check(`> b\n> > ${F}\n> > x\n\n⟦*ls*⟧`, 'strong');
 isText('::: note\n> q\n> ⟦#⟧ r\n:::', 'heading');
+// The engine opens 200 divs; a further opener is text, and so is a heading marker below it.
+isText(`${'::: n\n'.repeat(200)}::: n\n⟦#⟧ b`, 'heading');
+check(`${'::: n\n'.repeat(199)}::: n\n⟦#⟧ b`, 'heading');
 
 // C2-B-243: comment lines at any indent stand between a `+` and its block.
 check('> x\n+\n  %% note\n⟦-⟧ last', 'marker');
@@ -233,6 +236,7 @@ const SOURCES = {
     'items below quoted text in open divs': (size) => '::: n\n> q\n> - b\n\n'.repeat(size * 3),
     'fences below quoted text': (size) => `> q\n> > ${F}\n> > *b*\n> > ${F}\n\n`.repeat(size * 3),
     'code in a quoted text line': (size) => `\`a\`\n> > ${F}\n> > *b*\n> > ${F}\n> c `.repeat(size * 3),
+    'open divs': (size) => '::: n\nb\n\n'.repeat(size * 30),
     'open fences in descriptions': (size) => `:: t\n: - ${F}\n`.repeat(size * 6),
 };
 for (const [name, make] of Object.entries(SOURCES)) {
