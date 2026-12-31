@@ -4,6 +4,10 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- The TextMate grammars highlight a line of repeated unclosed `*` and `{%` openers quickly, such as `a *b {% a *b {%`. About 200 characters could block an editor for 11 seconds. The colors are unchanged, except that a closing `*` or `%}` behind 32 or more lone `*` or unclosed `{%` on its line may not be found. A `*` in a closed comment does not count, nor does one in inline code where the code is skipped, unless an unmatched `{%`, `{#`, `%}` or `#}` stands in front of it. (#1251)
+
 ## [0.2.10] - 2026-12-31
 
 The Prism, highlight.js, TextMate and Shiki grammars color headings, list markers, tables, includes and code fences closer to how the engines read them, and no longer slow down on crafted lines. The Tiptap kit saves more edits and pastes, and Shift+Enter adds a line break in a table cell.
@@ -12,7 +16,6 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 
 - The Prism, highlight.js and TextMate grammars highlight a line with many single-letter or Roman numeral list markers quickly. A short crafted line could hang the highlight.js and Prism grammars. Which markers are matched is unchanged. (#1193, #1194)
 - The TextMate grammars keep the scopes of a quoted line with about twenty or more such markers. The regex engine gave up on the line before and left it uncolored. (#1194)
-- The TextMate grammars highlight a line of repeated unclosed `*` and `{%` openers quickly, such as `a *b {% a *b {%`. About 200 characters could block an editor for 11 seconds. The colors are unchanged, except that a closing `*` or `%}` behind 32 or more lone `*` or unclosed `{%` on its line may not be found. A `*` in a closed comment does not count, nor does one in inline code where the code is skipped, unless an unmatched `{%`, `{#`, `%}` or `#}` stands in front of it. (#1251)
 - Prism and highlight.js color a heading directly below an attribute line, a caption, a definition term, a div fence, a link definition or an include, and highlight.js colors `= Heading` inside a div. (#1219)
 - Prism: with CRLF line ends, CSV and TSV fences, line blocks, code blocks in list items and unclosed comments no longer end between the CR and the LF, which browsers showed as an extra blank line. (#1219)
 - Prism and highlight.js color a table row with a line comment behind its closing pipe (`| a | b | %% note`). All three grammars color an alignment mark with an attribute or text glued to it, and leave a line without a real closing pipe plain. (#1213)
@@ -43,7 +46,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - Prism colors a quoted heading written with `=`, as in `> = Heading`. (#1244)
 - `themes/carve-code.css` styles the marks that the highlight.js GitHub themes and the Prism themes leave plain: links, images, extensions and the `:` of a description for highlight.js, and letter list markers, inline code and `{_underline_}` for Prism. (#1244)
 - highlight.js colors a blank footnote key as text, as in `[^ ]: d` or a `[^` at the end of a line with a CRLF line end. (#1239)
-- highlight.js: the first document on a page is colored with about a third to a fifth of the work. It could block a browser tab for several seconds. The colors are unchanged. (#1247)
+- highlight.js: the first document on a page is colored with about a quarter to 40% of the work. It could block a browser tab for several seconds. The colors are unchanged. (#1247)
 - `require` of `highlightjs/carve.js` and `highlightjs/delimited.js` returns the language. It returned an empty object in Node. (#1208)
 - Shiki: a lone carriage return no longer shifts the blank lines, and `lineOptionsTransformer` leaves the empty line behind the final line feed without a number or highlight. (#1208)
 - Several Graphviz or D2 diagrams rendered at the same time share one renderer, a second D2 call with several diagrams finishes, and a failed load is tried again on the next call. (#1208)
@@ -64,7 +67,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - Tiptap kit: content pasted with formatting is no longer read for Carve marks, so a `*` in it stays a character. Plain text and source copied from VS Code still are. (#1203)
 - Tiptap kit: Backspace and Delete at the edge of a tab panel or footnote no longer merge it with the next one. Confirming a tab name without a change keeps its links and formatting, and `---` typed at the start of a title or term stays text. (#1203)
 - Tiptap kit: an address pasted over part of a link that the host's `isAllowedUri` denies is pasted as text, and pasting over part of a link with an id no longer leaves two links with that id. (#1204)
-- Tiptap kit: a new `src` or `title` on a reference image, and text typed into a code fence that was loaded empty, are saved. A new size on an image with `Width` or `HEIGHT` replaces it, and clearing the title of a link removes it. (#1210, #1212)
+- Tiptap kit: a new `src` or `title` on a reference image, and text typed into a code fence that was loaded empty, are saved. A new size on an image with `Width` or `HEIGHT` replaces it, and clearing the title of a link removes it. (#1210, #1255, #1212)
 - Tiptap kit: the editor's own HTML keeps a link title, image title or alt text such as `001` or `true`, and blank lines in a code block, raw block, comment or frontmatter. (#1209, #1210, #1212)
 - Tiptap kit: a frontmatter quick field changes only its own value, also for YAML lists, flow lists and quoted text over several lines, JSON numbers, TOML multiline strings and quoted keys. The fields are disabled where no such line fits. (#1203, #1209, #1212)
 - Tiptap kit: the quick fields and the buttons of tab sets and code groups follow `setEditable()`. (#1209)
@@ -78,6 +81,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - Tiptap kit: Shift+Enter in a table cell adds a line break, and `setHardBreak` does the same. A save writes it as a continuation row. Both were refused before. (#1230, markup-carve/carve#8724)
 - Tiptap kit: a CSV or TSV table whose cell holds a line feed is saved as a pipe table with a line break there. The line feed became a space before. (#1230)
 - highlight.js highlights plain text, code fences and nested lists with less work. (#1236, #1237)
+- Tested against Carve 0.2.4 and carve-js 0.2.4. (#1240)
 
 ## [0.2.9] - 2026-12-19
 

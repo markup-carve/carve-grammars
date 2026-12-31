@@ -9,7 +9,7 @@ const PLAIN = {
     prism: {
         'the text inside a block; its marks have their own tokens': [
             'blockquote', 'lazy-line', 'definition-list', 'table', 'table-continuation', 'div', 'line-block', 'figure-group', 'front-matter',
-            'code-block', 'code-block-in-container', 'code-block-on-marker-line', 'code-block-unclosed',
+            'code-block', 'code-block-in-container', 'code-block-on-marker-line', 'code-block-unclosed', 'code-block-unclosed-indented',
             'metadata-block', 'div-delimiter', 'snippet-definition', 'snippet-value', 'snippet-use-blocks',
         ],
         'text that only looks like a mark': ['attributes-unattached', 'invalid-metadata', 'operator-text', 'escaped-operator-text', 'escaped-bracket-literal', 'escape', 'glued-delimiter'],
