@@ -212,47 +212,54 @@ export function truth(source) {
 /** Whether a character with the scope class `got` is right. `quoted` is judged apart from the kind. */
 const same = (want, got) => want === got || (want === 'info' && got === 'fence') || (want === 'fence' && got === 'info');
 
-/** The judgements of one grammar, per character: null (not judged), '' (right) or what is wrong. */
-export function judge(expected, scope) {
-    return expected.kinds.map((want, i) => {
-        if (want === null) return null;
+/**
+ * The judgements of one grammar on two axes, per character: null (not judged), '' (right) or what is wrong.
+ * `block` is the kind of block mark or content. `quote` is whether the character lies in a quote; it is also judged
+ * on characters inside a quote whose kind is unknown, such as the attributes behind a list marker.
+ */
+export function judge(expected, scope, source) {
+    const block = [];
+    const quote = [];
+    for (let i = 0; i < source.length; i++) {
+        const want = expected.kinds[i];
         const got = classOf(scope[i]);
-        const wrong = [];
-        if (!same(want, got.kind)) wrong.push(got.kind);
-        if (!expected.free[i] && expected.quoted[i] !== Boolean(got.quoted)) wrong.push(got.quoted ? 'quoted' : 'unquoted');
-        return wrong.join(' ');
-    });
+        block.push(want === null ? null : same(want, got.kind) ? '' : got.kind);
+        const known = !/\s/.test(source[i]) && !expected.free[i] && (want !== null || expected.quoted[i]);
+        quote.push(!known ? null : expected.quoted[i] === Boolean(got.quoted) ? '' : got.quoted ? 'quoted' : 'unquoted');
+    }
+    return { block, quote };
 }
 
-/** The judgements of all grammars for one source, and the ranges that 0.2.9 has right and another grammar wrong. */
+/** The judgements of all grammars for one source, and the ranges of a line that 0.2.9 and main judge differently. */
 export function compare(source) {
     const expected = truth(source);
     const scope = {};
     const verdict = {};
     for (const name of Object.keys(GRAMMARS)) {
         scope[name] = scope[twin[name]] ?? scopes(name, source);
-        verdict[name] = verdict[twin[name]] ?? judge(expected, scope[name]);
+        verdict[name] = verdict[twin[name]] ?? judge(expected, scope[name], source);
     }
     const ranges = [];
-    let unjudged = 0;
-    linesOf(source).forEach(({ start, text }, number) => {
-        for (let i = 0; i < text.length; i++) {
-            const at = start + i;
-            const row = (offset) => `${expected.kinds[offset]}|${verdict['0.2.9'][offset]}|${verdict['0.2.10'][offset]}|${verdict.main[offset]}`;
-            if (expected.kinds[at] === null || (verdict['0.2.9'][at] === verdict.main[at])) {
-                if (scope['0.2.9'][at] !== scope.main[at] && !/\s/.test(text[i])) unjudged++;
-                continue;
+    const covered = new Set();
+    const lines = linesOf(source);
+    for (const axis of ['block', 'quote']) {
+        const [old, mid, main] = ['0.2.9', '0.2.10', 'main'].map((name) => verdict[name][axis]);
+        const want = (at) => (axis === 'block' ? expected.kinds[at] : expected.quoted[at] ? 'in quote' : 'not in quote');
+        const key = (at) => `${want(at)}|${old[at]}|${mid[at]}|${main[at]}`;
+        lines.forEach(({ start, text }, number) => {
+            for (let i = 0; i < text.length; i++) {
+                const at = start + i;
+                if (old[at] === null || old[at] === main[at]) continue;
+                let end = i + 1;
+                while (end < text.length && key(start + end) === key(at)) end++;
+                for (let k = i; k < end; k++) covered.add(start + k);
+                ranges.push({ axis, line: number + 1, from: i + 1, to: end, text: text.slice(i, end), want: want(at), old: old[at], mid: mid[at], main: main[at] });
+                i = end - 1;
             }
-            const key = row(at);
-            let end = i + 1;
-            while (end < text.length && row(start + end) === key) end++;
-            ranges.push({
-                line: number + 1, from: i + 1, to: end, text: text.slice(i, end), want: expected.kinds[at],
-                old: verdict['0.2.9'][at], mid: verdict['0.2.10'][at], main: verdict.main[at],
-            });
-            i = end - 1;
-        }
-    });
-    const right = Object.fromEntries(Object.entries(verdict).map(([name, list]) => [name, !list.some(Boolean)]));
+        });
+    }
+    let unjudged = 0;
+    for (let i = 0; i < source.length; i++) if (scope['0.2.9'][i] !== scope.main[i] && !covered.has(i) && !/\s/.test(source[i])) unjudged++;
+    const right = Object.fromEntries(Object.entries(verdict).map(([name, { block, quote }]) => [name, !block.some(Boolean) && !quote.some(Boolean)]));
     return { ranges, right, unjudged, scope, expected, verdict };
 }

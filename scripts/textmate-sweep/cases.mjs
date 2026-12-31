@@ -12,12 +12,10 @@ const keysFor = (path) => {
     if (path.includes('spec/0.2/data/line-shapes')) return ['text'];
     if (path.includes('bug-replay/inputs')) return ['text'];
     if (path.includes('upgrade-replay/pack')) return ['source'];
-    if (path.includes('01-assertions')) return ['input'];
     return [];
 };
 
-const labelFor = (path) => path.includes('bug-replay') ? 'bug-replay' : path.includes('upgrade-replay') ? 'upgrade-replay'
-    : path.includes('01-assertions') ? 'compat-01' : 'spec';
+const labelFor = (path) => path.includes('bug-replay') ? 'bug-replay' : path.includes('upgrade-replay') ? 'upgrade-replay' : 'spec';
 
 function* files(folder) {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {

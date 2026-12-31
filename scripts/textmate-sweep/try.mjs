@@ -7,7 +7,7 @@ for (const { start, text } of linesOf(source)) {
     console.log(JSON.stringify(text));
     const row = (i) => [expected.kinds[i] + (expected.quoted[i] ? '+quoted' : ''), ...Object.keys(scope).map((name) => {
         const got = classOf(scope[name][i]);
-        return `${name}: ${got.kind}${got.quoted}${verdict[name][i] ? ' WRONG' : ''}`;
+        return `${name}: ${got.kind}${got.quoted}${verdict[name].block[i] || verdict[name].quote[i] ? ' WRONG' : ''}`;
     })].join('  ');
     for (let i = 0; i < text.length;) {
         let end = i + 1;
