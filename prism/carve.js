@@ -5865,14 +5865,16 @@ if (Prism?.languages.carve) {
     Prism.languages.carve = {
         'plus-attach': plusAttach,
         'region-marker': region,
+        // Ahead of the greedy comment rule, so a heading spans a comment-only
+        // line (C2-B-154); its own inside scopes the comment.
+        'title': grammar.title,
+        // The rule of a comment behind text reads its line from the start.
+        'comment': grammar.comment,
         'letter-list-marker': [
             { pattern: new RegExp(lineStart + letterMarker + letterTask, 'gm'), greedy: true, alias: 'bullet', inside: { constant: grammar.list[0].inside.constant } },
             // Behind another one on its line.
             { pattern: new RegExp('^(?<![\\s\\S]) +' + letterMarker + letterTask), alias: 'bullet', inside: { constant: grammar.list[0].inside.constant } },
         ],
-        // Ahead of the greedy comment rule, so a heading spans a comment-only
-        // line (C2-B-154); its own inside scopes the comment.
-        'title': grammar.title,
         ...grammar,
     };
     // A typed opener after line 1 opens a top-level metadata block when a blank
