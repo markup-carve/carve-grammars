@@ -99,6 +99,45 @@ check('{k="a #b" c=d#e}\n{$v}: a\n⟦#⟧ h', 'heading');
 check('{$v a={b}: x\n⟦#⟧ h', 'heading');
 check('{$v :abcdefghi}: x\n⟦#⟧ h', 'heading');
 
+// Lines of the paragraph above them, whatever a quote or an item would open there.
+isText('- > abc\n  > ⟦#⟧ last', 'heading');
+isText('- > abc\n  > ⟦=⟧ last', 'heading');
+isText(':: t\n: > abc\n  > ⟦#⟧ last', 'heading');
+check('- > abc\n\n  > ⟦#⟧ last', 'heading');
+
+// A quoted line of a note or description goes on with its code.
+check('[^1]: > ⟦`⟧abc\n  last` x', 'code');
+check('[^1]: > `abc\n  ⟦l⟧ast` x', 'code');
+check(':: t\n: > `abc\n  ⟦l⟧ast` x', 'code');
+check('> `abc\n⟦%%⟧ c\nlast` x', 'comment');
+isText('[^1]: > `abc\n\n  ⟦l⟧ast` x', 'code');
+check('[^1]: > `abc\n- ⟦l⟧ast` x', 'code');
+
+// C2-B-243: comment lines at any indent stand between a `+` and its block.
+check('> x\n+\n  %% note\n⟦-⟧ last', 'marker');
+check('> x\n+\n\t%% a\n%% b\n⟦-⟧ last', 'marker');
+check('- x\n+\n     %% note\n⟦#⟧ last', 'heading');
+isText('- +\n  %% note\n⟦#⟧ last', 'heading');
+
+// C2-B-147: only the option `code` lets an include take a caption.
+isText('{{ "x @code" }}\n^ caption\n⟦#⟧ h', 'heading');
+isText('{{ x @a:"p @code" }}\n^ caption\n⟦#⟧ h', 'heading');
+isText("{{ x @a:'p @code' }}\n^ caption\n⟦#⟧ h", 'heading');
+check('{{ x @code }}\n^ caption\n⟦#⟧ h', 'heading');
+check('{{ "x" @a:"b" @code }}\n^ caption\n⟦#⟧ h', 'heading');
+
+// An item below an attached term is no more of the term.
+check('- +\n:: term\n    ⟦-⟧ last', 'marker');
+check('- +\n:: term\n    ⟦1.⟧ last', 'marker');
+
+// A paragraph of one image takes a caption.
+check('![a](a(b(c)d)e)\n^ cap\n⟦#⟧ h', 'heading');
+check('![a](b\\)c)\n^ cap\n⟦#⟧ h', 'heading');
+check('![a](b "t(")\n^ cap\n⟦#⟧ h', 'heading');
+check('![a [b] `]`](b){.x}\n^ cap\n⟦#⟧ h', 'heading');
+isText('![a](a(b)\n^ cap\n⟦#⟧ h', 'heading');
+isText('![a](b) ![c](d)\n^ cap\n⟦#⟧ h', 'heading');
+
 const MARKERS = ['-', '*', '1.', '1)', 'a.', 'a)', 'A.', 'i.', 'I.', '- -', '- 1.', 'a. -'];
 const CONTAINERS = {
     '': (lines) => lines,
@@ -153,6 +192,10 @@ const SOURCES = {
     'descriptions with fences': (size) => `:: t\n: ${F}\n  *s*\n  ${F}\n`.repeat(size),
     'quote markers in a text line': (size) => `text\n${'> '.repeat(size * 25)}abc`,
     'short runs in an open fence': (size) => `${F}\`\n${`${F}\n`.repeat(size * 25)}`,
+    'comments between a plus and its block': (size) => `> x\n+\n${'  %% note\n'.repeat(size * 5)}- last\n\n`.repeat(5),
+    'images with nested parentheses': (size) => `![a](${'(b'.repeat(size * 25)}${')'.repeat(size * 25)})\n^ cap\n`,
+    'open images on a line': (size) => '![a]('.repeat(size * 25),
+    'open code in quoted notes': (size) => '[^1]: > `abc\n  last` x\n\n'.repeat(size),
     'open fences in descriptions': (size) => `:: t\n: - ${F}\n`.repeat(size * 6),
 };
 for (const [name, make] of Object.entries(SOURCES)) {
@@ -160,5 +203,23 @@ for (const [name, make] of Object.entries(SOURCES)) {
         const ratio = growth(engine, make, 40);
         assert.ok(ratio < 5, `${engine}: ${name} grows by ${ratio.toFixed(1)} per character`);
     }
+}
+
+// A search for the next line break stays in the span that asks, not in the text behind it.
+{
+    const { indexOf } = String.prototype;
+    const source = '`x` $`y` !`z` '.repeat(500) + 'word '.repeat(2000);
+    let searched = 0;
+    String.prototype.indexOf = function (text, from = 0) {
+        const found = indexOf.call(this, text, from);
+        if (text === '\n') searched += (found === -1 ? this.length : found) - from;
+        return found;
+    };
+    try {
+        engines.prism(source);
+    } finally {
+        String.prototype.indexOf = indexOf;
+    }
+    assert.ok(searched < source.length * 50, `prism searched ${searched} characters for line breaks in ${source.length}`);
 }
 console.log(`${checked} item, fence and heading checks passed`);

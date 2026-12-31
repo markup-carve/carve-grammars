@@ -737,7 +737,11 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const SNIPPET_USE = shape('\\{\\{ +\\$[A-Za-z0-9_-]+ +\\}\\}[ \\t]*$');
     const METADATA = shape('--- ?[A-Za-z0-9]*[ \\t]*$');
     const TYPED_METADATA = shape('--- ?[A-Za-z0-9]+[ \\t]*$');
-    const IMAGE = shape('!\\[.*\\](?:\\([^()]*(?:\\([^()]*\\)[^()]*)*\\)|\\[[^\\]]*\\])' + ATTRIBUTES + '[ \\t]*$');
+    const IMAGE_START = shape('!(?=\\[)');
+    const IMAGE_REFERENCE = shape('\\[[^\\]]*\\]');
+    const IMAGE_TITLE = shape(' ' + TITLE + ' *\\)');
+    const INCLUDE_PATH = /^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/;
+    const QUOTED_VALUES = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
     const DISPLAY_MATH = shape('\\$\\$(`+)(?!`)(?:(?!\\1).)+\\1' + ATTRIBUTES + '[ \\t]*$');
     const ROW_TAIL = shape('( ?' + attributeBlock + ATTRIBUTES + ')?(?:[ \\t]+%%.*|[ \\t]*)$');
     const PLUS_ONLY = shape('\\+[ \\t]*$');
@@ -1128,10 +1132,14 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // C2-B-238: the label ends at its matching bracket, and only attributes stand behind it.
         isLeafExtension() {
             const name = this.test(LEAF_NAME);
-            if (!name) return false;
+            const end = name ? this.labelEnd(this.pos + name[0].length) : -1;
+            return end !== -1 && this.test(LEAF_TAIL, end) !== null;
+        }
+        // The offset behind the bracket that closes the one at `from`, or -1.
+        labelEnd(from) {
             const lastRuns = this.lastRuns(this.line);
             const parts = /\\.?|`+|[[\]]/g;
-            parts.lastIndex = this.pos + name[0].length;
+            parts.lastIndex = from;
             let depth = 0;
             let code = 0;
             for (let part = parts.exec(this.line); part; part = parts.exec(this.line)) {
@@ -1142,9 +1150,30 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 } else if (code > 0) {
                     if (found.length > 1) parts.lastIndex--;
                 } else if (found === '[') depth++;
-                else if (found === ']' && --depth === 0) return this.test(LEAF_TAIL, part.index + 1) !== null;
+                else if (found === ']' && --depth === 0) return part.index + 1;
             }
-            return false;
+            return -1;
+        }
+        // Whether one image is all the line holds.
+        isImage() {
+            const label = this.test(IMAGE_START) ? this.labelEnd(this.pos + 1) : -1;
+            if (label === -1) return false;
+            const reference = this.test(IMAGE_REFERENCE, label);
+            const end = reference ? label + reference[0].length : this.destinationEnd(label);
+            return end !== -1 && this.test(LEAF_TAIL, end) !== null;
+        }
+        // The offset behind the parenthesis that closes the one at `from`, or -1.
+        destinationEnd(from) {
+            const { line } = this;
+            if (line[from] !== '(') return -1;
+            for (let at = from, depth = 0; at < line.length; at++) {
+                const char = line[at];
+                if (char === '\\') at++;
+                else if (char === '(') depth++;
+                else if (char === ')' && --depth === 0) return at + 1;
+                else if (char === ' ' || char === '\t') return depth === 1 && this.test(IMAGE_TITLE, at) ? IMAGE_TITLE.lastIndex : -1;
+            }
+            return -1;
         }
 
         // C2-B-232.
@@ -1270,7 +1299,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 this.definitions.add(this.start);
                 return definition;
             }
-            return { kind: 'paragraph', lines: 1, captioned: (this.test(IMAGE) ?? this.test(DISPLAY_MATH)) !== null };
+            return { kind: 'paragraph', lines: 1, captioned: this.isImage() || this.test(DISPLAY_MATH) !== null };
         }
         openDefinition() {
             if (!this.idAbove && this.test(SNIPPET)) return null;
@@ -1283,7 +1312,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             const rest = this.line.slice(this.pos);
             if (!rest.startsWith('{{ ') || !isIncludeLine(rest)) return false;
             // C2-B-147: a code include takes a caption.
-            if (/@code(?![\w-])/.test(rest)) this.captionDepth = this.stack.length;
+            if (/@code(?![\w-])/.test(rest.replace(INCLUDE_PATH, '').replace(QUOTED_VALUES, ''))) this.captionDepth = this.stack.length;
             return true;
         }
         // C2-B-125, C2-B-126.
@@ -1307,11 +1336,10 @@ function blockScanner(attributeBlock, isIncludeLine) {
             while (this.next < this.text.length) {
                 this.readLine(this.next);
                 const matched = this.matchLine();
-                if (/^[ \t]/.test(this.line) || this.line === '' || this.test(REGION_MARKER, 0)) break;
-                if (this.test(LINE_COMMENT, 0)) {
-                    if (behindMarker) break;
-                    continue;
-                }
+                // C2-B-243: a comment line at any indent stands between the two.
+                const isComment = this.test(/[ \t]*%%(?!%)/y, 0) !== null;
+                if (isComment && !behindMarker && !this.test(REGION_MARKER, 0)) continue;
+                if (isComment || /^[ \t]/.test(this.line) || this.line === '') break;
                 const item = this.stack.length - 1;
                 attaches = !behindMarker || !(this.test(ATTRIBUTE_LINE, 0) || (matched === item && this.continuesList(this.stack[item - 1])));
                 break;
@@ -6323,6 +6351,17 @@ function blockScanner(attributeBlock, isIncludeLine) {
         BLOCKQUOTE.contains.splice(sink, 0, ...inline);
         const content = BLOCKQUOTE.contains.find((mode) => mode.contains?.some((child) => child.begin?.source === '(?<=[ \\t])%%'));
         content.contains.push(...inline.slice(ONE_LINE_VERBATIM.length + 4));
+        // Code that goes on in lazy lines holds the quote open with it. A comment line keeps its color.
+        const endsLazyText = (input, at) => endsText(input, at) || /^[ \t]*(?:>|%%)/.test(input.slice(at + 1, at + 64));
+        BLOCKQUOTE.contains.push(...[MATH_DISPLAY, MATH_INLINE, LITERAL_INLINE, INLINE_CODE]
+            .map((mode) => ({
+                ...mode,
+                'on:begin': (m, resp) => {
+                    runOpener(endsLazyText)(m, resp);
+                    // In a line that goes on with a text the run may be the closer of one above.
+                    if (!resp.isMatchIgnored && blockScan(m.input).textLines.has(lineStartBefore(m.input, m.index))) resp.ignoreMatch();
+                },
+            })));
         // Rows in a list or quote keep the attributes, tags and symbols their lines have.
         for (const row of [...ROWS_ON_MARKER_LINE, ...ROWS_IN_QUOTE]) {
             row.contains.splice(row.contains.indexOf(CELL_INLINE[0]), 0, RAW_FORMAT, DELIMITED_COMMENT, ATTRIBUTE_EMPTY,
