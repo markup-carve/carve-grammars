@@ -69,10 +69,17 @@ for (const [name, engine] of Object.entries(engines)) {
 }
 
 const oniguruma = await tokenizer(engines.oniguruma);
-for (const unit of units) for (const prefix of ['', '= ']) {
-    const ratio = growth(oniguruma, line(prefix, unit, 6000), line(prefix, unit, 48000), 20) / 8;
-    assert.ok(ratio < 2.5, `oniguruma: ${JSON.stringify(prefix + unit)} took ${ratio.toFixed(2)} times a linear baseline`);
-}
+const measure = (prefix, unit, closer = '') => {
+    const ratio = growth(oniguruma, line(prefix, unit, 3000) + closer, line(prefix, unit, 24000) + closer, 20) / 8;
+    assert.ok(ratio < 2.5, `oniguruma: ${JSON.stringify(prefix + unit)} before ${JSON.stringify(closer)} took ${ratio.toFixed(2)} times a linear baseline`);
+};
+for (const unit of units) for (const prefix of ['', '= ']) measure(prefix, unit);
+// A closer at the very end is what every opener in front of it looks for.
+measure('', 'a *b {% ', 'x*');
+measure('= ', 'a *b {% ', 'x*');
+measure('= ', 'a *b ', 'x*');
+measure('= ', 'a {% ', '%}');
+measure('*a ', '{% b ', 'c*');
 
 const javascript = await tokenizer(engines.javascript);
 for (const unit of units) {
@@ -81,6 +88,8 @@ for (const unit of units) {
 }
 console.log('TextMate unclosed bold openers: linear in Oniguruma, no slower than closed spans in JavaScript');
 
+// Longer than any window a bounded search would use.
+const words = 'b '.repeat(3000);
 // The rules that end those searches leave the scopes as the engine reads the text.
 for (const path of ['textmate/carve.tmLanguage.json', 'textmate/carve.compact.tmLanguage.json']) for (const [name, engine] of Object.entries(engines)) {
     const run = await tokenizer(engine, path);
@@ -103,6 +112,21 @@ for (const path of ['textmate/carve.tmLanguage.json', 'textmate/carve.compact.tm
         ['= a *b c* d *e', 'markup.bold.carve', 'b c'],
         ['= a *b\n  *c* d', 'markup.bold.carve', '\nc'],
         ['![a](u)\n^ a *b {*c*} /d/', 'markup.italic.carve', '\nd'],
-    ]) assert.equal(textIn(source, scope), expected, `${path}, ${name}: ${JSON.stringify(source)} in ${scope}`);
+        // An unclosed comment behind a title's text goes on over the line break, and bold with it.
+        ['= a *b *{% x\ny %} *c* d', 'markup.bold.carve', '\nc'],
+        // `{%}` ends a comment and opens none, so the star behind it is glued to a comment.
+        ['= *a {% {%}* d', 'markup.bold.carve', ''],
+        ['a *b =} {%%% %%%}*c', 'markup.bold.carve', 'b =} {%%% %%%}*c'],
+        // No distance to a closer changes the reading.
+        [`*a {% ${words}c* d\nnext *line*`, 'markup.bold.carve', `a {% ${words}c\nline`],
+        [`*a {% ${words}c* d\nnext *line*`, 'comment', '\n'],
+        [`= *a ${words}c* d *e*`, 'markup.bold.carve', `a ${words}ce`],
+        [`![a](u)\n^ *a ${words}c* d *e*`, 'markup.bold.carve', `\na ${words}ce`],
+        [`= title {% *hidden* ${words} %} end`, 'markup.bold.carve', ''],
+        [`= title {% *hidden* ${words} %} end`, 'comment', `{% *hidden* ${words} %}`],
+        [`*a {% x* ${words} %} c* d`, 'markup.bold.carve', `a {% x* ${words} %} c`],
+        [`*a${' * '.repeat(256)}b*{.x}`, 'meta.attributes', '{.x}'],
+        [`*a${' * '.repeat(3000)}b*{.x}`, 'meta.attributes', '{.x}'],
+    ]) assert.equal(textIn(source, scope), expected, `${path}, ${name}: ${JSON.stringify(source.slice(0, 60))} in ${scope}`);
 }
 console.log('TextMate unclosed bold openers: scopes unchanged');
