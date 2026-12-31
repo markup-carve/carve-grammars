@@ -63,7 +63,7 @@ The Prism, highlight.js, TextMate and Shiki grammars color headings, list marker
 - Tiptap kit: content pasted with formatting is no longer read for Carve marks, so a `*` in it stays a character. Plain text and source copied from VS Code still are. (#1203)
 - Tiptap kit: Backspace and Delete at the edge of a tab panel or footnote no longer merge it with the next one. Confirming a tab name without a change keeps its links and formatting, and `---` typed at the start of a title or term stays text. (#1203)
 - Tiptap kit: an address pasted over part of a link that the host's `isAllowedUri` denies is pasted as text, and pasting over part of a link with an id no longer leaves two links with that id. (#1204)
-- Tiptap kit: a new `src` or `title` on a reference image, and text typed into a code fence that was loaded empty, are saved. A new size on an image with `Width` or `HEIGHT` replaces it, and clearing the title of a link removes it. (#1210, #1212)
+- Tiptap kit: a new `src` or `title` on a reference image, and text typed into a code fence that was loaded empty, are saved. A new size on an image with `Width` or `HEIGHT` replaces it, and clearing the title of a link removes it. (#1210, #1255, #1212)
 - Tiptap kit: the editor's own HTML keeps a link title, image title or alt text such as `001` or `true`, and blank lines in a code block, raw block, comment or frontmatter. (#1209, #1210, #1212)
 - Tiptap kit: a frontmatter quick field changes only its own value, also for YAML lists, flow lists and quoted text over several lines, JSON numbers, TOML multiline strings and quoted keys. The fields are disabled where no such line fits. (#1203, #1209, #1212)
 - Tiptap kit: the quick fields and the buttons of tab sets and code groups follow `setEditable()`. (#1209)
