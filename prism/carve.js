@@ -6314,8 +6314,8 @@ if (Prism?.languages.carve) {
         while (line > 0 && !/[\r\n]/.test(source[line - 1])) line--;
         return !blockScan(source).rows.has(line);
     }));
-    // The rules inside a heading, a term or a note see their own text only.
-    const passesComment = (source, start, end) => /\n[ \t]*(?:>[ \t]+)*%%(?!%)/.test(source.slice(start, end));
+    // The rules inside a heading, a term or a note see their own text only. A `>` there is text (C2-B-024).
+    const passesComment = (source, start, end) => /\n[ \t]*%%(?!%)/.test(source.slice(start, end));
     visitRules(Object.entries(Prism.languages.carve).filter(([name]) => !carveBlocks.METADATA_RULES.has(name)).flatMap(([, rules]) => rules).map(({ inside }) => ({ inside })), new Set(['math', 'literal', 'raw-inline', 'code']),
         (rule) => gateRule(rule, passesComment));
     // Every inline set that reads a tag or emphasis reads an unattached block as one atom first.

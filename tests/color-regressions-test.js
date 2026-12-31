@@ -36,4 +36,20 @@ check(/table class-name/, [
 ], ['prism']);
 check(/table-boundary/, [['---toml\na = [\n  "> | b |",\n]\n---\n\n| x |\n', '<td>x</td>', '| |']], ['prism']);
 
+// C2-B-024: a `>` of a paragraph is text, so no comment line starts behind it. Only a comment line keeps `{%` and a backtick open.
+check(/comment/, [
+    ['x {% a\n> %% note\nb %} c\n', '<p>x  c</p>', '{% a > %% note b %}'],
+    ['- x {% a\n  > %% note\n  b %}\n', '<li>x </li>', '{% a > %% note b %}'],
+    ['x {% a\n%% note\nb %}\n', '<p>x {% ab %}</p>', '%% note'],
+]);
+check(/comment/, [
+    ['> x {% a\n> > %% note\n> b %}\n', '<blockquote><p>x </p></blockquote>', '{% a %% note'],
+    ['> x {% a\n> %% note\n> b %}\n', '<p>x {% ab %}</p>', '%% note'],
+], ['highlightjs']);
+check(/code/, [
+    ['# a `b\n  > %% note\n  c` d\n', '<code>b&gt; %% notec</code>', '`b > %% note c`'],
+    ['- # a `b\n    > %% note\n    c` d\n', '<code>b&gt; %% notec</code>', '`b > %% note c`'],
+    ['# a `b\n  %% note\n  c` d\n', 'a `bc` d', ''],
+], ['prism']);
+
 console.log(`color-regressions: ${checks} checks passed`);

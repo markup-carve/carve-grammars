@@ -2568,6 +2568,14 @@ function blockScanner(attributeBlock, isIncludeLine) {
         const { textLines, comments } = blockScan(input);
         return !textLines.has(at + 1) || comments.has(at + 1);
     };
+    // Whether a comment line stands between the two offsets.
+    const passesComment = (input, from, to) => {
+        const { comments } = blockScan(input);
+        for (let at = input.indexOf('\n', from); at !== -1 && at < to; at = input.indexOf('\n', at + 1)) {
+            if (comments.has(at + 1)) return true;
+        }
+        return false;
+    };
     const endsLine = () => true;
     // A table cell's content ends at its row, unless a continuation row follows.
     const TABLE_ROW_END = /\n(?![ \t]*\+(?:\\.|[^\\\n])*\|[ \t]*$(?![^\r\n]))/my;
@@ -5006,7 +5014,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // Opens only where its closer arrives in the paragraph: an unclosed
         // `{%` is text, so it cannot swallow an enclosing closer
         // (carve-grammars#461). Tempered like CRITIC_COMMENT's guard.
-        begin: /\{%(?=(?:[^%\n]|%(?!\})|\n(?![ \t\r]*\n|[ \t]*(?:>[ \t]+)*%%)){0,4096}%\})/,
+        begin: /\{%(?=(?:[^%\n]|%(?!\})|\n(?![ \t\r]*\n)){0,4096}%\})/,
+        'on:begin': (m, resp) => { if (passesComment(m.input, m.index, m.input.indexOf('%}', m.index + 2))) resp.ignoreMatch(); },
         end: /%\}/,
         relevance: 5,
     };
