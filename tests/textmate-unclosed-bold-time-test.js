@@ -105,9 +105,14 @@ for (const unit of [' *}x ', 'x{*/', '{*[[', '{**}{*', '*}{*{*', '*a*b c* ']) fo
     const ratio = growth(javascript, line('', 'a *b* c ', 3000), line(prefix, unit, 3000), 1);
     assert.ok(ratio < 1, `javascript: ${JSON.stringify(prefix + unit)} took ${ratio.toFixed(2)} times closed spans of the same length`);
 }
-// Inside bold, an unclosed `{*` searches no later one, although a `*}` ends the line.
-const braces = growth(javascript, line('', 'a *b* c ', 1200), `*a ${'{*b '.repeat(300)}*}`, 4);
-assert.ok(braces < 4, `javascript: "{*b " in bold took ${braces.toFixed(2)} times closed spans of the same length`);
+// An unclosed `{*` in front of an empty `{**}` or a closed span is passed over in one search.
+{
+    const empty = growth(oniguruma, '{* %% {**}'.repeat(600), '{* %% {**}'.repeat(4800), 20) / 8;
+    assert.ok(empty < 2.5, `oniguruma: "{* %% {**}" took ${empty.toFixed(2)} times a linear baseline`);
+    const plain = `{*x*}${'a '.repeat(10000)}`;
+    const closed = growth(javascript, plain, '{*b '.repeat(120) + plain, 20);
+    assert.ok(closed < 20, `javascript: "{*b " in front of a closed span took ${closed.toFixed(2)} times the line without it`);
+}
 console.log('TextMate unclosed bold openers: linear in Oniguruma, no slower than closed spans in JavaScript');
 
 // Longer than any window a bounded search would use.
