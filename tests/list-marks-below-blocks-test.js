@@ -113,6 +113,16 @@ check('> `abc\n⟦%%⟧ c\nlast` x', 'comment');
 isText('[^1]: > `abc\n\n  ⟦l⟧ast` x', 'code');
 check('[^1]: > `abc\n- ⟦l⟧ast` x', 'code');
 
+// Fence runs in text are the ends of one code span, whatever quote markers stand on its lines.
+for (const info of ['', 'js']) {
+    check(`> He wrote:\n> > ${F}${info}\n> > ⟦*ls*⟧\n> > ${F}`, 'code');
+    check(`> He wrote:\r\n> > ${F}${info}\r\n> > ⟦*ls*⟧\r\n> > ${F}\r\n`, 'code');
+    check(`> - a\n>   > ${F}${info}\n>   > ⟦*ls*⟧\n>   > ${F}`, 'code');
+    check(`1. a\n\n> b\n> > ${F}${info}\n> > ⟦*ls*⟧\n> > ${F}`, 'code');
+    check(`> b\n> > ${F}${info}\n> > x\n> > ${F}\n> ⟦*ls*⟧`, 'strong');
+}
+check(`> b\n> > ${F}\n> > x\n\n⟦*ls*⟧`, 'strong');
+
 // C2-B-243: comment lines at any indent stand between a `+` and its block.
 check('> x\n+\n  %% note\n⟦-⟧ last', 'marker');
 check('> x\n+\n\t%% a\n%% b\n⟦-⟧ last', 'marker');
@@ -172,6 +182,24 @@ for (const [container, wrap] of Object.entries(CONTAINERS)) {
     }
 }
 assert.ok(checked > 1000, `${checked} checks`);
+
+// The same text again gives the same tokens: no matcher hands out a match that it keeps.
+{
+    const sources = [];
+    JSON.parse(readFileSync(new URL('../spec/spec/0.2/conformance/examples.json', import.meta.url), 'utf8'), (key, value) => {
+        if ((key === 'input' || key === 'source') && typeof value === 'string') sources.push(value);
+        return value;
+    });
+    const page = [...new Set(sources)].slice(0, 400).join('\n\n');
+    assert.ok(page.length > 10000, `${page.length} characters`);
+    for (const source of ['Use `<br>`{=html} for a break and `<hr>`{=html} for a rule.', ...sources, page]) {
+        for (const engine of ['highlightjs', 'prism']) {
+            const first = engines[engine](source);
+            assert.equal(first.length, source.length, `${engine}: ${JSON.stringify(source.slice(0, 200))}`);
+            for (const call of ['second', 'third']) assert.deepEqual(engines[engine](source), first, `${engine}, ${call} call: ${JSON.stringify(source.slice(0, 200))}`);
+        }
+    }
+}
 
 // Both grammars read the blocks with the same function.
 const scanner = (file) => {

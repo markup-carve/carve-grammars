@@ -1739,9 +1739,10 @@ const carveBlocks = (() => {
                 if (memo.found[middle].index < this.lastIndex) low = middle + 1;
                 else high = middle;
             }
-            var match = memo.found[low] || null;
-            this.lastIndex = match ? match.index + match[0].length : 0;
-            return match;
+            var hit = memo.found[low];
+            this.lastIndex = hit ? hit.index + hit[0].length : 0;
+            // A copy: Prism changes the index of the match it gets.
+            return hit ? Object.assign(hit.slice(), { index: hit.index, input: text }) : null;
         };
         return matcher;
     }
@@ -6077,6 +6078,10 @@ if (Prism?.languages.carve) {
                     block.lastIndex = end;
                     if (end === match.index || !block.test(source)) continue;
                     match[0] = lineText(source, match.index);
+                    // As in lazyPattern, code over several lines stays whole.
+                    const [from, to] = codeAt(source, match.index + match[0].length);
+                    if (from < match.index) continue;
+                    if (to !== -1) match[0] = source.slice(match.index, lineEndAfter(source, to));
                     quoted = { text: match[0], length: end - match.index };
                     this.lastIndex = match.index + match[0].length;
                     return match;

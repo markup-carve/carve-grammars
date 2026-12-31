@@ -6359,6 +6359,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
             .map((mode) => ({
                 ...mode,
                 'on:begin': (m, resp) => {
+                    // A fence run in text: the span takes the quote markers on its lines, as a fence does.
+                    if (widthOf(m[0]) > 2) return runOpener(endsText)(m, resp);
                     runOpener(endsLazyText)(m, resp);
                     // In a line that goes on with a text the run may be the closer of one above.
                     if (!resp.isMatchIgnored && blockScan(m.input).textLines.has(lineStartBefore(m.input, m.index))) resp.ignoreMatch();
