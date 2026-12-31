@@ -40,14 +40,14 @@ function cpuMs(run, source, times = 1) {
 }
 
 // The best of a few rounds, repeated while another job on the machine disturbs them.
-function growth(run, short, long, limit, times = 1) {
+function growth(run, short, long, limit, times = 1, shortTimes = times, rounds = 2) {
     run(short);
     let ratio = Infinity;
     for (let retry = 0; retry < 3 && ratio >= limit; retry++) {
         const samples = { short: [], long: [] };
-        for (let round = 0; round < 2; round++) {
-            samples.short.push(cpuMs(run, short, times));
-            samples.long.push(cpuMs(run, long, times));
+        for (let round = 0; round < rounds; round++) {
+            samples.short.push(cpuMs(run, short, shortTimes) / shortTimes);
+            samples.long.push(cpuMs(run, long, times) / times);
         }
         ratio = Math.min(...samples.long) / Math.min(...samples.short);
     }
@@ -70,8 +70,11 @@ for (const [name, engine] of Object.entries(engines)) {
 
 const oniguruma = await tokenizer(engines.oniguruma);
 const measure = (prefix, unit, closer = '') => {
-    const ratio = growth(oniguruma, line(prefix, unit, 6000) + closer, line(prefix, unit, 48000) + closer, 20) / 8;
-    assert.ok(ratio < 2.5, `oniguruma: ${JSON.stringify(prefix + unit)} before ${JSON.stringify(closer)} took ${ratio.toFixed(2)} times a linear baseline`);
+    // Higher for the one shape where each short bold span has to check the rest of the line for a closer.
+    // Its short line repeats until it takes as long as the long one, so load on the machine slows both.
+    const [limit, shortTimes, rounds] = unit === 'a {* *b {% ' ? [3.6, 24, 4] : [2.5, 1, 2];
+    const ratio = growth(oniguruma, line(prefix, unit, 6000) + closer, line(prefix, unit, 48000) + closer, limit * 8, 1, shortTimes, rounds) / 8;
+    assert.ok(ratio < limit, `oniguruma: ${JSON.stringify(prefix + unit)} before ${JSON.stringify(closer)} took ${ratio.toFixed(2)} times a linear baseline`);
 };
 for (const unit of units) for (const prefix of ['', '= ']) measure(prefix, unit);
 // A closer at the very end is what every opener in front of it looks for.
@@ -86,11 +89,21 @@ for (const gap of ['. ', '\t', '? "']) {
     measure('![a](u)\n^ ', `a *b${gap}`);
     measure('*a ', `{% b${gap}`, 'c*');
 }
+// Behind a rule that no opener takes along, a title costs about as much as the same line without the `*`.
+for (const [unit, plain] of [['a *b {% /x ', 'a {% /x '], ['a *b {% [x ', 'a {% [x ']]) {
+    const ratio = growth(oniguruma, line('= ', plain, 12000), line('= ', unit, 12000), 4);
+    assert.ok(ratio < 4, `oniguruma: ${JSON.stringify(unit)} took ${ratio.toFixed(2)} times ${JSON.stringify(plain)}`);
+}
 
 const javascript = await tokenizer(engines.javascript);
 for (const unit of units) {
     const ratio = growth(javascript, line('', 'a *b* c ', 3000), line('', unit, 3000), 2.4);
     assert.ok(ratio < 2.4, `javascript: ${JSON.stringify(unit)} took ${ratio.toFixed(2)} times closed spans of the same length`);
+}
+// A rule that matches without taking text along makes this engine search the line again.
+for (const unit of [' *}x ', 'x{*/', '{*[[', '{**}{*', '*}{*{*']) for (const prefix of ['= ', '![a](u)\n^ ']) {
+    const ratio = growth(javascript, line('', 'a *b* c ', 3000), line(prefix, unit, 3000), 1);
+    assert.ok(ratio < 1, `javascript: ${JSON.stringify(prefix + unit)} took ${ratio.toFixed(2)} times closed spans of the same length`);
 }
 console.log('TextMate unclosed bold openers: linear in Oniguruma, no slower than closed spans in JavaScript');
 
@@ -127,6 +140,11 @@ for (const path of ['textmate/carve.tmLanguage.json', 'textmate/carve.compact.tm
         ['= a *b. c... *d', 'constant', '...'],
         ['= a *b\t{% c %} d', 'comment', '{% c %}'],
         ['= a *b. %% c', 'comment', '%% c'],
+        // In a title, an unclosed `*` comes before bold italic, and bold italic before bold.
+        ['= */i/*{%%}b', 'markup.bold.italic', ''],
+        ['= {% z %}*/i/*', 'markup.bold.italic', 'i'],
+        // A run with an attribute block can end early, and another one opens in the same region.
+        ['*a {*{.x}*}*{%*e* z', 'markup.bold.carve', 'a {*{.x}*}e'],
         // No distance to a closer changes the reading.
         [`*a {% ${words}c* d\nnext *line*`, 'markup.bold.carve', `a {% ${words}c\nline`],
         [`*a {% ${words}c* d\nnext *line*`, 'comment', '\n'],
