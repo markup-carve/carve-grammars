@@ -2402,6 +2402,10 @@ const carveBlocks = (() => {
                 var list = lines.lists[firstAtOrAfter(index.starts, best + 1) - 1];
                 if (list && best < list[1]) limit = list[1];
                 var end = lineEnd(best);
+                // The entry is cut at its first fence, so no line below that is read.
+                var scan = carveBlocks.blockScan(text);
+                if (!scan.fenceStarts) scan.fenceStarts = scan.fences.map(function (run) { return run.at; });
+                var fence = scan.fences[firstAtOrAfter(scan.fenceStarts, best)];
                 // The content column of the run's last marker line: past blank
                 // lines a line indented to it is still that description's.
                 var bodyColumn = -1;
@@ -2410,7 +2414,7 @@ const carveBlocks = (() => {
                     if (marker && lines.markers.has(lineStart + marker[1].length)) bodyColumn = marker[1].length + 1 + marker[2].length;
                 };
                 markerAt(lineStart, end);
-                for (var at = nextLine(end); at < limit;) {
+                for (var at = nextLine(end); at < limit && !(fence && at > fence.at);) {
                     var stop = lineEnd(at);
                     if (lines.termLines.has(at)) {
                         end = stop;
@@ -2438,9 +2442,6 @@ const carveBlocks = (() => {
                     at = nextLine(stop);
                 }
                 // A fence in the entry is a token of its own, a quoted one with its first line.
-                var scan = carveBlocks.blockScan(text);
-                if (!scan.fenceStarts) scan.fenceStarts = scan.fences.map(function (run) { return run.at; });
-                var fence = scan.fences[firstAtOrAfter(scan.fenceStarts, best)];
                 if (fence && fence.at < end) {
                     var fenceLine = text.lastIndexOf('\n', fence.at);
                     end = quoted ? fenceLine : fence.quoted && fence.ch !== '%' ? text.indexOf('>', fenceLine + 1) : fence.at;

@@ -115,6 +115,7 @@ const SOURCES = {
     'quoted fences behind markers': (size) => `> - ${F}\n>   *s*\n>   ${F}\n`.repeat(size),
     'carve fences behind markers': (size) => `- ${F}carve\n  *s*\n  ${F}\n`.repeat(size),
     'descriptions with fences': (size) => `:: t\n: ${F}\n  *s*\n  ${F}\n`.repeat(size),
+    'open fences in descriptions': (size) => `:: t\n: - ${F}\n`.repeat(size * 6),
 };
 for (const [name, make] of Object.entries(SOURCES)) {
     for (const engine of ['highlightjs', 'prism']) {
