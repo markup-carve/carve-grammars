@@ -6108,6 +6108,7 @@ if (Prism?.languages.carve) {
         // Prism tokenizes a match right after its rule finds it.
         carveBlocks.quoted = { text: '', length: 0 };
         const quotedMark = /(?:)/g;
+        quotedMark.readsContext = true;
         quotedMark.exec = function (source) {
             if (this.lastIndex > 0 || source !== carveBlocks.quoted.text) return null;
             this.lastIndex = carveBlocks.quoted.length;
@@ -6642,14 +6643,17 @@ if (Prism?.languages.carve) {
 // When a rule takes back a token of an earlier rule, Prism runs every rule before it again from there,
 // and each that matches nothing near reads the text to its end. So a greedy rule keeps what it found:
 // the first match from an offset is also the first from any offset between the two. The last rules
-// built must be in the grammar by now.
+// built must be in the grammar by now. `Prism.highlight` lets the matches go at its end; after a bare
+// `Prism.tokenize`, each rule holds those of the last texts.
 if (Prism?.languages.carve) {
     const KEPT_TEXTS = 4;
     const SHORT = 512;
+    const lists = [];
     const keepsMatches = (pattern) => {
         const flags = pattern.global ? pattern.flags : pattern.flags + 'g';
         const inner = Object.hasOwn(pattern, 'exec') ? pattern : RegExp(pattern.source, flags);
         const texts = [];
+        lists.push(texts);
         const foundIn = (source) => {
             const at = texts.findIndex((text) => text.source === source);
             const text = at === -1 ? { source, from: [], at: [], matches: [], none: Infinity } : texts[at];
@@ -6658,6 +6662,8 @@ if (Prism?.languages.carve) {
                 texts.unshift(text);
                 texts.length = Math.min(texts.length, KEPT_TEXTS);
             }
+            // An equal string of its own would be compared to its end on every call.
+            text.source = source;
             return text;
         };
         const kept = RegExp(pattern.source, flags);
@@ -6705,14 +6711,18 @@ if (Prism?.languages.carve) {
         for (const rule of Object.values(set).flat()) {
             if (!rule || typeof rule !== 'object' || rule instanceof RegExp || seen.has(rule)) continue;
             seen.add(rule);
-            if (rule.greedy) {
+            if (rule.greedy && !rule.pattern.readsContext) {
                 if (!kept.has(rule.pattern)) kept.set(rule.pattern, keepsMatches(rule.pattern));
                 rule.pattern = kept.get(rule.pattern);
             }
             visit(rule.inside);
         }
     };
-    visit(Prism.languages.carve);
+    const { carve } = Prism.languages;
+    visit(carve);
+    Prism.hooks.add('after-tokenize', (env) => {
+        if (env.grammar === carve) lists.forEach((texts) => texts.splice(0));
+    });
 }
 
 // A lone CR is not a line end (C2-B-010), but `^`, `$` and `.` of a JS regex
