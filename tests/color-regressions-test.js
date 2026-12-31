@@ -67,4 +67,18 @@ for (const [scope, texts] of [
     check(scope, cells.map((cell, i) => [...cell, texts[i]]));
 }
 
+// C2-B-174: no span mark joins over the edge of the head, a body or the foot, and a `<` beside such a `^` joins it.
+check(/table-span/, [
+    ['{footer-rows=1}\n| a | b |\n| ^ | < |\n', '<td colspan="2">^</td>', '<'],
+    ['> {footer-rows=1}\n> | a | b |\n> | ^ | < |\n', '<td colspan="2">^</td>', '<'],
+    ['- {footer-rows=1}\n  | a | b |\n  | ^ | < |\n', '<td colspan="2">^</td>', '<'],
+    ['{footer-rows=2}\n| a | b |\n| c | d |\n%% x\n| ^ | < |\n+ | |\n', '<td rowspan="2">c</td><td>d</td>', '^'],
+    ['{footer-rows=5}\n|= a | b |\n|= a |= b |\n| ^ | < |\n', '<tfoot><tr><th scope="row">a</th><td>b</td></tr><tr><th rowspan="2" scope="row">a</th>', '^'],
+    ['{footer-rows=x}\n| a | b |\n| ^ | < |\n', '<td rowspan="2">a</td>', '^'],
+    ['{footer-rows=1 body-rows}\n|= a |= b |\n|= ^ | < |\n', '<tfoot><tr><th colspan="2" scope="row">^</th></tr></tfoot>', '<'],
+    ['{body-rows="1,1"}\n| a | b |\n| ^ | < |\n', '<td colspan="2">^</td>', '<'],
+    ['{body-rows="1, 2"}\n| a | b |\n| ^ | < |\n', '<td rowspan="2">a</td>', '^'],
+    ['{body-rows="1,0" body-header-rows="0,1"}\n| a | b |\n| ^ | < |\n', '<th colspan="2" scope="row">^</th>', '<'],
+]);
+
 console.log(`color-regressions: ${checks} checks passed`);

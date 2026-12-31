@@ -233,13 +233,13 @@ function crlfLineEnds(grammar) {
 }
 
 /*
- * C2-B-172, C2-B-173: a `^` cell joins the cell above it in the same table head
- * or body, unless a `<` joined that one to its neighbor. The reader returns the
+ * C2-B-172 to C2-B-174: a `^` cell joins the cell above it in the same table head, body
+ * or foot, unless a `<` joined that one to its neighbor. The reader returns the
  * row of the line at `start`, or null. Its `joined` holds the offsets of the marks
- * that join and its `pipes` those that start or end a cell. `rowsOf` gives the rows
- * in a text by their line starts. Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ * that join and its `pipes` those that start or end a cell. `blockScan` gives the rows
+ * of a text and their tables by the line starts. Keep this function identical in prism/carve.js and highlightjs/carve.js.
  */
-function spanRowReader(rowsOf) {
+function spanRowReader(blockScan) {
     const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
     // An unquoted value may hold an opening brace, and it ends at a blank, a quote, a pipe or the closing brace.
     const rowBlock = '\\{(?:"(?:\\\\[^]|[^"\\\\])*"|\'(?:\\\\[^]|[^\'\\\\])*\'|=[^ \\t"\'}|\\\\]*(?=[ \\t"\'}])|[^{}"\'=|])*\\}';
@@ -282,8 +282,8 @@ function spanRowReader(rowsOf) {
             item: items.at(-1)?.index ?? -1, opensItem: items.length > 0, joined: new Set(), open: [],
         };
     };
-    // The number of head rows that the attribute lines above the table declare (C2-B-186, C2-B-210).
-    const headRows = (text, start, quotes) => {
+    // The attributes on the lines above the table.
+    const attributesAbove = (text, start, quotes) => {
         const runs = [];
         let passed = false;
         for (let end = start; end > 0;) {
@@ -294,22 +294,48 @@ function spanRowReader(rowsOf) {
             end = at;
             if (comment.test(line)) continue;
             if (interruptsNone.test(line)) {
-                if (!runs.length) return undefined;
+                if (!runs.length) return [];
                 passed = true;
                 continue;
             }
             const attrs = attributes.exec(line);
             if (passed && attrs) continue;
             if (!attrs || attrs[1].split('>').length !== quotes) {
-                if (!opensBlock.test(line)) return undefined;
+                if (!opensBlock.test(line)) return [];
                 break;
             }
             runs.unshift(line.slice(attrs[1].length + attrs[2].length));
             if (attrs[2]) break;
         }
-        const items = runs.join('').match(/(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s{}"'])+/g) ?? [];
-        const count = /^header-rows(?:=(["']?)(\d*)\1)?$/.exec(items.filter((item) => /^header-rows(?:=|$)/.test(item)).pop() ?? '');
-        return count ? Number(count[2] || 1) : undefined;
+        return runs.join('').match(/(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s{}"'])+/g) ?? [];
+    };
+    const valueOf = (items, key) => items.filter((item) => item === key || item.startsWith(key + '=')).at(-1)?.slice(key.length + 1).replace(/^(["'])(.*)\1$/, '$2');
+    // An empty count is 1 (C2-B-210).
+    const countOf = (value) => (/^\d*$/.test(value ?? 'none') ? Number(value || 1) : undefined);
+    // The rows of each body (C2-B-230), or undefined where a value is invalid.
+    const bodiesOf = (items) => {
+        const [rows, headers, columns] = ['body-rows', 'body-header-rows', 'body-header-cols'].map((key) => valueOf(items, key)?.split(',').map((entry) => entry.trim()));
+        if (!rows || (rows.length === 1 && rows[0] === '')) return rows && !headers?.join('') && !columns?.join('') ? [] : undefined;
+        if (![...rows, ...(headers ?? [])].every((entry) => /^\d+$/.test(entry)) || !(columns ?? []).every((entry) => /^\d*$/.test(entry))) return undefined;
+        if ([headers, columns].some((list) => list && list.length !== rows.length)) return undefined;
+        return rows.map((count, i) => Number(count) + Number(headers?.[i] ?? 0));
+    };
+    const tableAt = (text, start, items) => {
+        const { rows, tables } = blockScan(text);
+        const size = tables.get(start)?.filter((line) => text[rows.get(line)] !== '+').length ?? 0;
+        const footRows = countOf(valueOf(items, 'footer-rows')) ?? 0;
+        return { headRows: countOf(valueOf(items, 'header-rows')), footRows, foot: size - footRows, bodies: bodiesOf(items), ends: null };
+    };
+    // The group of a row below the head: the foot, or the number of its body.
+    const groupBelowHead = (table, index) => {
+        if (!table.ends) {
+            // This row is the first below the head. Bodies that do not fill the rows up to the foot count as one.
+            let end = index;
+            const ends = (table.bodies ?? []).map((count) => (end += count));
+            table.ends = end === Math.max(index, table.foot) ? ends : [];
+        }
+        if (index >= table.foot) return 'foot';
+        return table.ends.filter((end) => end <= index).length;
     };
     const join = (row, above, text, start) => {
         if (above && (above.text || row.opensItem || row.quotes !== above.quotes || row.first <= above.item)) above = null;
@@ -317,24 +343,28 @@ function spanRowReader(rowsOf) {
         if (row.continues) {
             // Without a row above it the line is paragraph text.
             row.text ||= !above;
-            row.head = above?.head;
+            row.group = above?.group;
             row.index = above?.index ?? 0;
-            row.headRows = above?.headRows;
+            row.table = above?.table;
             // Shared with the row above, as a copy per line would grow with the square of the table.
             row.open = above?.open ?? [];
             row.cells.forEach((cell, i) => { row.open[i] ??= true; });
             return;
         }
         row.index = above ? above.index + 1 : 0;
-        row.headRows = above ? above.headRows : row.opensItem ? undefined : headRows(text, start, row.quotes);
+        row.table = above ? above.table : tableAt(text, start, row.opensItem ? [] : attributesAbove(text, start, row.quotes));
         // A mark that joins adds no cell to the row (C2-B-174).
         const joins = ({ content }, i) => (content === '^' && above?.open[i]) || (content === '<' && i > 0);
-        row.head = row.headRows === undefined
-            ? (!above || above.head) && row.cells.some((cell) => cell.header) && row.cells.every((cell, i) => cell.header || joins(cell, i))
-            : row.index < row.headRows;
+        const { headRows, foot, footRows, bodies } = row.table;
+        const inHead = headRows === undefined
+            ? (!above || above.group === 'head') && row.cells.some((cell) => cell.header) && row.cells.every((cell, i) => cell.header || joins(cell, i))
+                // C2-B-187: without a body the head ends above the foot.
+                && !(bodies?.length === 0 && footRows > 0 && foot >= 0 && row.index >= foot)
+            : row.index < headRows;
+        row.group = inHead ? 'head' : groupBelowHead(row.table, row.index);
         row.cells.forEach(({ content, at }, i) => {
             row.open[i] = true;
-            if (content === '^' && above?.open[i] && above.head === row.head) row.joined.add(at);
+            if (content === '^' && above?.open[i] && above.group === row.group) row.joined.add(at);
             else if (content === '<' && i > 0 && !(row.cells[i - 1].content === '^' && row.joined.has(row.cells[i - 1].at))) {
                 row.joined.add(at);
                 row.open[i - 1] = row.open[i] = false;
@@ -360,7 +390,7 @@ function spanRowReader(rowsOf) {
             const line = text.slice(at, end);
             const read = readRow(line, at);
             if (read) {
-                read.text = !rowsOf(text).has(at);
+                read.text = !blockScan(text).rows.has(at);
                 pending.push([at, read]);
             }
             if (at === 0 || read?.opensItem || (!read && !(pending.length && comment.test(line)))) break;
@@ -801,6 +831,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
             this.headings = [];
             // The line starts of the table rows, each with the offset of its first pipe.
             this.rows = new Map();
+            // The same line starts, each with those of all rows of its table.
+            this.tables = new Map();
             this.stack = [{ kind: 'document', column: 0, content: 0, style: '' }];
             // The open paragraph, label, fence, table or definition.
             this.leaf = null;
@@ -854,7 +886,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, definitions: this.definitions, headings: this.headings, rows: this.rows };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -964,12 +996,17 @@ function blockScanner(attributeBlock, isIncludeLine) {
             return false;
         }
 
+        addRow({ lines }) {
+            this.rows.set(this.start, this.start + this.pos);
+            this.tables.set(this.start, lines);
+            lines.push(this.start);
+        }
         // Whether the open fence or table takes the line.
         bodyLine(matched) {
             const owned = matched === this.stack.length;
             if (this.leaf.kind === 'table') {
                 if (this.atEnd() || !owned || !this.isRow()) return false;
-                this.rows.set(this.start, this.start + this.pos);
+                this.addRow(this.leaf);
                 return true;
             }
             if (owned || this.closesComment()) {
@@ -1341,8 +1378,9 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 return { kind: 'term', column };
             }
             if (this.closesRow('|')) {
-                this.rows.set(this.start, this.start + this.pos);
-                return { kind: 'table' };
+                const table = { kind: 'table', lines: [] };
+                this.addRow(table);
+                return table;
             }
             if (this.test(ATTRIBUTE_LINE)) {
                 this.attributesDepth = this.stack.length;
@@ -5287,7 +5325,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
     // A row behind the markers of a quote, an item, a description or a footnote, which belong to the modes before it.
     const ROW_BEHIND_MARKER = '(?=\\|)(?<=' + BLOCK_PREFIX + ')';
-    const readSpanRow = spanRowReader((text) => blockScan(text).rows);
+    const readSpanRow = spanRowReader(blockScan);
     let spanLine = { start: 0, end: -1 };
     const rowAt = (m) => {
         if (m.input !== spanLine.input || m.index < spanLine.start || m.index > spanLine.end) {
