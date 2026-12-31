@@ -776,15 +776,13 @@ function blockScanner(attributeBlock, isIncludeLine) {
         }
     }
 
-    // The last texts read: a fence body is a text of its own inside the document.
+    // The texts used last: the body of a fence is a text of its own, and the document goes on below it.
     const memo = new Map();
     return (text) => {
-        let scan = memo.get(text);
-        if (!scan) {
-            scan = new BlockScan(text).run();
-            memo.set(text, scan);
-            if (memo.size > 4) memo.delete(memo.keys().next().value);
-        }
+        const scan = memo.get(text) ?? new BlockScan(text).run();
+        memo.delete(text);
+        memo.set(text, scan);
+        if (memo.size > 8) memo.delete(memo.keys().next().value);
         return scan;
     };
 }
@@ -2010,10 +2008,7 @@ const carveBlocks = (() => {
      * that frame ends it. One forward pass per input, memoized; a tab in the
      * indentation counts from each frame's column (PART 9 §24 C5).
      * `terms` and `markers` hold the offsets of the `::` and `:`, and `lists`
-     * the [start, end) of each outermost list from its first term. `fences`
-     * holds each fence the walk opened: its run's offset, the end of its last
-     * line, its character, whether it closed, whether a quote marker
-     * stands before it on its line and whether an item may still hold it.
+     * the [start, end) of each outermost list from its first term.
      * Keep this block identical in prism/carve.js and highlightjs/carve.js.
      */
     var definitionListMemo = [];
@@ -2021,7 +2016,7 @@ const carveBlocks = (() => {
         for (var m = 0; m < definitionListMemo.length; m++) {
             if (definitionListMemo[m].text === text) return definitionListMemo[m];
         }
-        var result = { text: text, terms: new Set(), markers: new Set(), termEnds: new Map(), termLines: new Set(), lists: [], fenced: new Set(), fences: [] };
+        var result = { text: text, terms: new Set(), markers: new Set(), termEnds: new Map(), termLines: new Set(), lists: [], fenced: new Set() };
         definitionListMemo.unshift(result);
         if (definitionListMemo.length > 4) definitionListMemo.pop();
 
@@ -2030,10 +2025,6 @@ const carveBlocks = (() => {
         var fence = null;
         // The open term: its frame, the column of its `::` and the offset of the mark.
         var openTerm = null;
-        // A line block's span pairing is not modeled here, so a fence after
-        // one in the same frame is not reported in `fences`; nor is one in a
-        // frame a `+` shifted.
-        var lineBlock = null;
         var region = null;
         // A `+` that hands the next visible line to a frame, and the blank run.
         var attach = null;
@@ -2049,29 +2040,7 @@ const carveBlocks = (() => {
         // Closerless front matter runs to the end of the text.
         var frontMatter = start === lineRe.lastIndex && /^\uFEFF?---(?: ?[A-Za-z0-9]+)?[ \t]*(?:\r\n|\r|\n|$)/.test(text.slice(start));
 
-        // The least marker column of an item that ended or of a line that may
-        // open one. Until a line at that column follows a blank one, the engine may
-        // still hold it open: it reads more lines as lazy text than the walk.
-        var endedItem = -1;
-        // Past a fence the engine pairs otherwise, open and close may be swapped.
-        var fencesUnsure = false;
-        var itemLine = /^[ \t]*(?:[-*.]|[0-9]+[.)]|(?:[a-z]|[ivxlcdm]{2,})[.)]|(?:[A-Z]|[IVXLCDM]{2,})(?:\)|\.(?= {2}|\{)))(?:\{[^\r\n]*\})? /;
-
-        function mayHoldItem(column) {
-            endedItem = endedItem === -1 ? column : Math.min(endedItem, column);
-        }
-        function leadColumn(line) {
-            var column = 0;
-            for (var c = 0; line.charAt(c) === ' ' || line.charAt(c) === '\t'; c++) column = line.charAt(c) === '\t' ? column + 4 - (column % 4) : column + 1;
-            return column;
-        }
-        // The walk misses some items the engine opens, such as `- <TAB>a` and `-{.x} a`.
-        function noteMarker(line) {
-            if (endedItem !== 0 && itemLine.test(line)) mayHoldItem(leadColumn(line));
-        }
-
         function closeTo(depth) {
-            if (depth === 0 && frames.length > 1 && frames[1].kind !== 'quote') mayHoldItem(frames[1].column);
             while (frames.length - 1 > depth) frames.pop();
             if (para > depth) para = -1;
         }
@@ -2177,19 +2146,12 @@ const carveBlocks = (() => {
                     ? /^%{3,}/.test(rest) && /^%+/.exec(rest)[0].length === fence.len
                     : reached === fence.owner && /^(`{3,}|~{3,})[ \t]*$/.test(rest)
                         && rest.charAt(0) === fence.ch && /^[`~]+/.exec(rest)[0].length >= fence.len;
-                if (fence.column !== undefined && !blank && leadColumn(line) < fence.column) fence.column = Infinity;
                 if (reached >= fence.owner || closes) {
-                    if (!blank) fence.run.end = end;
-                    if (closes) {
-                        fence.run.closed = true;
-                        if (fence.column === Infinity) fencesUnsure = true;
-                        fence = null;
-                    }
+                    if (closes) fence = null;
                     result.fenced.add(at);
                     if (anyList()) extend(end);
                     continue;
                 }
-                fencesUnsure = true;
                 fence = null;
             }
             // A term holds the lines indented past its `::`; a comment-only line between is not seen (C2-B-069, C2-B-234).
@@ -2214,8 +2176,6 @@ const carveBlocks = (() => {
             // A `%%%` comment span ends the paragraph and leaves every frame open.
             if (/^%{3,}/.test(rest)) {
                 fence = { owner: reached, ch: '%', len: /^%+/.exec(rest)[0].length };
-                fence.run = { at: restAt, end: end, ch: '%', closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: reached };
-                result.fences.push(fence.run);
                 para = -1;
                 blanks = 0;
                 if (anyList()) extend(end);
@@ -2232,8 +2192,6 @@ const carveBlocks = (() => {
                 }
                 continue;
             }
-            var belowBlank = blanks > 0;
-            noteMarker(line);
             blanks = 0;
             var owner = frames[reached];
             var term = /^::( +)(?![ \t]*$)(?!:)/.test(rest);
@@ -2279,10 +2237,6 @@ const carveBlocks = (() => {
                 continue;
             }
             closeTo(reached);
-            if (belowBlank && reached === 0 && indent <= endedItem) {
-                endedItem = -1;
-                noteMarker(line);
-            }
             if (!anyList()) region = null;
 
             // S3: read the line's form in its owner, opening containers in turn.
@@ -2371,21 +2325,10 @@ const carveBlocks = (() => {
                     // A `%%%` comment span is invisible to the list around it.
                     if (fenceOpen[1].charAt(0) !== '%') endList(owner);
                     fence = { owner: depth, ch: fenceOpen[1].charAt(0), len: fenceOpen[1].length };
-                    fence.run = { at: restAt, end: end, ch: fence.ch, closed: false, quoted: line.slice(0, restAt - at).indexOf('>') !== -1, depth: depth, inItem: fencesUnsure || (endedItem !== -1 && indent > endedItem) };
-                    if (fence.ch === '~' || (fence.ch === '%' && owner.kind === 'footnote')) fencesUnsure = true;
-                    // Every reading pairs a fence that closes with no line left of its opener.
-                    if (fence.run.inItem) {
-                        if (/^[ \t]*$/.test(line.slice(0, restAt - at))) fence.column = leadColumn(line);
-                        else fencesUnsure = true;
-                    }
-                    var shiftedFrame = false;
-                    for (var sf = 0; sf <= depth; sf++) if (frames[sf].shift !== undefined) shiftedFrame = true;
-                    if (!shiftedFrame && !(lineBlock && frames[lineBlock.owner] === lineBlock.frame && lineBlock.owner <= depth)) result.fences.push(fence.run);
                     para = -1;
                     break;
                 }
                 if (opener.test(rest) || /^\{[^\r\n]*\}[ \t]*$/.test(rest)) {
-                    if (/^:{3,} +\|[ \t]*$/.test(rest)) lineBlock = { owner: depth, frame: owner };
                     endList(owner);
                     para = -1;
                     break;
@@ -2530,12 +2473,6 @@ const carveBlocks = (() => {
      * @param {boolean} [inDocument] - match the indented fences outside every container instead.
      * @returns {RegExp} the matcher, for a greedy rule.
      */
-    var containerFenceOpener = RegExp('^(?:`{3,}|~{3,})(?: ?(?:' + codeFenceInfo + '))?[ \\t]*$');
-    function lineEndAt(text, at) {
-        var stop = /[\r\n]/g;
-        stop.lastIndex = at;
-        return stop.exec(text) ? stop.lastIndex - 1 : text.length;
-    }
     function containerFenceMatcher(test, inDocument) {
         var matcher = /(?:)/g;
         matcher.exec = function (text) {
