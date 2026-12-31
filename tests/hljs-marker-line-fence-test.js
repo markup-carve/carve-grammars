@@ -57,12 +57,23 @@ for (const source of [
     `a. ${F + F}\n   ${F}\n   *strong*\n   ${F + F}\n\n# After`,
     `a. ${F}\n   *strong*\n ${F}\n\n# After`,
     `text\n\na. ${F}\n   *strong*\n   ${F}\n\n# After`,
+    // Only spaces and tabs stand behind a closer, and a letter outside the BMP is one column.
+    `a. ${F}\n   ${F}\u00A0\n   *strong*\n   ${F}\n\n# After`,
+    `-{k="😀"} a. ${F}\n          *strong*\n          ${F}\n\n# After`,
+    `-{k="civil. x"} ${F}\n  *strong*\n  ${F}\n\n# After`,
+    `xiv. ${F}\n     *strong*\n     ${F}\n\n# After`,
 ]) isCode(source);
 // An open fence ends with its item.
 for (const marker of ['a.', '-{.x}']) {
     const source = `${marker} ${F}\n   *code*\n\n*strong*\n`;
     assert.match(scopeAt('highlightjs', source, '*code*'), /^code/);
     assert.equal(scopeAt('highlightjs', source, '*strong*'), 'strong');
+}
+// A run of Roman letters that is no number opens no item (C2-B-036).
+for (const word of ['civil', 'iiii', 'ic']) {
+    const source = `${word}. ${F}js\n   *strong*\n`;
+    assert.ok(has(parse(source), 'strong'), source);
+    assert.equal(scopeAt('highlightjs', source, '*strong*'), 'strong', source);
 }
 // Under paragraph text the marker opens no item, so the line opens no fence.
 assert.equal(scopeAt('highlightjs', `  text\na. ${F}js\n   *strong*\n   x`, '*strong*'), 'strong');

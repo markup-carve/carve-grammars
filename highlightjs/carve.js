@@ -5586,12 +5586,16 @@ function isolateResumeMatchers(mode) {
     };
     // The walk reads neither `a. ` nor a marker with attributes, so the fence behind one
     // is read here: it keeps the blank lines and those indented past its marker.
-    const LAST_LINE_MARKER = RegExp('(?<=^|[ \\t])' + LINE_MARKER + '(?:' + GLUED_ATTR_RUN + ')? +(?:' + TASK_BOX + ' +)?$');
+    const LINE_MARKERS = RegExp('(' + LINE_MARKER + ')(?:' + GLUED_ATTR_RUN + ')? +(?:' + TASK_BOX + ' +)?', 'g');
+    // C2-B-036: another run of Roman letters, such as `civil.`, is text.
+    const ROMAN_MARKER = /^(?:[^A-Za-z]|[A-Za-z][.)]|m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})[.)])/i;
     const markerLineFenceRun = (input, at) => {
         const start = lineStartBefore(input, at);
         if (markerIsParagraphText({ input, index: start })) return null;
         const prefix = input.slice(start, at).replace('\uFEFF', '');
-        const marker = columnOf(prefix.slice(0, prefix.search(LAST_LINE_MARKER)).replace(/[^\t]/g, ' '));
+        const markers = [...prefix.matchAll(LINE_MARKERS)];
+        if (!markers.length || !markers.every((marker) => ROMAN_MARKER.test(marker[1]))) return null;
+        const marker = columnOf(prefix.slice(0, markers.at(-1).index).replace(/[^\t]/gu, ' '));
         let end = at + lineAt(input, at).length;
         const run = /^(?:`+|~+)/.exec(input.slice(at, end))[0];
         for (let next = nextLineStart(input, end); next < input.length;) {
@@ -5600,7 +5604,7 @@ function isolateResumeMatchers(mode) {
             if (/[^ \t]/.test(line)) {
                 if (leadColumn(line) <= marker) break;
                 end = past;
-                const text = line.trim();
+                const text = line.replace(/^[ \t]+|(?<![ \t])[ \t]+$/g, '');
                 if (text.length >= run.length && text === run[0].repeat(text.length)) break;
             }
             next = nextLineStart(input, past);
