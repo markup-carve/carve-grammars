@@ -701,6 +701,31 @@ function isolateResumeMatchers(mode) {
 /*
  * Keep this function identical in prism/carve.js and highlightjs/carve.js.
  *
+ * Whether the `{` at an offset opens no attribute block. The parts of a block end at blanks, so
+ * the openers inside a block that fails fail for the same reason: one read answers for all of them.
+ */
+function brokenBlockReader(item) {
+    const block = RegExp('\\{[ \\t]*' + item + '(?:[ \\t]+' + item + ')*[ \\t]*\\}', 'y');
+    // A block up to its first quoted value or bad part. A quoted value may hold a block, and the
+    // last opener before a quote may own it.
+    const run = '[^\\s"\'\\\\|}]';
+    const key = '[A-Za-z_][\\w-]*=';
+    const read = RegExp('\\{[ \\t]*(?:(?!' + key + '["\'])' + item + '[ \\t]+)*(?:' + key + '(?:' + run + '+(?=[^\\S \\t]|[\\\\|]|$)|(?=' + run + '*["\'])' + run + '*(?=\\{)))?', 'y');
+    let broken = { source: null, from: 0, to: 0 };
+    return (source, at) => {
+        if (source === broken.source && at >= broken.from && at < broken.to) return true;
+        block.lastIndex = at;
+        if (block.test(source)) return false;
+        read.lastIndex = at;
+        read.test(source);
+        broken = { source, from: at, to: read.lastIndex };
+        return true;
+    };
+}
+
+/*
+ * Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ *
  * WHICH LIST MARKERS OPEN AN ITEM, AND WHERE EACH FENCE ENDS. Both turn on every open
  * container above it, so the document is read once, forward, with a container stack as in the
  * engine's block pass (C2-B-008 to C2-B-058, C2-B-240 to C2-B-252). The result holds the offset
@@ -1620,6 +1645,13 @@ function blockScanner(attributeBlock, isIncludeLine) {
     // A valid block glued to no host is one literal atom (C2-I-035, C2-I-036).
     const ATTRIBUTE_UNATTACHED = {
         begin: new RegExp('(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\)\\{[ \\t]*' + STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*[ \\t]*\\}'),
+        relevance: 0,
+    };
+    const isBrokenBlock = brokenBlockReader(STRICT_ATTR_ITEM);
+    // `{_` and `{#` stay out, since they may open an underline or a comment.
+    const BROKEN_BLOCK = {
+        begin: /\{(?=[ \t]*[A-Za-z:.])/,
+        'on:begin': (m, resp) => { if (m.input[m.index - 1] === '\\' || !isBrokenBlock(m.input, m.index)) resp.ignoreMatch(); },
         relevance: 0,
     };
     // A LIST MARKER MAY BE GLUED TO AN ATTRIBUTE BLOCK (`-{#x} item`), so the
@@ -6289,7 +6321,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             if (!Array.isArray(list) || list.includes(ATTRIBUTE_UNATTACHED) || !list.some((m) => tagish.includes(m))) return;
             const last = Math.max(...attached.map((m) => list.indexOf(m)));
             const first = list.findIndex((m) => tagish.includes(m) || braceSink(m));
-            list.splice(last >= 0 ? last + 1 : first, 0, ATTRIBUTE_UNATTACHED);
+            list.splice(last >= 0 ? last + 1 : first, 0, BROKEN_BLOCK, ATTRIBUTE_UNATTACHED);
         };
         CONTAINS.forEach(visit);
         visit({ contains: CONTAINS });
@@ -6419,7 +6451,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         const lineBound = (mode) => (mode.end ? { ...mode, endsWithParent: true } : mode);
         // An unpaired delimiter stays in the quote buffer without a flush.
         const inline = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, DELIMITED_COMMENT, LINE_COMMENT, ATTRIBUTE_EMPTY,
-            SPAN_ATTRIBUTE, ATTRIBUTE, ATTRIBUTE_UNATTACHED, CROSS_REF, TAG, SYMBOL, ...LINE_INLINE]
+            SPAN_ATTRIBUTE, ATTRIBUTE, BROKEN_BLOCK, ATTRIBUTE_UNATTACHED, CROSS_REF, TAG, SYMBOL, ...LINE_INLINE]
             .map((mode) => mode === LINE_INLINE[0] ? { ...mode, skip: true } : lineBound(mode));
         const sink = BLOCKQUOTE.contains.findIndex((mode) => !mode.className && mode.begin === ESCAPE.begin);
         BLOCKQUOTE.contains.splice(sink, 0, ...inline);
@@ -6440,7 +6472,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // Rows in a list or quote keep the attributes, tags and symbols their lines have.
         for (const row of [...ROWS_ON_MARKER_LINE, ...ROWS_IN_QUOTE]) {
             row.contains.splice(row.contains.indexOf(CELL_INLINE[0]), 0, RAW_FORMAT, DELIMITED_COMMENT, ATTRIBUTE_EMPTY,
-                SPAN_ATTRIBUTE, ATTRIBUTE, ATTRIBUTE_UNATTACHED, TAG, SYMBOL);
+                SPAN_ATTRIBUTE, ATTRIBUTE, BROKEN_BLOCK, ATTRIBUTE_UNATTACHED, TAG, SYMBOL);
         }
         for (const row of ROWS_IN_QUOTE) row.contains = row.contains.map(lineBound);
     }
@@ -6451,7 +6483,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
     {
         const lineBound = (mode) => (mode.end ? { ...mode, endsWithParent: true } : mode);
         SNIPPET_DEFINITION.contains = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, DELIMITED_COMMENT, LINE_COMMENT, ATTRIBUTE_EMPTY,
-            SPAN_ATTRIBUTE, ATTRIBUTE, ATTRIBUTE_UNATTACHED, CROSS_REF, TAG, SYMBOL, ...LINE_INLINE].map(lineBound);
+            SPAN_ATTRIBUTE, ATTRIBUTE, BROKEN_BLOCK, ATTRIBUTE_UNATTACHED, CROSS_REF, TAG, SYMBOL, ...LINE_INLINE].map(lineBound);
         const inline = [INCLUDE_DIRECTIVE, STRONG, EMPHASIS, INLINE_CODE, LINK];
         const isInline = (mode) => inline.some((known) => mode === known || (mode.begin && mode.begin === known.begin));
         const seen = new Set();

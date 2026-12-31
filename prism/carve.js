@@ -88,6 +88,31 @@
 /*
  * Keep this function identical in prism/carve.js and highlightjs/carve.js.
  *
+ * Whether the `{` at an offset opens no attribute block. The parts of a block end at blanks, so
+ * the openers inside a block that fails fail for the same reason: one read answers for all of them.
+ */
+function brokenBlockReader(item) {
+    const block = RegExp('\\{[ \\t]*' + item + '(?:[ \\t]+' + item + ')*[ \\t]*\\}', 'y');
+    // A block up to its first quoted value or bad part. A quoted value may hold a block, and the
+    // last opener before a quote may own it.
+    const run = '[^\\s"\'\\\\|}]';
+    const key = '[A-Za-z_][\\w-]*=';
+    const read = RegExp('\\{[ \\t]*(?:(?!' + key + '["\'])' + item + '[ \\t]+)*(?:' + key + '(?:' + run + '+(?=[^\\S \\t]|[\\\\|]|$)|(?=' + run + '*["\'])' + run + '*(?=\\{)))?', 'y');
+    let broken = { source: null, from: 0, to: 0 };
+    return (source, at) => {
+        if (source === broken.source && at >= broken.from && at < broken.to) return true;
+        block.lastIndex = at;
+        if (block.test(source)) return false;
+        read.lastIndex = at;
+        read.test(source);
+        broken = { source, from: at, to: read.lastIndex };
+        return true;
+    };
+}
+
+/*
+ * Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ *
  * WHICH LIST MARKERS OPEN AN ITEM, AND WHERE EACH FENCE ENDS. Both turn on every open
  * container above it, so the document is read once, forward, with a container stack as in the
  * engine's block pass (C2-B-008 to C2-B-058, C2-B-240 to C2-B-252). The result holds the offset
@@ -1768,6 +1793,27 @@ const carveBlocks = (() => {
             this.lastIndex = hit ? hit.index + hit[0].length : 0;
             // A copy: Prism changes the index of the match it gets.
             return hit ? Object.assign(hit.slice(), { index: hit.index, input: text }) : null;
+        };
+        return matcher;
+    }
+
+    // Tries a block at each `{` that is not known to open none.
+    function unattachedBlockMatcher() {
+        var isBroken = brokenBlockReader(strictAttrItem);
+        var matcher = RegExp(notEscaped + '\\{[ \\t]*' + strictAttrItem + '(?:[ \\t]+' + strictAttrItem + ')*[ \\t]*\\}', 'g');
+        var sticky = RegExp(matcher.source, 'y');
+        matcher.exec = function (source) {
+            for (var at = source.indexOf('{', this.lastIndex); at !== -1; at = source.indexOf('{', at + 1)) {
+                if (source[at - 1] !== '\\' && isBroken(source, at)) continue;
+                sticky.lastIndex = at;
+                var match = sticky.exec(source);
+                if (match) {
+                    this.lastIndex = sticky.lastIndex;
+                    return match;
+                }
+            }
+            this.lastIndex = 0;
+            return null;
         };
         return matcher;
     }
@@ -4425,7 +4471,7 @@ const carveBlocks = (() => {
         }, attributes],
         // A valid block glued to no host is one literal atom (C2-I-035, C2-I-036).
         'attributes-unattached': {
-            pattern: RegExp(notEscaped + '\\{[ \\t]*' + strictAttrItem + '(?:[ \\t]+' + strictAttrItem + ')*[ \\t]*\\}'),
+            pattern: unattachedBlockMatcher(),
             greedy: true,
         },
 
