@@ -2487,7 +2487,7 @@ const carveBlocks = (() => {
                         at = ahead;
                         continue;
                     }
-                    if (!isMark(at, stop) && other.test(content)) break;
+                    if (!isMark(at, stop) && (other.test(content) || (!lead && scan.marks.has(at)))) break;
                     markerAt(at, stop);
                     end = stop;
                     at = nextLine(stop);

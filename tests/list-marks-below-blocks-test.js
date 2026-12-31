@@ -6,7 +6,7 @@ import { growth, engines } from './lib/scopes.js';
 
 const F = '```';
 const KINDS = {
-    marker: { highlightjs: /bullet/, prism: /\blist\b|\bitem-marker\b|letter-list-marker/ },
+    marker: { highlightjs: /bullet/, prism: /(?<!-)\blist\b|\bitem-marker\b|letter-list-marker/ },
     code: { highlightjs: /\bcode\b/, prism: /\bcode\b|code-block|code-lines/ },
     strong: { highlightjs: /strong/, prism: /bold/ },
     heading: { highlightjs: /section/, prism: /\btitle(?!-)/ },
@@ -37,6 +37,9 @@ check('[^1]: 1. a\n⟦1.⟧ b', 'marker');
 check('[^1]: a. a\n⟦b.⟧ b', 'marker');
 check('[^1]: - a\n\n⟦-⟧ x', 'marker');
 check('- >\n  ⟦2.⟧ z', 'marker');
+check(':: t\n: - d\n⟦a.⟧ x', 'marker');
+check(`:: t\n: - d\n⟦A.⟧{.x}  ${F}\n        *s*\n        ${F}`, 'marker');
+isText(':: t\n: d\n⟦a.⟧ x', 'marker');
 check('> ⟦-⟧{.x} z', 'marker');
 check('- [ ] > # h\n⟦-⟧ [ ] z', 'marker');
 check('> - x\n> ⟦-⟧ z', 'marker');
