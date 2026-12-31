@@ -4919,7 +4919,7 @@
       "patterns": [
         {
           "begin": "\\G(?=\\*(?:[^\\\\\\x60*\\n]++|\\\\.|\\x60[^\\x60\\n]*\\x60|[\\\\\\x60]|(?<=\\s)\\*)*+\\*\\{(?!__\\})(?=\\s*(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#](?!-)[A-Za-z0-9_-]+|[A-Za-z_][\\w-]*(?:=(?:\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|[^\\s\"'{}|\\\\]+))?)(?:\\s+(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#](?!-)[A-Za-z0-9_-]+|[A-Za-z_][\\w-]*(?:=(?:\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|[^\\s\"'{}|\\\\]+))?))*\\s*\\})(?:\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|[^{}\"'\\n])*\\})",
-          "end": "(?<=\\})",
+          "end": "(?!\\G)(?:(?<=\\})|(?!\\{(?:[\\s\\w.#:]|%(?![^\\n]*%\\}))))",
           "patterns": [
             {
               "include": "#strong_core"
@@ -4928,7 +4928,7 @@
               "include": "#attached_attributes"
             }
           ],
-          "comment": "The attribute block behind the closer belongs to the run, so the run and its block are one region. Tested only where a run opens: from every `*` it read the line again."
+          "comment": "The attribute block behind the closer belongs to the run, so the run and its block are one region. Tested only where a run opens: from every `*` it read the line again. A label can end the run before its closer, so the region ends too unless a block, or an unclosed comment, follows."
         },
         {
           "begin": "\\G(\\*)",
@@ -5470,7 +5470,7 @@
             },
             {
               "begin": "\\G(?=\\*(?:[^\\\\\\x60*\\n]++|\\\\.|\\x60[^\\x60\\n]*\\x60|[\\\\\\x60]|(?<=\\s)\\*)*+\\*\\{(?!__\\})(?=\\s*(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#](?!-)[A-Za-z0-9_-]+|[A-Za-z_][\\w-]*(?:=(?:\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|[^\\s\"'{}|\\\\]+))?)(?:\\s+(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#](?!-)[A-Za-z0-9_-]+|[A-Za-z_][\\w-]*(?:=(?:\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|[^\\s\"'{}|\\\\]+))?))*\\s*\\})(?:\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|[^{}\"'\\n])*\\})",
-              "end": "(?<=\\})",
+              "end": "(?!\\G)(?:(?<=\\})|(?!\\{(?:[\\s\\w.#:]|%(?![^\\n]*%\\}))))",
               "patterns": [
                 {
                   "include": "#strong_core"
@@ -5479,7 +5479,7 @@
                   "include": "#attached_attributes"
                 }
               ],
-              "comment": "The attribute block behind the closer belongs to the run, so the run and its block are one region. Tested only where a run opens: from every `*` it read the line again."
+              "comment": "The attribute block behind the closer belongs to the run, so the run and its block are one region. Tested only where a run opens: from every `*` it read the line again. A label can end the run before its closer, so the region ends too unless a block, or an unclosed comment, follows."
             },
             {
               "begin": "\\G(\\*)",
@@ -13121,7 +13121,7 @@
       "patterns": [
         {
           "begin": "\\G(?=\\*(?:[^\\\\\\x60*\\n]++|\\\\.|\\x60[^\\x60\\n]*\\x60|[\\\\\\x60]|(?<=\\s)\\*)*+\\*\\{(?!__\\})(?=\\s*(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#](?!-)[A-Za-z0-9_-]+|[A-Za-z_][\\w-]*(?:=(?:\"(?:[^\"\\\\\\n]|\\\\(?:(?!\\][(\\[{]).))*\"|'(?:[^'\\\\\\n]|\\\\(?:(?!\\][(\\[{]).))*'|[^\\s\"'{}|\\\\]+))?)(?:\\s+(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#](?!-)[A-Za-z0-9_-]+|[A-Za-z_][\\w-]*(?:=(?:\"(?:[^\"\\\\\\n]|\\\\(?:(?!\\][(\\[{]).))*\"|'(?:[^'\\\\\\n]|\\\\(?:(?!\\][(\\[{]).))*'|[^\\s\"'{}|\\\\]+))?))*\\s*\\})(?:\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|[^{}\"'\\n])*\\})",
-          "end": "(?<=\\})",
+          "end": "(?!\\G)(?:(?<=\\})|(?!\\{(?:[\\s\\w.#:]|%(?![^\\n]*%\\}))))",
           "patterns": [
             {
               "include": "#strong_in_bracket_text_core"
@@ -13130,7 +13130,7 @@
               "include": "#attached_attributes_in_bracket_text"
             }
           ],
-          "comment": "The attribute block behind the closer belongs to the run, so the run and its block are one region. Tested only where a run opens: from every `*` it read the line again."
+          "comment": "The attribute block behind the closer belongs to the run, so the run and its block are one region. Tested only where a run opens: from every `*` it read the line again. A label can end the run before its closer, so the region ends too unless a block, or an unclosed comment, follows."
         },
         {
           "begin": "\\G(\\*)",
@@ -16190,7 +16190,7 @@
       "patterns": [
         {
           "begin": "\\G(?=\\*(?:[^\\\\\\x60*\\n]++|\\\\.|\\x60[^\\x60\\n]*\\x60|[\\\\\\x60]|(?<=\\s)\\*)*+\\*\\{(?!__\\})(?=\\s*(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#](?!-)[A-Za-z0-9_-]+|[A-Za-z_][\\w-]*(?:=(?:\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|[^\\s\"'{}|\\\\]+))?)(?:\\s+(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#](?!-)[A-Za-z0-9_-]+|[A-Za-z_][\\w-]*(?:=(?:\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|[^\\s\"'{}|\\\\]+))?))*\\s*\\})(?:\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|[^{}\"'\\n])*\\})",
-          "end": "(?<=\\})",
+          "end": "(?!\\G)(?:(?<=\\})|(?!\\{(?:[\\s\\w.#:]|%(?![^\\n]*%\\}))))",
           "patterns": [
             {
               "include": "#note_body_strong_core"
@@ -16199,7 +16199,7 @@
               "include": "#attached_attributes"
             }
           ],
-          "comment": "The attribute block behind the closer belongs to the run, so the run and its block are one region. Tested only where a run opens: from every `*` it read the line again."
+          "comment": "The attribute block behind the closer belongs to the run, so the run and its block are one region. Tested only where a run opens: from every `*` it read the line again. A label can end the run before its closer, so the region ends too unless a block, or an unclosed comment, follows."
         },
         {
           "begin": "\\G(\\*)",
@@ -16423,7 +16423,7 @@
       "patterns": [
         {
           "begin": "\\G(?=\\*(?:[^\\\\\\x60*\\n]++|\\\\.|\\x60[^\\x60\\n]*\\x60|[\\\\\\x60]|(?<=\\s)\\*)*+\\*\\{(?!__\\})(?=\\s*(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#](?!-)[A-Za-z0-9_-]+|[A-Za-z_][\\w-]*(?:=(?:\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|[^\\s\"'{}|\\\\]+))?)(?:\\s+(?::(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[.#](?!-)[A-Za-z0-9_-]+|[A-Za-z_][\\w-]*(?:=(?:\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|[^\\s\"'{}|\\\\]+))?))*\\s*\\})(?:\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|[^{}\"'\\n])*\\})",
-          "end": "(?<=\\})",
+          "end": "(?!\\G)(?:(?<=\\})|(?!\\{(?:[\\s\\w.#:]|%(?![^\\n]*%\\}))))",
           "patterns": [
             {
               "include": "#extension_body_strong_core"
@@ -16432,7 +16432,7 @@
               "include": "#attached_attributes"
             }
           ],
-          "comment": "The attribute block behind the closer belongs to the run, so the run and its block are one region. Tested only where a run opens: from every `*` it read the line again."
+          "comment": "The attribute block behind the closer belongs to the run, so the run and its block are one region. Tested only where a run opens: from every `*` it read the line again. A label can end the run before its closer, so the region ends too unless a block, or an unclosed comment, follows."
         },
         {
           "begin": "\\G(\\*)",
