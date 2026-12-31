@@ -63,6 +63,30 @@ check(`(a) ⟦${F}⟧\nw *s* ${F}`, 'code');
 check(`⟦{%⟧ ${F}\nx %}\n*s*`, 'comment');
 check(`{% ${F}\nx %}\n⟦*s*⟧`, 'strong');
 
+// A `>` in a task box or an attribute value quotes nothing.
+check(`-{k=">"} ${F}js\n  ⟦*s*⟧\n  ${F}`, 'code');
+check(`- [>] ${F}js\n      ⟦*s*⟧\n      ${F}`, 'code');
+// A quote at the margin ends the fence that an item's quote holds.
+check(`- ***\n  > ${F}\n> ⟦*s*⟧\n> ${F}`, 'strong');
+
+// C2-B-166: a pipe in the row's attributes is no cell boundary, one in a comment is.
+check('| a |{k="x|y"}\n⟦-⟧ hi', 'marker');
+check('| a | {k="x|y"} %% c\n⟦-⟧ hi', 'marker');
+isText('| a |{k="x|y"} %% p|q\n⟦-⟧ hi', 'marker');
+
+// C2-B-238: a leaf extension ends at the matching bracket.
+isText('::note[a][b]\n⟦#⟧ h', 'heading');
+isText('::note[a ] c]\n⟦#⟧ h', 'heading');
+isText('::note[a](b)\n⟦#⟧ h', 'heading');
+check('::note[a [b] c]\n⟦#⟧ h', 'heading');
+check('::note[`]`]{.x}\n⟦#⟧ h', 'heading');
+
+// C2-B-236: a snippet definition holds no id.
+isText('{$v #x}: a\n⟦#⟧ h', 'heading');
+isText('{$v}{#x}: a\n⟦#⟧ h', 'heading');
+isText('{$v }: a\n⟦#⟧ h', 'heading');
+check('{$v .x k="}"}{.y}: a\n⟦#⟧ h', 'heading');
+
 const MARKERS = ['-', '*', '1.', '1)', 'a.', 'a)', 'A.', 'i.', 'I.', '- -', '- 1.', 'a. -'];
 const CONTAINERS = {
     '': (lines) => lines,
@@ -115,6 +139,8 @@ const SOURCES = {
     'quoted fences behind markers': (size) => `> - ${F}\n>   *s*\n>   ${F}\n`.repeat(size),
     'carve fences behind markers': (size) => `- ${F}carve\n  *s*\n  ${F}\n`.repeat(size),
     'descriptions with fences': (size) => `:: t\n: ${F}\n  *s*\n  ${F}\n`.repeat(size),
+    'quote markers in a text line': (size) => `text\n${'> '.repeat(size * 25)}abc`,
+    'short runs in an open fence': (size) => `${F}\`\n${`${F}\n`.repeat(size * 25)}`,
     'open fences in descriptions': (size) => `:: t\n: - ${F}\n`.repeat(size * 6),
 };
 for (const [name, make] of Object.entries(SOURCES)) {

@@ -727,14 +727,18 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const LINK = shape('\\[(?!\\^)' + LABEL + ' *[^ \\t]+( ' + TITLE + ')?( ' + attributeBlock + ')?[ \\t]*$');
     const LINK_TITLE = shape(TITLE + '( ' + attributeBlock + ')?[ \\t]*$');
     const ATTRIBUTE_LINE = shape('(?:' + attributeBlock + ')+[ \\t]*$');
-    const LEAF_EXTENSION = shape('::[A-Za-z][A-Za-z0-9_-]*\\[.*\\](?:\\{[^}]*\\})*[ \\t]*$');
-    const SNIPPET = shape('\\{\\$[A-Za-z0-9_][^}]*\\}' + ATTRIBUTES + ': ' + CONTENT);
+    const LEAF_NAME = shape('::[A-Za-z][A-Za-z0-9_-]*(?=\\[)');
+    const LEAF_TAIL = shape(ATTRIBUTES + '[ \\t]*$');
+    const SNIPPET_PART = '(?:\\.[A-Za-z0-9_-]+|:(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[A-Za-z_][A-Za-z0-9_-]*=(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^\\s"\'{}|\\\\]+)|[A-Za-z][A-Za-z0-9_-]*)';
+    const SNIPPET_PARTS = SNIPPET_PART + '(?: +' + SNIPPET_PART + ')* *';
+    // A snippet has no id (C2-B-236).
+    const SNIPPET = shape('\\{\\$[A-Za-z0-9_][A-Za-z0-9_-]*(?: +' + SNIPPET_PARTS + ')?\\}(?:\\{ *' + SNIPPET_PARTS + '\\})*: ' + CONTENT);
     const SNIPPET_USE = shape('\\{\\{ +\\$[A-Za-z0-9_-]+ +\\}\\}[ \\t]*$');
     const METADATA = shape('--- ?[A-Za-z0-9]*[ \\t]*$');
     const TYPED_METADATA = shape('--- ?[A-Za-z0-9]+[ \\t]*$');
     const IMAGE = shape('!\\[.*\\](?:\\([^()]*(?:\\([^()]*\\)[^()]*)*\\)|\\[[^\\]]*\\])' + ATTRIBUTES + '[ \\t]*$');
     const DISPLAY_MATH = shape('\\$\\$(`+)(?!`)(?:(?!\\1).)+\\1' + ATTRIBUTES + '[ \\t]*$');
-    const ROW_TAIL = shape('(?: ?' + attributeBlock + ATTRIBUTES + ')?(?:[ \\t]+%%.*|[ \\t]*)$');
+    const ROW_TAIL = shape('( ?' + attributeBlock + ATTRIBUTES + ')?(?:[ \\t]+%%.*|[ \\t]*)$');
     const PLUS_ONLY = shape('\\+[ \\t]*$');
     const MAX_DEPTH = 200;
     const LIST_END_BLANKS = 3;
@@ -773,6 +777,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             this.next = end + 1;
             // Whether column 0 of the line is column 0 of the document: not behind an attached block's host.
             this.atMargin = true;
+            this.inQuote = false;
         }
         test(regex, at = this.pos) {
             regex.lastIndex = at;
@@ -830,6 +835,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             return index;
         }
         passQuote() {
+            this.inQuote = true;
             this.marks.add(this.start + this.pos);
             this.advance(this.pos + 1);
             this.origin = this.column;
@@ -1076,12 +1082,12 @@ function blockScanner(attributeBlock, isIncludeLine) {
             if (!this.test(CAPTION)) return false;
             return matched < this.stack.length ? this.stack[matched].kind === 'quote' : this.captionDepth === this.stack.length;
         }
-        // C2-B-166, C2-B-175: whether the line is a row that starts with `first`. The last pipe outside code closes it.
+        // C2-B-166, C2-B-175: whether the line is a row that starts with `first`. The last pipe outside code and the row's attributes closes it.
         closesRow(first) {
             const { line } = this;
             if (line[this.pos] !== first) return false;
-            const lastRuns = new Map(Array.from(line.includes('`') ? line.matchAll(/`+/g) : [], (run) => [run[0].length, run.index]));
-            let last = -1;
+            const lastRuns = this.lastRuns();
+            const pipes = [];
             let code = 0;
             const parts = /\\[^`]?|`+|\|/g;
             parts.lastIndex = this.pos + 1;
@@ -1093,9 +1099,40 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 } else if (code > 0) {
                     // An escape in code is text, and so is a pipe.
                     if (found.length > 1) parts.lastIndex--;
-                } else if (found === '|') last = part.index;
+                } else if (found === '|') pipes.push(part.index);
             }
-            return last !== -1 && this.test(first === '|' ? ROW_TAIL : /[ \t]*$/y, last + 1) !== null;
+            if (pipes.length === 0) return false;
+            const last = pipes[pipes.length - 1];
+            if (first !== '|') return this.test(/[ \t]*$/y, last + 1) !== null;
+            return this.test(ROW_TAIL, last + 1) !== null || pipes.some((at) => {
+                const tail = /^ ?\{/.test(line.slice(at + 1, at + 3)) ? this.test(ROW_TAIL, at + 1) : null;
+                return tail !== null && at + 1 + (tail[1]?.length ?? 0) > last;
+            });
+        }
+        // The last backtick run of each length on the line.
+        lastRuns() {
+            return new Map(Array.from(this.line.includes('`') ? this.line.matchAll(/`+/g) : [], (run) => [run[0].length, run.index]));
+        }
+        // C2-B-238: the label ends at its matching bracket, and only attributes stand behind it.
+        isLeafExtension() {
+            const name = this.test(LEAF_NAME);
+            if (!name) return false;
+            const lastRuns = this.lastRuns();
+            const parts = /\\[^`]?|`+|[[\]]/g;
+            parts.lastIndex = this.pos + name[0].length;
+            let depth = 0;
+            let code = 0;
+            for (let part = parts.exec(this.line); part; part = parts.exec(this.line)) {
+                const [found] = part;
+                if (found[0] === '`') {
+                    if (code > 0) code = found.length === code ? 0 : code;
+                    else if (lastRuns.get(found.length) > part.index) code = found.length;
+                } else if (code > 0) {
+                    if (found.length > 1) parts.lastIndex--;
+                } else if (found === '[') depth++;
+                else if (found === ']' && --depth === 0) return this.test(LEAF_TAIL, part.index + 1) !== null;
+            }
+            return false;
         }
 
         // C2-B-232.
@@ -1183,7 +1220,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 end: this.start + this.line.length,
                 ch,
                 closed: false,
-                quoted: this.line.lastIndexOf('>', this.pos - 1) !== -1 && this.pos > 0,
+                quoted: this.inQuote,
                 depth: this.stack.filter(({ kind }) => kind === 'quote' || holdsIndented({ kind })).length,
             };
             this.fences.push(run);
@@ -1213,7 +1250,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 if (this.stack.length > 1 && /^[ \t]*$/.test(this.line.slice(0, this.pos))) this.attributeLines.push(this.start);
                 return null;
             }
-            if (this.isInclude() || this.test(LEAF_EXTENSION) || this.test(SNIPPET_USE)) return null;
+            if (this.isInclude() || this.isLeafExtension() || this.test(SNIPPET_USE)) return null;
             const definition = this.stack.length === 1 && this.isAtMargin() ? this.openDefinition() : undefined;
             if (definition !== undefined) {
                 this.definitions.add(this.start);
@@ -2995,7 +3032,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // rest of the line carried no scope at all, where carve-js nests it
         // (carve-grammars#259).
         begin: RegExp(
-            '(?:^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*|(?=>)(?<=' + BLOCK_PREFIX + '))'
+            // Not behind another `>`: a quote holds the whole line, and so does text.
+            '(?:^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*|(?=>)(?<=' + BLOCK_PREFIX.replace('[ \\t>]', '[ \\t]') + '))'
             + '>(?= |$(?![^\\r\\n]))',
         ),
         end: /$(?![^\r\n])/,
