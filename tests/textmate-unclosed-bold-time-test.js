@@ -70,7 +70,7 @@ for (const [name, engine] of Object.entries(engines)) {
 
 const oniguruma = await tokenizer(engines.oniguruma);
 const measure = (prefix, unit, closer = '') => {
-    const ratio = growth(oniguruma, line(prefix, unit, 3000) + closer, line(prefix, unit, 24000) + closer, 20) / 8;
+    const ratio = growth(oniguruma, line(prefix, unit, 6000) + closer, line(prefix, unit, 48000) + closer, 20) / 8;
     assert.ok(ratio < 2.5, `oniguruma: ${JSON.stringify(prefix + unit)} before ${JSON.stringify(closer)} took ${ratio.toFixed(2)} times a linear baseline`);
 };
 for (const unit of units) for (const prefix of ['', '= ']) measure(prefix, unit);
@@ -80,6 +80,12 @@ measure('= ', 'a *b {% ', 'x*');
 measure('= ', 'a *b ', 'x*');
 measure('= ', 'a {% ', '%}');
 measure('*a ', '{% b ', 'c*');
+// Punctuation or a tab between the openers starts no new search.
+for (const gap of ['. ', '\t', '? "']) {
+    measure('= ', `a *b${gap}`);
+    measure('![a](u)\n^ ', `a *b${gap}`);
+    measure('*a ', `{% b${gap}`, 'c*');
+}
 
 const javascript = await tokenizer(engines.javascript);
 for (const unit of units) {
@@ -117,6 +123,10 @@ for (const path of ['textmate/carve.tmLanguage.json', 'textmate/carve.compact.tm
         // `{%}` ends a comment and opens none, so the star behind it is glued to a comment.
         ['= *a {% {%}* d', 'markup.bold.carve', ''],
         ['a *b =} {%%% %%%}*c', 'markup.bold.carve', 'b =} {%%% %%%}*c'],
+        // The text taken along with an opener ends in front of anything with a scope of its own.
+        ['= a *b. c... *d', 'constant', '...'],
+        ['= a *b\t{% c %} d', 'comment', '{% c %}'],
+        ['= a *b. %% c', 'comment', '%% c'],
         // No distance to a closer changes the reading.
         [`*a {% ${words}c* d\nnext *line*`, 'markup.bold.carve', `a {% ${words}c\nline`],
         [`*a {% ${words}c* d\nnext *line*`, 'comment', '\n'],
