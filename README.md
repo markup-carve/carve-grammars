@@ -21,7 +21,7 @@ npm install @markup-carve/carve-grammars prismjs
 import Prism from 'prismjs'
 import '@markup-carve/carve-grammars/prism/carve.js'
 
-const source = '# Hello\n'
+const source = '= Hello\n'
 const html = Prism.highlight(source, Prism.languages.carve, 'carve')
 ```
 

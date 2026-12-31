@@ -868,15 +868,20 @@ function startFinder(sources, flags) {
  */
 const NEVER = /(?!)/;
 /*
- * A matcher joins every rule into one alternation and tries each alternative
- * at each position it scans, a few microseconds a position (carve-grammars#1002).
- * A scan now stops only where some rule can start. At a line start, where most
- * rules are anchored, and inside a quote, which has several inline tokens per
- * line, it runs a matcher of just the rules that can start there. Elsewhere it
- * runs the full matcher at that one position. Either way the match keeps the
- * full matcher's group numbers and rule.
+ * A matcher joins every rule into one alternation of up to 290,000 characters,
+ * which V8 takes seconds to compile, once per mode (carve-grammars#1247), and
+ * tries each alternative at each position it scans (carve-grammars#1002). A
+ * scan now stops only where some rule can start, and tries there just the rules
+ * that can, in order, each with its own regex. Modes share those regexes.
  */
-function matchByStarts(built, rules, index, allPositions = false) {
+const ruleRegexes = new Map();
+function ruleRegex(source, flags) {
+    const key = flags + '/' + source;
+    let regex = ruleRegexes.get(key);
+    if (!regex) ruleRegexes.set(key, regex = new RegExp(source, flags));
+    return regex;
+}
+function matchByStarts(built, rules, index) {
     const own = rules.slice(index);
     const sources = own.map(([rule]) => (rule === NEVER ? null : typeof rule === 'string' ? rule : rule.source));
     const starts = sources.map((source) => (source === null ? [] : matchStarts(source)));
@@ -900,13 +905,10 @@ function matchByStarts(built, rules, index, allPositions = false) {
     };
     const offsets = Object.keys(built.matchIndexes).map(Number).sort((x, y) => x - y);
     if (offsets.length !== own.length) return false;
-    // Each rule's group count, its own group included.
-    const widths = new Map(offsets.map((offset, i) => [offset, (offsets[i + 1] ?? offset + new RegExp((sources[i] ?? '(?!)') + '|').exec('').length) - offset]));
     const isLineEnd = (code) => code === 10 || code === 13 || code === 0x2028 || code === 0x2029;
-    const matchers = new Map();
-    const subsets = new Map();
-    const visits = new Map();
-    function matcherAt(text, at) {
+    const candidates = new Map();
+    // The rules that can start at a position, each with its own sticky regex.
+    function candidatesAt(text, at) {
         const code = at >= text.length ? -1 : unicode ? text.codePointAt(at) : text.charCodeAt(at);
         let state = (at === 0 || isLineEnd(text.charCodeAt(at - 1)) ? 1 : 0) | (code === -1 || isLineEnd(code) ? 2 : 0);
         for (let n = 0; n < contextTests.length; n++) {
@@ -914,127 +916,35 @@ function matchByStarts(built, rules, index, allPositions = false) {
             if (contextTests[n].test(text)) state |= 4 << n;
         }
         const key = (code + 1) * 2 ** (2 + contexts.length) + state;
-        let matcher = matchers.get(key);
-        if (matcher === undefined) {
+        let list = candidates.get(key);
+        if (list === undefined) {
             const char = code === -1 ? '' : String.fromCodePoint(code);
-            const only = starts.map((list) => list.some((start) => fits(start, char, state)));
-            const subset = only.map(Number).join('');
-            if (!only.includes(true)) matcher = null;
-            else if (subsets.has(subset)) matcher = subsets.get(subset);
-            else if (subsets.size >= 64) return sticky;
-            else if ((visits.get(subset) ?? 0) < 2) {
-                // A start seen once or twice is not worth compiling a matcher for.
-                visits.set(subset, (visits.get(subset) ?? 0) + 1);
-                return sticky;
-            } else {
-                const multi = new built.constructor();
-                const moves = new Map();
-                own.forEach(([rule, opts], i) => {
-                    if (!only[i]) return;
-                    moves.set(multi.matchAt, [built.matchIndexes[offsets[i]], widths.get(offsets[i])]);
-                    multi.addRule(rule, { ...opts });
-                });
-                multi.compile();
-                matcher = { re: new RegExp(multi.matcherRe.source, flags + 'y'), moves };
-                subsets.set(subset, matcher);
-            }
-            matchers.set(key, matcher);
+            list = [];
+            starts.forEach((rule, i) => {
+                if (rule.some((start) => fits(start, char, state))) list.push([ruleRegex(sources[i], flags + 'y'), built.matchIndexes[offsets[i]]]);
+            });
+            candidates.set(key, list);
         }
-        return matcher;
+        return list;
     }
-    const sticky = new RegExp(built.matcherRe.source, flags + 'y');
     // Returns what MultiRegex.exec returns: the match from the rule's own group on.
-    const full = built.matcherRe;
-    // The match from the rule's own group on, as MultiRegex.exec returns it;
-    // the later rules' groups, all unset, are left off.
-    const trim = (match, data, group, width) => {
-        const found = match.slice(group, group + width);
-        found.index = match.index;
-        found.input = match.input;
-        found.groups = match.groups;
-        return Object.assign(found, data);
-    };
-    const firstGroup = (match) => {
-        let group = 1;
-        while (match[group] === undefined) group++;
-        return group;
-    };
     built.exec = function (text) {
         let from = this.lastIndex;
-        // Missed starts in a row, each next to the one before.
-        let run = 0;
         for (; ; from++) {
             if (finder) {
-                // Where every position is a start and none matches (a long run
-                // of one marker), one scan of the full matcher is cheaper.
-                const re = run === 8 ? full : finder;
-                re.lastIndex = from;
-                const found = re.exec(text);
+                finder.lastIndex = from;
+                const found = finder.exec(text);
                 if (!found) return null;
-                if (re === full) {
-                    const group = firstGroup(found);
-                    return trim(found, this.matchIndexes[group], group, widths.get(group));
-                }
-                run = found.index === from ? run + 1 : 1;
                 from = found.index;
             }
-            if (from !== 0 && !isLineEnd(text.charCodeAt(from - 1))) {
-                sticky.lastIndex = from;
-                const match = sticky.exec(text);
-                if (match) {
-                    const group = firstGroup(match);
-                    return trim(match, this.matchIndexes[group], group, widths.get(group));
-                }
-            } else {
-                const matcher = matcherAt(text, from);
-                const re = matcher === sticky ? sticky : matcher?.re;
-                if (re) {
-                    re.lastIndex = from;
-                    const match = re.exec(text);
-                    if (match) {
-                        const group = firstGroup(match);
-                        const [data, width] = matcher === sticky ? [this.matchIndexes[group], widths.get(group)] : matcher.moves.get(group);
-                        return trim(match, data, group, width);
-                    }
-                }
+            for (const [re, data] of candidatesAt(text, from)) {
+                re.lastIndex = from;
+                const match = re.exec(text);
+                if (match) return Object.assign(match, data);
             }
             if (!finder || from >= text.length) return null;
         }
     };
-    if (allPositions) {
-        // Keep the ordinary matcher loop unchanged for modes without inline
-        // quote spans; only quotes use a candidate subset after each token.
-        built.exec = function (text) {
-            let from = this.lastIndex;
-            let run = 0;
-            for (; ; from++) {
-                if (finder) {
-                    const re = run === 8 ? full : finder;
-                    re.lastIndex = from;
-                    const found = re.exec(text);
-                    if (!found) return null;
-                    if (re === full) {
-                        const group = firstGroup(found);
-                        return trim(found, this.matchIndexes[group], group, widths.get(group));
-                    }
-                    run = found.index === from ? run + 1 : 1;
-                    from = found.index;
-                }
-                const matcher = matcherAt(text, from);
-                const re = matcher === sticky ? sticky : matcher?.re;
-                if (re) {
-                    re.lastIndex = from;
-                    const match = re.exec(text);
-                    if (match) {
-                        const group = firstGroup(match);
-                        const [data, width] = matcher === sticky ? [this.matchIndexes[group], widths.get(group)] : matcher.moves.get(group);
-                        return trim(match, data, group, width);
-                    }
-                }
-                if (!finder || from >= text.length) return null;
-            }
-        };
-    }
     return true;
 }
 /*
@@ -1101,7 +1011,7 @@ function isolateResumeMatchers(mode) {
                     const built = build.call(this, index);
                     // exec keeps a resumed match only at the resumed position, so a
                     // resumed scan stops there instead of reading on (carve-grammars#1002).
-                    if (built.matcherRe && !matchByStarts(built, this.rules, index, mode.scope === 'quote') && index !== 0) built.matcherRe = new RegExp(built.matcherRe.source, built.matcherRe.flags + 'y');
+                    if (built.matcherRe && !matchByStarts(built, this.rules, index) && index !== 0) built.matcherRe = new RegExp(built.matcherRe.source, built.matcherRe.flags + 'y');
                     return built;
                 } finally {
                     this.rules = rules;
