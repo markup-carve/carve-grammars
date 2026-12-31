@@ -6609,6 +6609,36 @@ if (Prism?.languages.carve) {
     });
 }
 
+// The span that starts first is the code span, whatever the length of its run. As two rules,
+// spans of one and of three backticks would take each other's tokens back.
+if (Prism?.languages.carve) {
+    const { carve } = Prism.languages;
+    for (const name of ['code-lines', 'code']) {
+        const rules = [].concat(carve[name]);
+        const patterns = rules.map(({ pattern }) => (Object.hasOwn(pattern, 'exec') ? pattern : RegExp(pattern.source, pattern.flags.replace('g', '') + 'g')));
+        const first = /(?:)/g;
+        const memo = { source: null, next: [] };
+        first.exec = function (source) {
+            const from = this.lastIndex;
+            if (memo.source !== source) Object.assign(memo, { source, next: [] });
+            let best = null;
+            patterns.forEach((pattern, n) => {
+                const kept = memo.next[n];
+                // The match found from an earlier offset is still ahead.
+                if (!kept || from < kept.from || (kept.match && kept.match.index < from)) {
+                    pattern.lastIndex = from;
+                    memo.next[n] = { from, match: pattern.exec(source) };
+                }
+                const { match } = memo.next[n];
+                if (match && (!best || match.index < best.index)) best = match;
+            });
+            this.lastIndex = best ? best.index + best[0].length : 0;
+            return best && Object.assign([...best], { index: best.index, input: source });
+        };
+        carve[name] = [{ ...rules[0], pattern: first }];
+    }
+}
+
 // When a rule takes back a token of an earlier rule, Prism runs every rule before it again from there,
 // and each that matches nothing near reads the text to its end. So a greedy rule keeps what it found:
 // the first match from an offset is also the first from any offset between the two. The last rules

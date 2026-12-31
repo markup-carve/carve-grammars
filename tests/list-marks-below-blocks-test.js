@@ -270,9 +270,10 @@ for (const [name, make] of Object.entries(SOURCES)) {
 }
 
 // Prism keeps what it found in a text, so these are timed with a new text in each run.
-for (const shape of ['    a\n:: - b\n', ':: a\n  : b\nc\n\n', '> > {{ a }}\n> - [x] b\n', '::: n\n> q\n> - b\n\n']) {
-    const time = (count) => Math.min(...[1, 2, 3].map((run) => {
-        const source = `${shape.repeat(count)}\n\nRun ${run}.`;
+let run = 0;
+for (const shape of ['    a\n:: - b\n', ':: a\n  : b\nc\n\n', '> > {{ a }}\n> - [x] b\n', '::: n\n> q\n> - b\n\n', `\`b\n[^1]: [r]: b\n~~~\n- > ${F}\n- b\n`]) {
+    const time = (count) => Math.min(...[1, 2, 3].map(() => {
+        const source = `${shape.repeat(count)}\n\nRun ${++run}.`;
         const start = process.cpuUsage();
         engines.prism(source);
         const { user, system } = process.cpuUsage(start);
