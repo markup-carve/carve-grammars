@@ -73,9 +73,11 @@ check(`- ***\n  > ${F}\n> ⟦*s*⟧\n> ${F}`, 'strong');
 check('| a |{k="x|y"}\n⟦-⟧ hi', 'marker');
 check('| a | {k="x|y"} %% c\n⟦-⟧ hi', 'marker');
 isText('| a |{k="x|y"} %% p|q\n⟦-⟧ hi', 'marker');
+check('| a `|{k="x`|y"}\n⟦-⟧ hi', 'marker');
 
 // C2-B-238: a leaf extension ends at the matching bracket.
 isText('::note[a][b]\n⟦#⟧ h', 'heading');
+isText('::note[\\`x]`]\n⟦#⟧ h', 'heading');
 isText('::note[a ] c]\n⟦#⟧ h', 'heading');
 isText('::note[a](b)\n⟦#⟧ h', 'heading');
 check('::note[a [b] c]\n⟦#⟧ h', 'heading');
@@ -86,6 +88,13 @@ isText('{$v #x}: a\n⟦#⟧ h', 'heading');
 isText('{$v}{#x}: a\n⟦#⟧ h', 'heading');
 isText('{$v }: a\n⟦#⟧ h', 'heading');
 check('{$v .x k="}"}{.y}: a\n⟦#⟧ h', 'heading');
+
+isText('{#k}\n{$v}: a\n⟦#⟧ h', 'heading');
+isText('{.x}\n{#k}\n{.y}\n{$v}: a\n⟦#⟧ h', 'heading');
+check('{.k}\n{$v}: a\n⟦#⟧ h', 'heading');
+check('{k="a #b" c=d#e}\n{$v}: a\n⟦#⟧ h', 'heading');
+check('{$v a={b}: x\n⟦#⟧ h', 'heading');
+check('{$v :abcdefghi}: x\n⟦#⟧ h', 'heading');
 
 const MARKERS = ['-', '*', '1.', '1)', 'a.', 'a)', 'A.', 'i.', 'I.', '- -', '- 1.', 'a. -'];
 const CONTAINERS = {

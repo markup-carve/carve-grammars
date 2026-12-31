@@ -123,9 +123,10 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const LINK = shape('\\[(?!\\^)' + LABEL + ' *[^ \\t]+( ' + TITLE + ')?( ' + attributeBlock + ')?[ \\t]*$');
     const LINK_TITLE = shape(TITLE + '( ' + attributeBlock + ')?[ \\t]*$');
     const ATTRIBUTE_LINE = shape('(?:' + attributeBlock + ')+[ \\t]*$');
+    const ID_IN_ATTRIBUTES = shape('(?:[^"\'#]|' + TITLE + '|(?<![{ \\t])#)*(?<=[{ \\t])#');
     const LEAF_NAME = shape('::[A-Za-z][A-Za-z0-9_-]*(?=\\[)');
     const LEAF_TAIL = shape(ATTRIBUTES + '[ \\t]*$');
-    const SNIPPET_PART = '(?:\\.[A-Za-z0-9_-]+|:(?:[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*)?|[A-Za-z_][A-Za-z0-9_-]*=(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^\\s"\'{}|\\\\]+)|[A-Za-z][A-Za-z0-9_-]*)';
+    const SNIPPET_PART = '(?:\\.[A-Za-z0-9_-]+|:(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?|[A-Za-z_][A-Za-z0-9_-]*=(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|[^\\s"\'}|\\\\]+)|[A-Za-z][A-Za-z0-9_-]*)';
     const SNIPPET_PARTS = SNIPPET_PART + '(?: +' + SNIPPET_PART + ')* *';
     // A snippet has no id (C2-B-236).
     const SNIPPET = shape('\\{\\$[A-Za-z0-9_][A-Za-z0-9_-]*(?: +' + SNIPPET_PARTS + ')?\\}(?:\\{ *' + SNIPPET_PARTS + '\\})*: ' + CONTENT);
@@ -161,6 +162,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
             this.captionDepth = -1;
             this.attributesDepth = -1;
             this.attributeLines = [];
+            // Whether those lines hold an id.
+            this.idAbove = false;
             // What a `+` attached.
             this.region = null;
         }
@@ -482,8 +485,23 @@ function blockScanner(attributeBlock, isIncludeLine) {
         closesRow(first) {
             const { line } = this;
             if (line[this.pos] !== first) return false;
-            const lastRuns = this.lastRuns();
-            const pipes = [];
+            const last = this.lastPipe(line.length);
+            if (first !== '|') return last !== -1 && this.test(/[ \t]*$/y, last + 1) !== null;
+            if (last !== -1 && this.test(ROW_TAIL, last + 1)) return true;
+            const pipes = /\|(?= ?\{)/g;
+            pipes.lastIndex = this.pos + 1;
+            for (let pipe = pipes.exec(line); pipe; pipe = pipes.exec(line)) {
+                const at = pipe.index;
+                const attributes = this.test(ROW_TAIL, at + 1)?.[1] ?? '';
+                if (attributes !== '' && at + attributes.length >= last && this.lastPipe(at + 1) === at) return true;
+            }
+            return false;
+        }
+        // The last pipe before `end` outside code, or -1.
+        lastPipe(end) {
+            const line = this.line.slice(0, end);
+            const lastRuns = this.lastRuns(line);
+            let last = -1;
             let code = 0;
             const parts = /\\[^`]?|`+|\|/g;
             parts.lastIndex = this.pos + 1;
@@ -495,26 +513,20 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 } else if (code > 0) {
                     // An escape in code is text, and so is a pipe.
                     if (found.length > 1) parts.lastIndex--;
-                } else if (found === '|') pipes.push(part.index);
+                } else if (found === '|') last = part.index;
             }
-            if (pipes.length === 0) return false;
-            const last = pipes[pipes.length - 1];
-            if (first !== '|') return this.test(/[ \t]*$/y, last + 1) !== null;
-            return this.test(ROW_TAIL, last + 1) !== null || pipes.some((at) => {
-                const tail = /^ ?\{/.test(line.slice(at + 1, at + 3)) ? this.test(ROW_TAIL, at + 1) : null;
-                return tail !== null && at + 1 + (tail[1]?.length ?? 0) > last;
-            });
+            return last;
         }
-        // The last backtick run of each length on the line.
-        lastRuns() {
-            return new Map(Array.from(this.line.includes('`') ? this.line.matchAll(/`+/g) : [], (run) => [run[0].length, run.index]));
+        // The last backtick run of each length in the text.
+        lastRuns(text) {
+            return new Map(Array.from(text.includes('`') ? text.matchAll(/`+/g) : [], (run) => [run[0].length, run.index]));
         }
         // C2-B-238: the label ends at its matching bracket, and only attributes stand behind it.
         isLeafExtension() {
             const name = this.test(LEAF_NAME);
             if (!name) return false;
-            const lastRuns = this.lastRuns();
-            const parts = /\\[^`]?|`+|[[\]]/g;
+            const lastRuns = this.lastRuns(this.line);
+            const parts = /\\.?|`+|[[\]]/g;
             parts.lastIndex = this.pos + name[0].length;
             let depth = 0;
             let code = 0;
@@ -546,6 +558,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         }
         openLine(matched, captions) {
             const depth = this.attributesDepth;
+            this.idAbove = depth !== -1 && this.idAbove;
             if (captions) this.closeTo(matched);
             else this.closeUnowned(matched);
             if (depth > this.stack.length) this.dropAttributes();
@@ -643,6 +656,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             if (this.closesRow('|')) return { kind: 'table' };
             if (this.test(ATTRIBUTE_LINE)) {
                 this.attributesDepth = this.stack.length;
+                this.idAbove ||= this.test(ID_IN_ATTRIBUTES) !== null;
                 if (this.stack.length > 1 && /^[ \t]*$/.test(this.line.slice(0, this.pos))) this.attributeLines.push(this.start);
                 return null;
             }
@@ -655,7 +669,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             return { kind: 'paragraph', lines: 1, captioned: (this.test(IMAGE) ?? this.test(DISPLAY_MATH)) !== null };
         }
         openDefinition() {
-            if (this.test(SNIPPET)) return null;
+            if (!this.idAbove && this.test(SNIPPET)) return null;
             if (this.test(ABBREVIATION)) return { kind: 'abbreviation' };
             const link = this.test(LINK);
             if (!link) return undefined;
