@@ -1648,10 +1648,24 @@ function blockScanner(attributeBlock, isIncludeLine) {
         relevance: 0,
     };
     const isBrokenBlock = brokenBlockReader(STRICT_ATTR_ITEM);
-    // `{_` and `{#` stay out, since they may open an underline or a comment.
+    // `{_` and `{#` may open an underline or a comment, but only with a closer in the paragraph.
+    // One search answers for every opener up to what it found.
+    const closers = { '_': { find: /\n[ \t]*\r?\n|_\}/g }, '#': { find: /\n[ \t]*\r?\n|#\}/g } };
+    const mayBeSpan = (source, at) => {
+        const closer = closers[source[at + 1]];
+        if (!closer) return false;
+        if (source !== closer.source || at < closer.from || at >= closer.to) {
+            closer.find.lastIndex = at;
+            const found = closer.find.exec(source);
+            Object.assign(closer, { source, from: at, to: found ? found.index : source.length, closes: Boolean(found?.[0].endsWith('}')) });
+        }
+        return closer.closes;
+    };
     const BROKEN_BLOCK = {
-        begin: /\{(?=[ \t]*[A-Za-z:.])/,
-        'on:begin': (m, resp) => { if (m.input[m.index - 1] === '\\' || !isBrokenBlock(m.input, m.index)) resp.ignoreMatch(); },
+        begin: /\{(?=[ \t]*[A-Za-z:._#])/,
+        'on:begin': (m, resp) => {
+            if (m.input[m.index - 1] === '\\' || mayBeSpan(m.input, m.index) || !isBrokenBlock(m.input, m.index)) resp.ignoreMatch();
+        },
         relevance: 0,
     };
     // A LIST MARKER MAY BE GLUED TO AN ATTRIBUTE BLOCK (`-{#x} item`), so the

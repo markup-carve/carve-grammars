@@ -37,7 +37,19 @@ for (const [name, highlight] of Object.entries(grammars)) {
         assert.equal((html.match(/>#t</g) ?? []).length, tags, `${name}: ${JSON.stringify(source)}: ${html}`);
         checks += 2;
     }
-    for (const [unit, prefix, suffix] of [['{a=', '|', ' |'], ['{=', '|', ' |'], ['{a=', 'x ', ''], ['{a=', '> | ', ' |'], ['{.a b=', '|', ' |'], ['{a={a="', '|', ' |'], ['{a=', '|', '" |']]) {
+    for (const [source, scope, count] of [
+        ['x {_a=b {_c=d e_} f\n', /emphasis|underline/, 1],
+        ['x {_a=b\n\n{_c_} d\n', /emphasis|underline/, 1],
+        ['x {#a b=c d#} e\n', /comment/, 1],
+        ['x {#i b=c {#i b=c\n', /comment|emphasis/, 0],
+    ]) {
+        const html = highlight(source);
+        assert.equal(plain(html), source, `${name} keeps ${JSON.stringify(source)}`);
+        assert.equal((html.match(new RegExp(`class="[^"]*(?:${scope.source})`, 'g')) ?? []).length, count, `${name}: ${JSON.stringify(source)}: ${html}`);
+        checks += 2;
+    }
+    for (const [unit, prefix, suffix] of [['{a=', '|', ' |'], ['{=', '|', ' |'], ['{a=', 'x ', ''], ['{a=', '> | ', ' |'], ['{.a b=', '|', ' |'], ['{a={a="', '|', ' |'], ['{a=', '|', '" |'],
+        ['{_a=', 'x ', ''], ['{_a=', '> ', ''], ['{_a=', 'x ', ' y\n\n{_z_}'], ['{#i b=', 'x ', ''], ['{#i b=', '', '']]) {
         const time = (length) => {
             const source = `${prefix}${unit.repeat(length / unit.length)}${suffix}\n`;
             let best = Infinity;
