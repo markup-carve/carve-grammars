@@ -5903,7 +5903,7 @@ if (Prism?.languages.carve) {
      * paragraph of openers with no closer, such as a run of `[a]: /u`
      * definitions, paid a scan of up to 8192 characters per `/` (#989). Here
      * one pass per input lists the candidates: the delimiter after a
-     * non-space character, or before a `}`. No atom of a run crosses a blank
+     * non-space character and before no letter or digit. No atom of a run crosses a blank
      * line, so a candidate past one cannot close it.
      */
     function withCloserInParagraph(pattern, delimiter) {
@@ -5922,7 +5922,7 @@ if (Prism?.languages.carve) {
                     // The `\r` of a CRLF ends the line its `\n` already read.
                     if (!(c === '\r' && source.charAt(i + 1) === '\n') && /^[ \t]*$/.test(source.slice(i + 1, lineEnd))) pending = -1;
                     lineEnd = i;
-                } else if (c === delimiter && (/\S/.test(source.charAt(i - 1)) || source.charAt(i + 1) === '}')) {
+                } else if (c === delimiter && /\S/.test(source.charAt(i - 1)) && !/^[\p{L}\p{N}]/u.test(source.slice(i + 1, i + 3))) {
                     pending = i;
                 }
                 next[i] = pending;
@@ -5934,8 +5934,7 @@ if (Prism?.languages.carve) {
             var next = candidates(source);
             var from = this.lastIndex;
             for (var at = source.indexOf(delimiter, from); at !== -1; at = source.indexOf(delimiter, at + 1)) {
-                // A braced form (`{=x=}`) has no flank rule; try it as it stands.
-                if (source.charAt(at - 1) !== '{' && (at + 1 > source.length || next[at + 1] === -1)) continue;
+                if (next[at + 1] === -1) continue;
                 // A match starts at its first delimiter or one character before it.
                 for (var start = Math.max(from, at - 1); start <= at; start++) {
                     probe.lastIndex = start;
