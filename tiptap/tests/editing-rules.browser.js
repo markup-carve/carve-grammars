@@ -267,6 +267,12 @@ check('| [mm nn]{#j} |\n', ({ positions, commands, copy, paste }) => {
     commands.setTextSelection({ from: from + 1, to: from + 2 });
     paste(html.replace('>m<', '>m<br><'));
 });
+check('| a\\ |\n+ [mm nn]{#j} |\n', ({ positions, commands, copy, paste }) => {
+    const [from] = positions('text', 'mm nn');
+    const copied = copy(from - 1, from + 2);
+    commands.setTextSelection(from + 4);
+    paste(...copied);
+}, '| a\\ |\n+ [mm nmmn]{#j} |\n');
 // Breaks that a row of the table has no room for become spaces, so the document can be saved.
 {
     const row = (first, columns) => `| ${first} |${' d |'.repeat(columns - 1)}\n`;
@@ -294,6 +300,14 @@ check('| [mm nn]{#j} |\n', ({ positions, commands, copy, paste }) => {
         if (rows !== saved) throw Error(`a pasted table with ${count} breaks gave ${rows} rows`);
         editor.destroy();
     }
+    // Rows without a table count the cells that span down into them.
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(row('a', 100), { engine }) });
+    editor.commands.setTextSelection(editor.state.doc.firstChild.nodeSize - 3);
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html', `<tr data-pm-slice="1 1 []"><td rowspan="3" colspan="60">x</td></tr><tr><td rowspan="2" colspan="60">y</td></tr><tr><td>${line(60)}</td>${'<td>d</td>'.repeat(59)}</tr>`);
+    editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    if (!serializeToCarve(editor.getJSON(), { engine }).includes('b c c')) throw Error('pasted rows kept their breaks');
+    editor.destroy();
 }
 check(':: First\n   second\n: Body\n', ({ select, commands }) => {
     select('second');

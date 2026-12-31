@@ -26,13 +26,14 @@ function tableWidth($pos) {
     return 0;
 }
 
-/** The columns of the widest table or row in pasted content. */
-function pastedWidth(fragment) {
+/** The columns of the widest table in pasted content, which can also be rows or cells without one. */
+function pastedWidth(fragment, { nodes }) {
+    const role = fragment.firstChild?.type.spec.tableRole;
+    if (role === 'row') return TableMap.get(nodes.table.create(null, fragment)).width;
+    if (role?.endsWith('cell')) return fragment.content.reduce((sum, { attrs }) => sum + (attrs.colspan ?? 1), 0);
     let width = 0;
     fragment.descendants((node) => {
-        const role = node.type.spec.tableRole;
-        if (role === 'table') width = Math.max(width, TableMap.get(node).width);
-        if (role === 'row') width = Math.max(width, node.content.content.reduce((sum, { attrs }) => sum + (attrs.colspan ?? 1), 0));
+        if (node.type.spec.tableRole === 'table') width = Math.max(width, TableMap.get(node).width);
         return !node.isTextblock;
     });
     return width;
@@ -172,15 +173,15 @@ function inlineContent(fragment, schema, cell = null) {
 }
 
 // A loaded cell, caption, title or term can go on over several lines. A pasted one is new, and only a cell may, with hard breaks.
-function normalizeLines(fragment, schema, width) {
+function normalizeLines(fragment, schema, cell) {
     const children = [];
     fragment.forEach(node => {
         if (lines.has(node.type.name) && (!oneBlock(node) || breaks(node))) {
-            const line = inlineContent(node.content, schema, cells.has(node.type.name) ? { lead: true, room: breakRoom(width) } : null);
+            const line = inlineContent(node.content, schema, cells.has(node.type.name) ? cell : null);
             const [paragraph] = node.childCount === 1 && !node.isTextblock ? node.content.content : [schema.nodes.paragraph.create()];
             children.push(node.copy(node.isTextblock ? line : Fragment.from(paragraph.type.name === 'paragraph' ? paragraph.copy(line) : schema.nodes.paragraph.create(null, line))));
         } else {
-            children.push(node.isLeaf || node.isTextblock ? node : node.copy(normalizeLines(node.content, schema, width)));
+            children.push(node.isLeaf || node.isTextblock ? node : node.copy(normalizeLines(node.content, schema, cell)));
         }
     });
     return Fragment.from(children);
@@ -363,8 +364,10 @@ export function transformPasted(pasted, view, plain = false) {
     }
     const closed = closeFigures(slice.content, slice.openStart, slice.openEnd);
     // Pasted at the last column, a table makes the one around it wider by its own columns.
-    const width = tableWidth($from) + pastedWidth(closed.content);
-    return new Slice(normalizeLines(asPasted(closed.content), schema, width), closed.start, closed.end);
+    const width = tableWidth($from) + pastedWidth(closed.content, schema);
+    // Part of a cell joins the text at the cursor, where a break at its start could cut a note in two.
+    const cell = { lead: holdsCells(slice) || !slice.openStart, room: breakRoom(width) };
+    return new Slice(normalizeLines(asPasted(closed.content), schema, cell), closed.start, closed.end);
 }
 
 const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
