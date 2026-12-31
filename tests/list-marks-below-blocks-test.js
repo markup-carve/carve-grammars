@@ -269,6 +269,20 @@ for (const [name, make] of Object.entries(SOURCES)) {
     assert.ok(searched < source.length * 50, `prism searched ${searched} characters for line breaks in ${source.length}`);
 }
 
+// Prism keeps what it found in a text, so these are timed with a new text in each run.
+for (const shape of ['    a\n:: - b\n', ':: a\n  : b\nc\n\n', '> > {{ a }}\n> - [x] b\n', '::: n\n> q\n> - b\n\n']) {
+    const time = (count) => Math.min(...[1, 2, 3].map((run) => {
+        const source = `${shape.repeat(count)}\n\nRun ${run}.`;
+        const start = process.cpuUsage();
+        engines.prism(source);
+        const { user, system } = process.cpuUsage(start);
+        return (user + system) / 1000;
+    }));
+    time(300);
+    const [few, many] = [300, 2400].map(time);
+    assert.ok(many < Math.max(few, 1) * 8 * 4, `prism: ${JSON.stringify(shape)} takes ${few.toFixed(0)} ms 300 times and ${many.toFixed(0)} 2400 times`);
+}
+
 // Prism runs its rules again for each token that a later rule takes back. They must not read the text to its end each time.
 {
     const { exec } = RegExp.prototype;
@@ -289,7 +303,7 @@ for (const [name, make] of Object.entries(SOURCES)) {
     };
     const shapes = [
         ':: a\n  : b\nc\n\n', ':: a\n  :: b\nc\n\n', `${F}\n:: a\n  : - b\n`, `1. a\n    ${F}\n${F}\n%% b\n`, ': a\n> %%%\n', 'b` c\n:: a\n',
-        ':: %%%\n> ~~~\n', '> q\n> - b\n\n', '`a` b\n$`c\n', '  %%%\na. *b\n', '*a `x` b*\n', '| a %% c | b |\n\n',
+        ':: %%%\n> ~~~\n', '> q\n> - b\n\n', '`a` b\n$`c\n', '  %%%\na. *b\n', '*a `x` b*\n', '> > {{ a }}\n> - [x] b\n', '| a %% c | b |\n\n',
     ];
     for (const shape of shapes) {
         const [few, many] = [50, 400].map((count) => searched(shape.repeat(count)));
@@ -299,7 +313,7 @@ for (const [name, make] of Object.entries(SOURCES)) {
 
 // A CRLF is one line end. Read as two, it doubles the time with each line below an open block.
 for (const opener of [F, '::: note', '%%%', '> q', `> ${F}`, `- ${F}`]) {
-    for (const line of ['some words', 'a\n', '> b']) {
+    for (const line of ['some words', 'a\n', '> b', '>']) {
         for (const engine of ['highlightjs', 'prism']) {
             const time = (count) => Math.min(...[1, 2, 3].map((run) => {
                 const source = `Text ${run}.\n\n${opener}\n${`${line}\n`.repeat(count)}`.replaceAll('\n', '\r\n');

@@ -2495,7 +2495,16 @@ const carveBlocks = (() => {
                     if (marker && lines.markers.has(lineStart + marker[1].length)) bodyColumn = marker[1].length + 1 + marker[2].length;
                 };
                 markerAt(lineStart, end);
+                // A walk that comes to a line as an earlier one did ends where that one ended.
+                var walks = scan[quoted ? 'quotedWalks' : 'walks'] ??= new Map();
+                var walk = { end: 0 };
                 for (var at = nextLine(end); at < limit && !(fence && at > fence.at);) {
+                    var known = walks.get(at);
+                    if (known && known.column === bodyColumn && known.limit === limit && known.fence === fence) {
+                        end = Math.max(end, known.walk.end);
+                        break;
+                    }
+                    walks.set(at, { column: bodyColumn, limit: limit, fence: fence, walk: walk });
                     var stop = lineEnd(at);
                     var body = text.slice(at, stop);
                     var lead = prefix.exec(body)[0];
@@ -2524,6 +2533,7 @@ const carveBlocks = (() => {
                     end = stop;
                     at = nextLine(stop);
                 }
+                walk.end = end;
                 // A fence in the entry is a token of its own, a quoted one with its first line.
                 if (fence && fence.at < end) {
                     var fenceLine = text.lastIndexOf('\n', fence.at);
@@ -2767,7 +2777,7 @@ const carveBlocks = (() => {
             var deeper = q + s + '[ \\t]+[^ \\t\\r\\n][^\\r\\n]*';
             var sibling = q + s + opener + '[^\\r\\n]*';
             var lazy = underText + q + '(?!' + s + opener + ')' + lazyText;
-            var plus = q + s + '\\+[ \\t]*\\r?';
+            var plus = q + s + '\\+[ \\t]*(?:\\r(?!\\n))?';
             // The lines of the block an earlier `+` attached, up to a blank line.
             var attached = '(?=[^\\r\\n])(?<=(?<![^\\r\\n])' + plus + '(?:\\r\\n|\\r(?!\\n)|\\n)(?:[ \\t>]*[^ \\t\\r\\n>][^\\r\\n]*(?:\\r\\n|\\r(?!\\n)|\\n)){0,64})'
                 + '(?!' + deeper + '|' + sibling + '|' + plus + '(?:\\r\\n|\\r(?!\\n)|\\n)|' + comment + '|' + lazy + ')[ \\t>]*[^ \\t\\r\\n>][^\\r\\n]*';
@@ -3758,7 +3768,7 @@ const carveBlocks = (() => {
                 // A closed code fence inside a quote, every line carrying the
                 // opener's marker run; its body stays verbatim. A line's own
                 // indent is its container's, as on a marker line (`- > ```).
-                pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*((?:> )*>) ((`|~)\3{2,})(?:(?!\3)[^\r\n]){0,512}(?:(?:\r\n|\r(?!\n)|\n)[ \t]*\1(?: [^\r\n]*|\r)?(?![^\r\n]))*?(?:\r\n|\r(?!\n)|\n)[ \t]*\1 \2\3*[ \t]*$(?![^\r\n])/m,
+                pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*((?:> )*>) ((`|~)\3{2,})(?:(?!\3)[^\r\n]){0,512}(?:(?:\r\n|\r(?!\n)|\n)[ \t]*\1(?: [^\r\n]*|\r(?!\n))?(?![^\r\n]))*?(?:\r\n|\r(?!\n)|\n)[ \t]*\1 \2\3*[ \t]*$(?![^\r\n])/m,
                 greedy: true,
                 inside: {
                     'code-block': [
@@ -3790,7 +3800,7 @@ const carveBlocks = (() => {
                 // carve-grammars#849). Its body lines are indented past the quote
                 // marker; a line back at the quote's content column ends the
                 // item, and then this does not match.
-                pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*((?:> )*>) (?:[-*](?: +\[[ xX\-_>\/!?]\])?|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\)|\.(?= {2}))) +((`|~)\3{2,})(?:(?!\3)[^\r\n]){0,512}(?:(?:\r\n|\r(?!\n)|\n)[ \t]*\1(?: {2}[^\r\n]*| ?\r?)(?![^\r\n]))*?(?:\r\n|\r(?!\n)|\n)[ \t]*\1 +\2\3*[ \t]*$(?![^\r\n])/m,
+                pattern: /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*((?:> )*>) (?:[-*](?: +\[[ xX\-_>\/!?]\])?|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})(?:\)|\.(?= {2}))) +((`|~)\3{2,})(?:(?!\3)[^\r\n]){0,512}(?:(?:\r\n|\r(?!\n)|\n)[ \t]*\1(?: {2}[^\r\n]*| ?(?:\r(?!\n))?)(?![^\r\n]))*?(?:\r\n|\r(?!\n)|\n)[ \t]*\1 +\2\3*[ \t]*$(?![^\r\n])/m,
                 greedy: true,
                 inside: {
                     'code-block': [
@@ -5007,7 +5017,7 @@ const carveBlocks = (() => {
         if (!quote[0].pattern.source.endsWith(closer)) throw new Error('quote fence rule changed shape');
         // At column 0 only: an indented quote line's host is not in view.
         const unclosed = {
-            pattern: RegExp(quote[0].pattern.source.slice(0, -closer.length).replace(/\*\?$/, '*') + '(?![^\\r\\n])(?!(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*\\1(?: [^\\r\\n]*|\\r)?(?![^\\r\\n]))', 'm'),
+            pattern: RegExp(quote[0].pattern.source.slice(0, -closer.length).replace(/\*\?$/, '*') + '(?![^\\r\\n])(?!(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*\\1(?: [^\\r\\n]*|\\r(?!\\n))?(?![^\\r\\n]))', 'm'),
             greedy: true,
             inside: quote[0].inside,
         };
@@ -5029,6 +5039,7 @@ const carveBlocks = (() => {
         // or a sibling item of a `+`-attached quote, which no pattern can tell.
         const lead = '[ \\t]*>(?!\\2 >)(?: >)* [ \\t]*';
         const line = '(?:\\r\\n|\\r(?!\\n)|\\n)' + lead + '(?!' + breaks + ')[^ \\t\\r\\n>][^\\r\\n]*';
+        carveBlocks.quotedLines = '(?:' + line + ')*';
         const markerLine = '(?:\\r\\n|\\r(?!\\n)|\\n)' + lead + '(?=' + marker + '|\\^(?:[ \\t]|$))[^\\r\\n]*';
         const quote = Prism.languages.carve.blockquote;
         quote.splice(quote.length - 1, 0, {
@@ -6167,7 +6178,8 @@ if (Prism?.languages.carve) {
         const [fences] = quote.splice(quote.findIndex(({ inside }) => inside?.['opener-prefix']), 1);
         const isSpan = ({ inside }) => Object.keys(inside)[0] === 'math';
         quote.splice(quote.findIndex((rule) => isSpan(rule) || 'definition-term' in rule.inside), 0, fences);
-        quote.filter(isSpan).forEach((rule) => gateRule(rule, (source, start, end) => leavesText(source, start, end) || passesTextQuote(source, start, end)));
+        carveBlocks.leavesQuotedText = (source, start, end) => leavesText(source, start, end) || passesTextQuote(source, start, end);
+        quote.filter(isSpan).forEach((rule) => gateRule(rule, carveBlocks.leavesQuotedText));
         // A fence behind a nested marker cuts the text that the list rule reads.
         for (const { inside } of [].concat(carve.div, carve['definition-list'])) {
             if ('title' in inside) inside.title = carve.title;
@@ -6402,7 +6414,30 @@ if (Prism?.languages.carve) {
     // them is such a line too. What it then does not take is read right behind it.
     const at = carve.blockquote.findIndex(({ pattern }) => pattern.source.includes('{0,64}?(?:\\r\\n|\\r(?!\\n)|\\n)[ \\t]*>(?!\\2 >)'));
     const quotedText = carve['lazy-line'][1];
-    const { pattern } = leaving(carve.blockquote[at], claimsOf([quotedText]));
+    // It may run to the end of the quote, so it is judged first without the lines below its marker line.
+    const { pattern: whole } = carve.blockquote[at];
+    const start = leaving({ pattern: RegExp(whole.source.slice(0, -carveBlocks.quotedLines.length), whole.flags) }, claimsOf([quotedText])).pattern;
+    const reader = Object.hasOwn(whole, 'exec') ? whole : RegExp(whole.source, start.flags);
+    const pattern = RegExp(whole.source, start.flags);
+    pattern.exec = function (source) {
+        start.lastIndex = this.lastIndex;
+        for (let found; (found = start.exec(source));) {
+            if (carveBlocks.leavesQuotedText(source, found.index, start.lastIndex)) {
+                start.lastIndex = found.index + 1;
+                continue;
+            }
+            reader.lastIndex = found.index;
+            const match = reader.exec(source);
+            if (!match || match.index === found.index) {
+                this.lastIndex = reader.lastIndex;
+                return match;
+            }
+            start.lastIndex = match.index;
+        }
+        this.lastIndex = 0;
+        return null;
+    };
+    carve.blockquote[at] = { ...carve.blockquote[at], pattern };
     carve['lazy-line'] = carve['lazy-line'].map((rule) => leaving(rule, rule === quotedText ? claimsOf([{ pattern }]) : belowEntry));
     carve.blockquote.splice(at + 1, 0, { ...quotedText, alias: 'lazy-line' });
 }
