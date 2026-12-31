@@ -5510,7 +5510,7 @@ function spanRowReader() {
     const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + marker + ')[ \\t]*)*(?=[|+])');
     const markers = RegExp(marker, 'g');
     const comment = /^\uFEFF?[ \t]*(?:>[ \t]*)*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
-    const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + block + ')*');
+    const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + rowBlock + ')*');
     const rowEnd = RegExp('^[ \\t]*(?:' + rowBlock + '[ \\t]*)*(?:%%[^|]*)?$');
     const attribute = '(?:[.#][\\w-]+|:[\\w-]*|[A-Za-z_][\\w-]*(?:=(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^\\s"\'{}|\\\\]+))?)';
     const attributes = RegExp('^(\\uFEFF?[ \\t]*(?:>[ \\t]*)*)((?:(?:' + marker + '|:) +)*)(?:\\{ *' + attribute + '(?:[ \\t]+' + attribute + ')* *\\})+[ \\t]*$');

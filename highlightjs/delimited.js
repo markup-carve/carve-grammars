@@ -30,6 +30,7 @@
             var definition = {
                 name: name,
                 aliases: [name.toLowerCase()],
+                headerRows: undefined,
                 contains: [
                     {
                         // A fence body starts at the opener's line end.
