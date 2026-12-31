@@ -2536,6 +2536,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
      * fence by matching a prefix of itself: with a 2-wide fence, a 4-backtick
      * run inside the span is content, not a closer.
      */
+    let lastCode = { source: null, end: -1 };
     function verbatimFence({ className, sigil = '', relevance = 0 }) {
         const RUN = '(?<!`)`+(?!`)';
         return {
@@ -2545,6 +2546,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             end: new RegExp(RUN),
             'on:end': (m, resp) => {
                 if (widthOf(m[0]) !== resp.data._fenceWidth) resp.ignoreMatch();
+                else if (!sigil) lastCode = { source: m.input, end: m.index + m[0].length };
             },
             relevance,
         };
@@ -5569,10 +5571,11 @@ function blockScanner(attributeBlock, isIncludeLine) {
         ],
     };
 
-    // Raw format marker: {=html} or {=latex}
+    // Raw format marker: {=html} or {=latex}, glued to the code span that it makes raw.
     const RAW_FORMAT = {
         className: 'meta',
         begin: /\{=[a-zA-Z]+\}/,
+        'on:begin': (m, resp) => { if (m.input !== lastCode.source || m.index !== lastCode.end) resp.ignoreMatch(); },
         relevance: 5,
     };
 

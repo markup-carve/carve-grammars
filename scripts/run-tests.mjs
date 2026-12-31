@@ -48,6 +48,7 @@ for (const file of [
     'tests/prism-marker-row-test.js',
     'tests/cell-quote-comment-colors-test.js',
     'tests/unclosed-attribute-block-time-test.js',
+    'tests/hljs-raw-format-test.js',
     'tests/prism-letter-marker-comment-test.js',
     'tests/prism-container-row-test.js',
     'tests/bare-opener-line-time-test.js',
