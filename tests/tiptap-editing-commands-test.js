@@ -322,4 +322,21 @@ assert.equal(serializeToCarve(long.getJSON(), { engine }), 'Fi\n\nLast\n')
 assert.ok(steps < 5, `${steps} steps`)
 long.destroy()
 
+// An empty block that was a loaded code block has no source, so the save leaves it out until it has text.
+for (const [source, saved, typed] of [
+    ['= N\n\n```js\n```\n\nEnd.\n', '= N\n\nEnd.\n', '= N\n\nx\n\nEnd.\n'],
+    ['> a\n>\n> ```\n> ```\n>\n> b\n', '> a\n>\n> b\n', '> a\n>\n> x\n>\n> b\n'],
+]) {
+    for (const change of ['toggleCodeBlock', 'setParagraph', 'setHeading']) {
+        const editor = mount(source)
+        let at = -1
+        editor.state.doc.descendants((node, pos) => { if (node.type.name === 'codeBlock') at = pos })
+        editor.chain().setTextSelection(at + 1)[change](change === 'setHeading' ? { level: 1 } : undefined).run()
+        assert.equal(serializeToCarve(editor.getJSON(), { engine }), saved, `${change} in ${JSON.stringify(source)}`)
+        editor.commands.insertContent('x')
+        assert.equal(serializeToCarve(editor.getJSON(), { engine }), change === 'setHeading' ? typed.replace('x', '= x') : typed)
+        editor.destroy()
+    }
+}
+
 console.log('✓ Tiptap typing, paste and list toggles follow Carve 0.2')
