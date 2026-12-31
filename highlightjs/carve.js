@@ -6149,7 +6149,9 @@ function blockScanner(attributeBlock, isIncludeLine) {
     DEFINITION_LIST_ENTRY.contains.push(ABBREVIATION_DEF, abbreviationOnDescription('[ \\t]*'), FOOTNOTE_DEF, REFERENCE_DEF, ...CONTAINS.slice(CONTAINS.indexOf(INLINE_FOOTNOTE)));
     FOOTNOTE_DEF.contains.push(...CONTAINS.slice(CONTAINS.indexOf(INLINE_FOOTNOTE)));
     // A fence in a description or note runs to its own end.
-    DEFINITION_LIST_ENTRY.contains.unshift(...CONTAINS.slice(CONTAINS.indexOf(CODE_BLOCK), CONTAINS.indexOf(LONE_CODE_FENCE)), BLOCKQUOTE, MARKER_BELOW_ENTRY, PLUS_ATTACH[0]);
+    // The container rules read those behind a marker; one rule per column would cost each backtick.
+    const ON_MARKER_LINE = new Set([...CODE_BLOCK_ON_MARKER_LINE, ...RAW_BLOCK_ON_MARKER_LINE]);
+    DEFINITION_LIST_ENTRY.contains.unshift(...CONTAINS.slice(CONTAINS.indexOf(CODE_BLOCK), CONTAINS.indexOf(LONE_CODE_FENCE)).filter((mode) => !ON_MARKER_LINE.has(mode)), BLOCKQUOTE, MARKER_BELOW_ENTRY, PLUS_ATTACH[0]);
     FOOTNOTE_DEF.contains.unshift(CONTAINER_FENCE_ON_MARKER_LINE, BLOCKQUOTE);
     // A comment block hides line-block lines too (C2-B-109, C2-B-111), but a
     // line comment there is text (C2-B-135).
