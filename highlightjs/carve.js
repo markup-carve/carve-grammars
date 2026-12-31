@@ -3209,15 +3209,17 @@ function blockScanner(attributeBlock, isIncludeLine) {
      */
     const QUOTED = '(?<=(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*>(?: >)* )';
     const NO_EMPTY = '(?![ \\t]*$(?![^\\r\\n]))';
+    // Behind the last quote mark, which itself stands behind an item marker. The block scan decides what is a marker.
+    const BEHIND_QUOTE = '(?<!^(?<![^\\r\\n])\\uFEFF?[ \\t>]*)>[ \\t]+';
     BLOCKQUOTE.contains.push(
         ...markersBehindMarker(QUOTED.slice(4, -1) + '[ \\t]*', (m) => !blockScan(m.input).marks.has(m.index)),
-        // The markers of a quote on a list marker line.
+        // The markers of a quote behind other markers, also of a further quote on the line.
         {
-            begin: RegExp('(?=[-*.\\dA-Za-z])(?<= )(?<=' + LIST_MARKER_BEFORE_BLOCK + '(?:> )+[ \\t]*)' + LINE_MARKER + '(?:(?= )|' + GLUED_ATTR_BLOCK + ')' + NO_EMPTY),
+            begin: RegExp('(?=[-*.\\dA-Za-z])(?<= )(?<=' + BEHIND_QUOTE + ')' + LINE_MARKER + '(?:(?= )|' + GLUED_ATTR_BLOCK + ')' + NO_EMPTY),
             'on:begin': (m) => { m.rule.scope = blockScan(m.input).marks.has(m.index) ? 'bullet' : undefined; },
             relevance: 0,
         },
-        ...markersBehindMarker(LIST_MARKER_BEFORE_BLOCK + '(?:> )+[ \\t]*', (m) => !blockScan(m.input).marks.has(m.index)),
+        ...markersBehindMarker(BEHIND_QUOTE, (m) => !blockScan(m.input).marks.has(m.index)),
         {
             className: 'section',
             begin: RegExp('(?=[#=])' + QUOTED.slice(0, -1) + '[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?)(?:#{1,6}|={1,6})(?= )' + NO_EMPTY),

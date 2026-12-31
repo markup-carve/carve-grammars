@@ -5754,7 +5754,7 @@ if (Prism?.languages.carve) {
         const nestedMarkers = '(?:(?:[-*]|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\\)|(?:[a-z]|[ivxlcdm]{2,9})\\.'
             + '|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?=(?:' + glued.pattern.source + ')? {2}))(?:' + glued.pattern.source + ')? +)+(?:' + TASK_BOX + ' +)?(?=\\S)';
         // The markers and task boxes that the rules above leave, read from the block scan.
-        const itemMarkerMatcher = () => {
+        const itemMarkerMatcher = (inQuote) => {
             const matcher = /(?:)/g;
             const mark = new RegExp('(?:[-*]|[0-9A-Za-z]*[.)])(?:' + glued.pattern.source + ')?|\\[[ xX_/!>?-]\\]', 'y');
             matcher.exec = function (source) {
@@ -5764,7 +5764,7 @@ if (Prism?.languages.carve) {
                     mark.lastIndex = scan.markList[n];
                     const match = mark.exec(source);
                     // The quote rules read their own lines.
-                    if (!match || source.slice(lineStartAt(source, match.index), match.index).includes('>')) continue;
+                    if (!match || !inQuote && source.slice(lineStartAt(source, match.index), match.index).includes('>')) continue;
                     this.lastIndex = mark.lastIndex;
                     return match;
                 }
@@ -5795,7 +5795,9 @@ if (Prism?.languages.carve) {
             keys.splice(keys.findIndex(([key]) => key === 'list') + 1, 0,
                 ['nested-list', { pattern: RegExp('^(?<![\\s\\S])[ \\t]*' + nestedMarkers, 'm'), alias: 'punctuation', inside: { attributes: glued, constant: grammar.list[0].inside.constant } }],
                 ['title-on-marker-line', titleOnMarkerLine],
-                ['quote-on-marker-line', { pattern: /^(?<![\s\S])>(?: >)*(?= |$(?![^\r\n]))/m, alias: 'punctuation' }]);
+                ['quote-on-marker-line', { pattern: /^(?<![\s\S])>(?: >)*(?= |$(?![^\r\n]))/m, alias: 'punctuation' }],
+                // The markers behind a second quote on the line.
+                ['item-marker', { ...grammar['item-marker'], pattern: itemMarkerMatcher(true) }]);
             for (const key of Object.keys(inside)) delete inside[key];
             Object.assign(inside, Object.fromEntries(keys));
         }
