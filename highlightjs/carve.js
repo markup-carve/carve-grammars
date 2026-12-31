@@ -731,6 +731,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const BREAK = shape('\\*{3,}[ \\t]*$');
     const LINE_COMMENT = shape('%%(?!%)');
     const REGION_MARKER = shape('%%[ \\t]*#(?:region|endregion)(?![A-Za-z0-9_-])');
+    const INDENTED_REGION_MARKER = shape('[ \\t]*' + REGION_MARKER.source);
     const CAPTION = shape('\\^ ' + CONTENT);
     const FOOTNOTE = shape('\\[\\^' + LABEL + CONTENT);
     const ABBREVIATION = shape('\\*\\[[A-Za-z0-9]+\\]: ' + CONTENT);
@@ -751,7 +752,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const IMAGE_REFERENCE = shape('\\[[^\\]]*\\]');
     const IMAGE_TITLE = shape(' ' + TITLE + ' *\\)');
     const INCLUDE_PATH = /^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/;
-    const QUOTED_VALUES = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
+    // An unquoted value may hold an apostrophe, so a quoted one starts right behind its `:`.
+    const QUOTED_VALUES = /(@[A-Za-z_][\w-]*:)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/g;
     const DISPLAY_MATH = shape('\\$\\$(`+)(?!`)(?:(?!\\1).)+\\1' + ATTRIBUTES + '[ \\t]*$');
     const ROW_TAIL = shape('( ?' + attributeBlock + ATTRIBUTES + ')?(?:[ \\t]+%%.*|[ \\t]*)$');
     const PLUS_ONLY = shape('\\+[ \\t]*$');
@@ -768,6 +770,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
             this.marks = new Set();
             this.fences = [];
             this.textLines = new Set();
+            // The comment lines among them: no code span reaches over one.
+            this.comments = new Set();
             this.definitions = new Set();
             this.headings = [];
             this.rows = new Set();
@@ -824,7 +828,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, definitions: this.definitions, headings: this.headings, rows: this.rows };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, definitions: this.definitions, headings: this.headings, rows: this.rows };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -905,7 +909,10 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 this.closeUnowned(matched);
                 this.captionDepth = -1;
                 this.blanks = 0;
-            } else if (this.leaf) this.textLines.add(this.start);
+            } else if (this.leaf) {
+                this.textLines.add(this.start);
+                this.comments.add(this.start);
+            }
             return true;
         }
         // C2-B-083, C2-B-084: indented lines below a definition may continue it.
@@ -1153,7 +1160,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // The offset behind the bracket that closes the one at `from`, or -1.
         labelEnd(from) {
             const lastRuns = this.lastRuns(this.line);
-            const parts = /\\.?|`+|[[\]]/g;
+            const parts = /\\.?|`+|\{[%#]|[[\]]/g;
+            const ends = {};
             parts.lastIndex = from;
             let depth = 0;
             let code = 0;
@@ -1164,6 +1172,11 @@ function blockScanner(attributeBlock, isIncludeLine) {
                     else if (lastRuns.get(found.length) > part.index) code = found.length;
                 } else if (code > 0) {
                     if (found.length > 1) parts.lastIndex--;
+                } else if (found[0] === '{') {
+                    // A bracket in a braced comment is none (C2-I-025).
+                    const closer = found[1] + '}';
+                    ends[closer] ??= this.line.lastIndexOf(closer);
+                    if (ends[closer] >= parts.lastIndex) parts.lastIndex = this.line.indexOf(closer, parts.lastIndex) + 2;
                 } else if (found === '[') depth++;
                 else if (found === ']' && --depth === 0) return part.index + 1;
             }
@@ -1330,7 +1343,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             const rest = this.line.slice(this.pos);
             if (!rest.startsWith('{{ ') || !isIncludeLine(rest)) return false;
             // C2-B-147: a code include takes a caption.
-            if (/@code(?![\w-])/.test(rest.replace(INCLUDE_PATH, '').replace(QUOTED_VALUES, ''))) this.captionDepth = this.stack.length;
+            if (/@code(?![\w-])/.test(rest.replace(INCLUDE_PATH, '').replace(QUOTED_VALUES, '$1'))) this.captionDepth = this.stack.length;
             return true;
         }
         // C2-B-125, C2-B-126.
@@ -1357,7 +1370,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 const matched = this.matchLine();
                 // C2-B-243: a comment line at any indent stands between the two.
                 const isComment = this.test(/[ \t]*%%(?!%)/y, 0) !== null;
-                if (isComment && !behindMarker && !this.test(REGION_MARKER, 0)) continue;
+                if (isComment && !behindMarker && !this.test(INDENTED_REGION_MARKER, 0)) continue;
                 if (isComment || /^[ \t]/.test(this.line) || this.line === '') break;
                 const item = this.stack.length - 1;
                 attaches = !behindMarker || !(this.test(ATTRIBUTE_LINE, 0) || (matched === item && this.continuesList(this.stack[item - 1])));
@@ -2501,8 +2514,11 @@ function blockScanner(attributeBlock, isIncludeLine) {
     // concatenates every sibling mode's `begin` into one alternation, so
     // group NUMBERS shift with unrelated modes.
     const widthOf = (text) => /`*$(?![^\r\n])/.exec(text)[0].length;
-    // The line break at `at` ends the text, unless the next line goes on with it.
-    const endsText = (input, at) => !blockScan(input).textLines.has(at + 1);
+    // The line break at `at` ends the text, unless the next line goes on with it and is no comment.
+    const endsText = (input, at) => {
+        const { textLines, comments } = blockScan(input);
+        return !textLines.has(at + 1) || comments.has(at + 1);
+    };
     const endsLine = () => true;
     // A table cell's content ends at its row, unless a continuation row follows.
     const TABLE_ROW_END = /\n(?![ \t]*\+(?:\\.|[^\\\n])*\|[ \t]*$(?![^\r\n]))/my;
@@ -4932,7 +4948,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // Opens only where its closer arrives in the paragraph: an unclosed
         // `{%` is text, so it cannot swallow an enclosing closer
         // (carve-grammars#461). Tempered like CRITIC_COMMENT's guard.
-        begin: /\{%(?=(?:[^%\n]|%(?!\})|\n(?![ \t\r]*\n)){0,4096}%\})/,
+        begin: /\{%(?=(?:[^%\n]|%(?!\})|\n(?![ \t\r]*\n|[ \t]*(?:>[ \t]+)*%%)){0,4096}%\})/,
         end: /%\}/,
         relevance: 5,
     };
@@ -5343,7 +5359,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             } else if (commented && quoteAboveIsText(input, nextLineStart(input, lineEndFrom(input, host)))) return false;
             // C2-B-147: a code include takes a caption, but only one right below it.
             const include = line.replace(/^\uFEFF?[ \t]*(?:(?:[-*]|\d{1,9}[.)]) +)?/, '');
-            const options = include.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
+            const options = include.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/, '').replace(/(@[A-Za-z_][\w-]*:)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/g, '$1');
             if (include.startsWith('{{ ') && /@code(?![\w-])/.test(options)) return (/^\uFEFF?[ \t]*\{/.test(line) || /^[ \t]/.test(input.slice(start, start + 1))) && shared.standaloneInclude(input, host, include);
         }
         if (TABLE_LINE.test(line) || BARE_CODE_FENCE_LINE.test(line)) return true;
@@ -6387,15 +6403,14 @@ function blockScanner(attributeBlock, isIncludeLine) {
         BLOCKQUOTE.contains.splice(sink, 0, ...inline);
         const content = BLOCKQUOTE.contains.find((mode) => mode.contains?.some((child) => child.begin?.source === '(?<=[ \\t])%%'));
         content.contains.push(...inline.slice(ONE_LINE_VERBATIM.length + 4));
-        // Code that goes on in lazy lines holds the quote open with it. A comment line keeps its color.
-        const endsLazyText = (input, at) => endsText(input, at) || /^[ \t]*%%/.test(input.slice(at + 1, at + 64));
+        // Code that goes on in lazy lines holds the quote open with it.
         BLOCKQUOTE.contains.push(...[MATH_DISPLAY, MATH_INLINE, LITERAL_INLINE, INLINE_CODE]
             .map((mode) => ({
                 ...mode,
                 'on:begin': (m, resp) => {
                     // A fence run in text: the span takes the quote markers on its lines, as a fence does.
-                    if (widthOf(m[0]) > 2) return runOpener(endsText)(m, resp);
-                    runOpener(endsLazyText)(m, resp);
+                    runOpener(endsText)(m, resp);
+                    if (widthOf(m[0]) > 2) return;
                     // In a line that goes on with a text the run may be the closer of one above.
                     if (!resp.isMatchIgnored && blockScan(m.input).textLines.has(lineStartBefore(m.input, m.index))) resp.ignoreMatch();
                 },

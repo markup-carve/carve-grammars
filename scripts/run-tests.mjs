@@ -44,6 +44,7 @@ for (const file of [
     'tests/theme-scope-colors-test.js',
     'tests/hljs-container-table-test.js',
     'tests/hljs-container-spans-test.js',
+    'tests/block-scan-shapes-test.js',
     'tests/hljs-marker-below-block-test.js',
     'tests/hljs-marker-line-fence-test.js',
     'tests/list-marks-below-blocks-test.js',
