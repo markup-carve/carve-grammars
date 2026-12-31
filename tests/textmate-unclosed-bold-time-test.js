@@ -101,10 +101,13 @@ for (const unit of units) {
     assert.ok(ratio < 2.4, `javascript: ${JSON.stringify(unit)} took ${ratio.toFixed(2)} times closed spans of the same length`);
 }
 // A rule that matches without taking text along makes this engine search the line again.
-for (const unit of [' *}x ', 'x{*/', '{*[[', '{**}{*', '*}{*{*']) for (const prefix of ['= ', '![a](u)\n^ ']) {
+for (const unit of [' *}x ', 'x{*/', '{*[[', '{**}{*', '*}{*{*', '*a*b c* ']) for (const prefix of ['= ', '![a](u)\n^ ']) {
     const ratio = growth(javascript, line('', 'a *b* c ', 3000), line(prefix, unit, 3000), 1);
     assert.ok(ratio < 1, `javascript: ${JSON.stringify(prefix + unit)} took ${ratio.toFixed(2)} times closed spans of the same length`);
 }
+// Inside bold, an unclosed `{*` searches no later one, although a `*}` ends the line.
+const braces = growth(javascript, line('', 'a *b* c ', 1200), `*a ${'{*b '.repeat(300)}*}`, 4);
+assert.ok(braces < 4, `javascript: "{*b " in bold took ${braces.toFixed(2)} times closed spans of the same length`);
 console.log('TextMate unclosed bold openers: linear in Oniguruma, no slower than closed spans in JavaScript');
 
 // Longer than any window a bounded search would use.
@@ -143,6 +146,9 @@ for (const path of ['textmate/carve.tmLanguage.json', 'textmate/carve.compact.tm
         // In a title, an unclosed `*` comes before bold italic, and bold italic before bold.
         ['= */i/*{%%}b', 'markup.bold.italic', ''],
         ['= {% z %}*/i/*', 'markup.bold.italic', 'i'],
+        // A `*` in front of a letter does not close, with a comment between them or without.
+        ['= *a*{%%}b c', 'markup.bold.carve', ''],
+        ['= *a*b* c', 'markup.bold.carve', ''],
         // A run with an attribute block can end early, and another one opens in the same region.
         ['*a {*{.x}*}*{%*e* z', 'markup.bold.carve', 'a {*{.x}*}e'],
         // No distance to a closer changes the reading.
