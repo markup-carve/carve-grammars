@@ -5378,26 +5378,15 @@ function blockScanner(attributeBlock, isIncludeLine) {
         relevance: 5,
     };
 
-    /*
-     * THE QUOTE DECIDES THE BRANCH, the technique Prism's `includeQuotedPart`
-     * already uses: a quote's two alternatives carry lookaheads that negate
-     * each other, so exactly one is ever viable at a given quote, and the
-     * ordinary class below excludes both quote characters so nothing else can
-     * claim one. The alternation therefore offers the engine no second path to
-     * re-enter - which is what keeps the scan linear, because as a plain
-     * alternation a `"` is both an opener and an ordinary character and a line
-     * with no closer makes the engine try both at every quote
-     * (scripts/scan-superlinear.mjs, the `unterminated, closer baits` row).
-     */
-    const includeQuotedPart = (quote) => {
-        const body = `(?:\\\\.|[^${quote}\\\\\\n])*`;
-        return `${quote}(?=${body}${quote})${body}${quote}|${quote}(?!${body}${quote})`;
+    // Behind a quote with no closer every later one of its kind has none either, so those are read without a search for it.
+    const includeOptions = () => {
+        const body = (quote) => `(?:\\\\.|[^${quote}\\\\\\n])*${quote}`;
+        const units = (...parts) => `(?:${[' *@(?=[^\\s}@])', ...parts].join('|')})*`;
+        const unclosed = (quote) => `${quote}(?!${body(quote)})`;
+        const behind = (quote, other) => unclosed(quote) + units(other + body(other), `[^\\s}@${other}]`)
+            + `(?:${unclosed(other)}${units('[^\\s}@]')})?`;
+        return `(?:(?= *@)${units('"' + body('"'), "'" + body("'"), `[^\\s}"'@]`)}(?:${behind('"', "'")}|${behind("'", '"')})?)?`;
     };
-
-    /* One unit of a part, as Prism's `includePart`: a terminated run, a lone
-     * quote that opens none, or an ordinary character other than space, `}` or `@`. */
-    const INCLUDE_PART_UNIT =
-        `(?:${includeQuotedPart('"')}|${includeQuotedPart("'")}|[^\\s}"'@])`;
 
     /*
      * Reserved processor syntax: `{{ path #section @key:value }}` (PART 9
@@ -5441,7 +5430,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             // spaces, and an unquoted value holds no `@`, so the runs split one
             // way only. A word that is no option ends the scan: on a line of
             // unclosed `{{`, each opener reads one word, not the line (#988).
-            + `(?: *@${INCLUDE_PART_UNIT}+)* +\\}\\}(?=[ \\t]*\\r?$(?![^\\r\\n])))`,
+            + `${includeOptions()} +\\}\\}(?=[ \\t]*\\r?$(?![^\\r\\n])))`,
             'm',
         ),
         end: /\}\}|$(?![^\r\n])/,
@@ -5610,6 +5599,33 @@ function blockScanner(attributeBlock, isIncludeLine) {
     });
     const ONE_LINE_VERBATIM = [MATH_DISPLAY, MATH_INLINE, LITERAL_INLINE, INLINE_CODE].map(lineBounded);
 
+    // The openers in front of the next closer, or of the end of the line or cell, share one search for it.
+    let lineClosers = { source: null, spans: new Map() };
+    const closesOnLine = (source, from, delimiter, braced, inCell) => {
+        if (lineClosers.source !== source) lineClosers = { source, spans: new Map() };
+        const key = delimiter + braced + inCell;
+        const known = lineClosers.spans.get(key);
+        if (known && known.from <= from && from <= known.at) return known.closes;
+        let at = from;
+        let closes = false;
+        for (; at < source.length && source[at] !== '\n' && !(inCell && source[at] === '|'); at++) {
+            if (inCell && source[at] === '\\') {
+                if (!/./.test(source[at + 1] ?? '')) break;
+                at++;
+            } else if (source[at] === delimiter && (braced ? source[at + 1] === '}' : /\S/.test(source[at - 1]))) {
+                closes = true;
+                break;
+            }
+        }
+        lineClosers.spans.set(key, { from, at, closes });
+        return closes;
+    };
+    const unlessClosed = (inCell) => (m, resp) => {
+        const braced = m[0] === '{';
+        const at = m.index + (braced ? 1 : 0);
+        if (closesOnLine(m.input, at + 1, m.input[at], braced, inCell)) resp.ignoreMatch();
+    };
+
     /*
      * The rest of the inline set, since the engine renders every inline
      * construct in a title or caption. An opener whose closer is not on the
@@ -5617,9 +5633,9 @@ function blockScanner(attributeBlock, isIncludeLine) {
      * lines from opening at all.
      */
     const LINE_INLINE = [
-        { begin: /([*/_~=])(?![^\n]*?(?<=\S)\1)/, relevance: 0 },
+        { begin: /[*/_~=]/, 'on:begin': unlessClosed(false), relevance: 0 },
         // Only the brace: a heading's `{#id}` is text whose `#id` is still a tag (corpus 213).
-        { begin: /\{(?=([*/_~=^,+\-#%])(?![^\n]*?\1\}))/, relevance: 0 },
+        { begin: /\{(?=[*/_~=^,+\-#%])/, 'on:begin': unlessClosed(false), relevance: 0 },
         INLINE_FOOTNOTE, FOOTNOTE_REF, IMAGE, REFERENCE_IMAGE, SPAN, REFERENCE_LINK, CITATION, INLINE_EXTENSION,
         LINK, AUTOLINK, EMAIL_AUTOLINK, INSERT, DELETE, CRITIC_COMMENT, MENTION, CROSS_REF,
         HIGHLIGHT, SUBSCRIPT, SUPERSCRIPT, BOLD_ITALIC, STRONG, EMPHASIS, UNDERLINE, STRIKETHROUGH,
@@ -5639,8 +5655,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
     // closer is not in the same cell is text.
     const CELL_SPAN = (group) => '(`+)(?!`)(?:[^`\\n]|(?!\\' + group + '(?!`))`+(?!`)){1,4096}?\\' + group + '(?!`)';
     const CELL_INLINE = [
-        { begin: /([*/_~=])(?!(?:\\.|[^\\\n|])*?(?<=\S)\1)/, relevance: 0 },
-        { begin: /\{(?=([*/_~=^,+\-#%])(?!(?:\\.|[^\\\n|])*?\1\}))/, relevance: 0 },
+        { begin: /[*/_~=]/, 'on:begin': unlessClosed(true), relevance: 0 },
+        { begin: /\{(?=[*/_~=^,+\-#%])/, 'on:begin': unlessClosed(true), relevance: 0 },
         // The label's end is behind a pipe, and a code span may hold one.
         { begin: new RegExp('(?::[\\w-]+|!)?\\[(?=(?:[^\\\\\\n`|\\]]|\\\\.|' + CELL_SPAN(1) + '|(?!' + CELL_SPAN(2) + ')`+(?!`)){0,512}\\|)'), relevance: 0 },
         ...LINE_INLINE.slice(2),

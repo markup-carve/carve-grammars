@@ -39,10 +39,24 @@ const withoutComments = (value) => {
     }
     return value;
 };
-const compact = `${JSON.stringify(withoutComments(reduced))}\n`;
+// Rules with the same content are written once; merging two can make the rules that include them equal.
+const mergeEqualRules = (grammar) => {
+    const kept = new Map();
+    const alias = new Map();
+    for (const [name, rule] of Object.entries(grammar.repository)) {
+        const key = JSON.stringify(rule);
+        if (kept.has(key)) alias.set(`#${name}`, `#${kept.get(key)}`);
+        else kept.set(key, name);
+    }
+    if (!alias.size) return grammar;
+    for (const name of alias.keys()) delete grammar.repository[name.slice(1)];
+    return mergeEqualRules(JSON.parse(JSON.stringify(grammar, (key, value) => key === 'include' ? alias.get(value) ?? value : value)));
+};
+const merged = mergeEqualRules(withoutComments(reduced));
+const compact = `${JSON.stringify(merged)}\n`;
 if (process.argv.includes('--check')) {
     if (readFileSync(target, 'utf8') !== compact) throw new Error(`${target} is stale`);
 } else {
     writeFileSync(target, compact);
 }
-console.log(`${target}: ${Buffer.byteLength(compact)} bytes, ${reachable.size} reachable rules`);
+console.log(`${target}: ${Buffer.byteLength(compact)} bytes, ${Object.keys(merged.repository).length} rules`);
