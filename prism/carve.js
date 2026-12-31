@@ -6700,34 +6700,59 @@ if (Prism?.languages.carve) {
     });
 }
 
-// A row on the line of a list marker (C2-B-166), read from its first pipe as one at the start of a line is.
+// A row on the line of a list, description or quote marker (C2-B-166), read from its first pipe as one at the start of a line is.
 if (Prism?.languages.carve) {
     const { carve } = Prism.languages;
     const { table } = carve;
     const { blockScan, firstAtOrAfter } = carveBlocks;
     const row = RegExp(table.pattern.source.replace(/^.*?(?=\\\|)/, ''), 'my');
-    const pattern = /(?:)/g;
-    pattern.exec = function (source) {
-        const scan = blockScan(source);
-        scan.markerRows ??= [...scan.rows].filter(([start, pipe]) => /^[^>]*(?:[^\uFEFF \t|+>:][ \t]+|\]:[ \t]+)$/.test(source.slice(start, pipe))).map(([, pipe]) => pipe);
-        for (let n = firstAtOrAfter(scan.markerRows, this.lastIndex); n < scan.markerRows.length; n++) {
-            row.lastIndex = scan.markerRows[n];
-            const match = row.exec(source);
-            if (match) {
-                this.lastIndex = row.lastIndex;
-                return match;
-            }
-        }
-        this.lastIndex = 0;
-        return null;
+    // The offsets of the first pipes behind a prefix that `prefix` accepts.
+    const rowsBehind = (prefix, inEntry) => {
+        const memo = { source: null, pipes: [] };
+        return (source) => {
+            if (memo.source === source) return memo.pipes;
+            // The token of a further description of an entry holds no term.
+            const lead = inEntry && /^(\uFEFF?[ \t]*(?:>[ \t]+)*): /.exec(source);
+            const term = lead ? lead[1] + ':: t\n' : '';
+            const rows = source.includes('|') ? [...blockScan(term + source).rows] : [];
+            const pipes = rows.filter(([start, pipe]) => prefix.test((term + source).slice(start, pipe))).map(([, pipe]) => pipe - term.length);
+            return Object.assign(memo, { source, pipes }).pipes;
+        };
     };
-    const rules = [table, { ...table, pattern }];
+    const rowRule = (prefix, inEntry = false) => {
+        const pipesOf = rowsBehind(prefix, inEntry);
+        const pattern = /(?:)/g;
+        pattern.exec = function (source) {
+            const pipes = pipesOf(source);
+            for (let n = firstAtOrAfter(pipes, this.lastIndex); n < pipes.length; n++) {
+                row.lastIndex = pipes[n];
+                const match = row.exec(source);
+                if (match) {
+                    this.lastIndex = row.lastIndex;
+                    return match;
+                }
+            }
+            this.lastIndex = 0;
+            return null;
+        };
+        return { ...table, pattern };
+    };
+    const rules = [table, rowRule(/^[^>]*(?:[^\uFEFF \t|+>:][ \t]+|\]:[ \t]+)$/)];
+    const behindQuote = rowRule(/>/);
+    const inDescription = rowRule(/:[ \t]+(?:[^>]*[ \t])?$/, true);
     const seen = new Set();
     const visit = (set) => {
         if (!set || typeof set !== 'object' || seen.has(set)) return;
         seen.add(set);
         Object.values(set).flat().forEach((rule) => visit(rule?.inside));
         if (set.table === table) set.table = rules;
+        else if (set.table?.lookbehind) set.table = [set.table, behindQuote];
+        else if ('definition-term' in set && !('table' in set)) {
+            const entries = Object.entries(set);
+            entries.splice(entries.findIndex(([key]) => key === 'definition-term') + 1, 0, ['table', inDescription]);
+            for (const key of Object.keys(set)) delete set[key];
+            Object.assign(set, Object.fromEntries(entries));
+        }
     };
     visit(carve);
 }
