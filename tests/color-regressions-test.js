@@ -107,4 +107,16 @@ for (const name of ['prism', 'highlightjs']) {
     }
 }
 
+// C2-B-169: a cell on a marker line keeps the colors of its links, and a cell elsewhere has the same.
+const links = [
+    ['| <https://x.y> |\n', '<https://x.y>', ''],
+    ['- | <https://x.y> b |\n', '<https://x.y>', ''],
+    ['- | [ab](u "t v") |\n', '[ab](u "t v")', 'ab'],
+    [':: t\n: | [ab](u) |\n', '[ab](u)', 'ab'],
+    ['> | [ab](u) | c |\n', '[ab](u)', 'ab'],
+    ['| a |\n+ [ab](u) |\n', '[ab](u)', 'ab'],
+];
+check(/url/, links.map(([source, link]) => [source, '<a href', link]), ['prism']);
+check(/link-text/, links.map(([source, , text]) => [source, '<a href', text]), ['prism']);
+
 console.log(`color-regressions: ${checks} checks passed`);

@@ -6303,7 +6303,10 @@ if (Prism?.languages.carve) {
             Object.assign(set, Object.fromEntries(entries));
         };
         for (const rule of carve.blockquote) complete(rule.inside);
-        for (const rule of [].concat(carve.table, carve['table-continuation'])) complete(rule?.inside);
+        for (const { inside } of [].concat(carve.table, carve['table-continuation'])) {
+            complete(inside);
+            inside.url = carve.title.inside.url;
+        }
     }
     // A pipe outside code ends the cell, so no inline form reaches over it.
     {
