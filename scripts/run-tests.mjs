@@ -8,6 +8,7 @@ for (const file of [
     'tests/textmate-differential-gaps-test.js',
     'tests/textmate-continuation-columns-test.js',
     'tests/textmate-bracket-time-test.js',
+    'tests/textmate-task-box-context-test.js',
     'tests/textmate-list-marker-time-test.js',
     'tests/textmate-unclosed-bold-time-test.js',
     'tests/textmate-inline-brackets-test.js',
