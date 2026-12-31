@@ -4,9 +4,16 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- highlight.js colors a code fence behind a lettered or Roman marker (`a.`, `i.`) or a marker with attributes (`-{.x}`) as code again. Since 0.2.10 its content was colored as markup. Such a fence without a closer is now code to the end of its item, too.
+- highlight.js: a CSV or TSV grammar that the application registered itself is no longer written to. A frozen one left the whole document uncolored in 0.2.10.
+- highlight.js: a quoted footnote with a list no longer changes the colors of the next document with the same lines.
+- highlight.js leaves a `<` in the first table column plain when the cell attributes hold an opening brace, as in `|{k=a{b} < |`. It and Prism color a `^` behind such attributes as a row span.
+
 ## [0.2.10] - 2026-12-31
 
-The Prism, highlight.js, TextMate and Shiki grammars color headings, list markers, tables, includes and code fences closer to how the engines read them, and no longer slow down on crafted lines. The Tiptap kit saves more edits and pastes, and Shift+Enter adds a line break in a table cell.
+The Prism, highlight.js, TextMate and Shiki grammars color headings, list markers, tables, includes and code fences closer to how the engines read them, and no longer slow down on most crafted lines. The Tiptap kit saves more edits and pastes, and Shift+Enter adds a line break in a table cell.
 
 ### Fixes
 

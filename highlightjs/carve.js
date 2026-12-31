@@ -593,7 +593,7 @@ function spanRowReader() {
     const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + marker + ')[ \\t]*)*(?=[|+])');
     const markers = RegExp(marker, 'g');
     const comment = /^\uFEFF?[ \t]*(?:>[ \t]*)*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
-    const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + block + ')*');
+    const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + rowBlock + ')*');
     const rowEnd = RegExp('^[ \\t]*(?:' + rowBlock + '[ \\t]*)*(?:%%[^|]*)?$');
     const attribute = '(?:[.#][\\w-]+|:[\\w-]*|[A-Za-z_][\\w-]*(?:=(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^\\s"\'{}|\\\\]+))?)';
     const attributes = RegExp('^(\\uFEFF?[ \\t]*(?:>[ \\t]*)*)((?:(?:' + marker + '|:) +)*)(?:\\{ *' + attribute + '(?:[ \\t]+' + attribute + ')* *\\})+[ \\t]*$');
@@ -3355,7 +3355,12 @@ function isolateResumeMatchers(mode) {
         }
         const input = lines.join('\n');
         quoteText = input;
-        return markerIsParagraphText({ input, index: input.length - own.length });
+        try {
+            return markerIsParagraphText({ input, index: input.length - own.length });
+        } finally {
+            // A document of the same text is no quote.
+            quoteText = undefined;
+        }
     };
 
     // Bullet list items: - or *
@@ -4166,7 +4171,8 @@ function isolateResumeMatchers(mode) {
         ...(subLanguage === 'csv' || subLanguage === 'tsv' ? {
             'on:begin': (m) => {
                 const language = hljs?.getLanguage?.(subLanguage);
-                if (language) language.headerRows = headerRows(m.input, m.index);
+                // Only the grammar in delimited.js has the field; one of the application's own is left alone.
+                if (language && 'headerRows' in language) language.headerRows = headerRows(m.input, m.index);
             },
         } : {}),
     });
@@ -5578,6 +5584,29 @@ function isolateResumeMatchers(mode) {
         const run = fenceRunAt(m, at);
         return run && run.depth > 0 && run.quoted === quoted ? run : null;
     };
+    // The walk reads neither `a. ` nor a marker with attributes, so the fence behind one
+    // is read here: it keeps the blank lines and those indented past its marker.
+    const LAST_LINE_MARKER = RegExp('(?<=^|[ \\t])' + LINE_MARKER + '(?:' + GLUED_ATTR_RUN + ')? +(?:' + TASK_BOX + ' +)?$');
+    const markerLineFenceRun = (input, at) => {
+        const start = lineStartBefore(input, at);
+        if (markerIsParagraphText({ input, index: start })) return null;
+        const prefix = input.slice(start, at).replace('\uFEFF', '');
+        const marker = columnOf(prefix.slice(0, prefix.search(LAST_LINE_MARKER)).replace(/[^\t]/g, ' '));
+        let end = at + lineAt(input, at).length;
+        const run = /^(?:`+|~+)/.exec(input.slice(at, end))[0];
+        for (let next = nextLineStart(input, end); next < input.length;) {
+            const line = lineAt(input, next);
+            const past = next + line.length;
+            if (/[^ \t]/.test(line)) {
+                if (leadColumn(line) <= marker) break;
+                end = past;
+                const text = line.trim();
+                if (text.length >= run.length && text === run[0].repeat(text.length)) break;
+            }
+            next = nextLineStart(input, past);
+        }
+        return { end };
+    };
     const documentFence = (m, at) => {
         const run = fenceRunAt(m, at);
         return run?.depth === 0 && !run.inItem;
@@ -5594,7 +5623,7 @@ function isolateResumeMatchers(mode) {
             : '^(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*' + line),
         'on:begin': (m, resp) => {
             const at = m.index + m[0].search(/[`~%]/);
-            const run = containerFenceRun(m, at, quoted);
+            const run = containerFenceRun(m, at, quoted) ?? (onMarkerLine ? markerLineFenceRun(m.input, at) : null);
             const comment = m.input.charAt(at) === '%';
             m.rule.scope = run ? (comment ? 'comment' : 'code') : (comment ? 'comment' : quoted || onMarkerLine ? undefined : 'keyword');
             resp.data.fenceEnd = run ? run.end : -1;
