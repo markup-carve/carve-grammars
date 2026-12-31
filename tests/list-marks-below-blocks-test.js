@@ -314,28 +314,34 @@ for (const shape of ['    a\n:: - b\n', ':: a\n  : b\nc\n\n', '> > {{ a }}\n> - 
 
 // The kept matches do not carry the quote depth of one text into the next.
 {
-    const line = `> > > - ${'x'.repeat(504)}`;
-    const { carve } = Prism.languages;
-    const alone = JSON.stringify(Prism.tokenize(`> > a\n${line}`, carve));
-    Prism.tokenize(`> a\n${line}`, carve);
-    assert.equal(JSON.stringify(Prism.tokenize(`> > a\n${line}`, carve)), alone, 'prism colors a quote as it does in a new process');
+    const tokens = (quote, letter) => JSON.stringify(Prism.tokenize(`${quote} a\n> > > - ${letter.repeat(504)}`, Prism.languages.carve)).replaceAll(letter, 'X');
+    const alone = tokens('> >', 'Y');
+    tokens('>', 'X');
+    assert.equal(tokens('> >', 'X'), alone, 'prism colors a quote as it does in a new process');
 }
 
 // Nor are they compared to the end of an equal text on every call.
 {
+    let highlight;
     const copy = (count) => Buffer.from('`a` b '.repeat(count)).toString();
-    const time = (count) => Math.min(...[1, 2, 3].map(() => {
-        const source = copy(count);
+    const time = (source) => {
         const start = performance.now();
-        Prism.tokenize(source, Prism.languages.carve);
+        highlight(source);
         return performance.now() - start;
-    }));
-    const [few, many] = [8000, 64000].map((count) => (time(count), time(count)));
-    assert.ok(many < few * 20 + 100, `prism takes ${few.toFixed(0)} ms for a copy of 8,000 code spans and ${many.toFixed(0)} for 64,000`);
+    };
+    for (const run of [(source) => Prism.tokenize(source, Prism.languages.carve), engines.prism]) {
+        highlight = run;
+        const [few, many] = [8000, 64000].map((count) => {
+            const source = copy(count);
+            for (const text of [source, 'short', copy(count)]) run(text);
+            return Math.min(time(source), time(source));
+        });
+        assert.ok(many < few * 20 + 100, `prism takes ${few.toFixed(0)} ms for a copy of 8,000 code spans and ${many.toFixed(0)} for 64,000`);
+    }
 }
 
 // A CRLF is one line end. Read as two, it doubles the time with each line below an open block.
-for (const opener of [F, '::: note', '%%%', '> q', `> ${F}`, `- ${F}`]) {
+for (const opener of [F, '::: note', '%%%', '> q', `> ${F}`, `- ${F}`, 'Text^[a note', 'Text [a link']) {
     for (const line of ['some words', 'a\n', '> b', '>']) {
         for (const engine of ['highlightjs', 'prism']) {
             const time = (count) => Math.min(...[1, 2, 3].map((run) => {

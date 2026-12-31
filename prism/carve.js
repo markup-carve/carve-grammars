@@ -965,7 +965,7 @@ const carveBlocks = (() => {
     }
     // An inline note's body: the same nesting, but a soft line break and not a
     // blank line.
-    var noteChar = '(?:[^\\[\\]\\\\\\n]|\\\\[^\\r\\n]|\\\\?(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n)))';
+    var noteChar = '(?:[^\\[\\]\\\\\\r\\n]|\\\\[^\\r\\n]|\\\\?(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n)))';
     var noteText = noteChar + '{0,512}';
     for (var noteDepth = 0; noteDepth < 3; noteDepth++) {
         noteText = '(?:' + noteChar + '|\\[' + noteText + '\\])' + BRACKET_SCAN;
@@ -6621,7 +6621,8 @@ if (Prism?.languages.carve) {
         const memo = { source: null, next: [] };
         first.exec = function (source) {
             const from = this.lastIndex;
-            if (memo.source !== source) Object.assign(memo, { source, next: [] });
+            if (memo.source !== source) memo.next = [];
+            memo.source = source;
             let best = null;
             patterns.forEach((pattern, n) => {
                 const kept = memo.next[n];
@@ -6637,6 +6638,9 @@ if (Prism?.languages.carve) {
             return best && Object.assign([...best], { index: best.index, input: source });
         };
         carve[name] = [{ ...rules[0], pattern: first }];
+        Prism.hooks.add('after-tokenize', (env) => {
+            if (env.grammar === carve) Object.assign(memo, { source: null, next: [] });
+        });
     }
 }
 
