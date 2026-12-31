@@ -5843,14 +5843,17 @@ if (Prism?.languages.carve) {
     };
     for (const name of ['math', 'literal', 'raw-inline', 'code']) gateDocumentRules(name, leavesText);
     gateDocumentRules('comment', (source, start, end) => source[start] === '{' && leavesText(source, start, end));
-    // Whether a line below the first starts with a `>` that is text.
-    const passesTextQuote = (source, start, end) => {
+    // Whether a line below the first starts with a `>` that is text, or with one behind its quote markers.
+    const passesTextQuote = (source, start, end, nested) => {
         const { marks } = blockScan(source);
-        const signs = [...source.slice(start, end).matchAll(/\n[ \t]*(?=>)/g)].map((lead) => start + lead.index + lead[0].length);
-        return signs.some((at) => !marks.has(at));
+        const leads = nested ? /\n[ \t]*>(?:[ \t]*>)*/g : /\n[ \t]*>/g;
+        return [...source.slice(start, end).matchAll(leads)].some((lead) => {
+            const from = start + lead.index;
+            return [...lead[0]].some((char, at) => char === '>' && !marks.has(from + at));
+        });
     };
     for (const rule of carveBlocks.codeLines) {
-        gateRule(rule, (source, start, end) => source.startsWith('{=', end) || leavesText(source, start, end) || !passesTextQuote(source, start, end));
+        gateRule(rule, (source, start, end) => source.startsWith('{=', end) || leavesText(source, start, end) || !passesTextQuote(source, start, end, true));
     }
     const fenceEnd = (source, at) => {
         const scan = blockScan(source);
