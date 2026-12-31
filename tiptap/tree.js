@@ -544,7 +544,7 @@ function loadCodeBlock(node) {
     const text = newline && !value.endsWith('\n\n') ? value.slice(0, -1) : value;
     const carve = fields(node, ['value', 'syntax']);
     if (!newline) carve.$newline = false;
-    if (value === '') carve.$empty = true;
+    if (value === '') carve.$emptyCode = true;
     const pm = { type: 'codeBlock', attrs: { language: node.syntax ?? null, carve: carveAttr(carve) } };
     if (text !== '') pm.content = [{ type: 'text', text }];
     return pm;
@@ -1175,7 +1175,7 @@ function saveBlockOf(pm, ctx, ptr) {
         case 'codeBlock': {
             const text = textOf(pm);
             // Text typed into a fence that was loaded empty has lines, and each ends with a line feed (C2-B-222).
-            const bare = carve.$newline === false && (carve.$empty !== true || text === '');
+            const bare = carve.$newline === false && (carve.$emptyCode !== true || text === '');
             const node = { type: 'code_block', ...treeFields(carve, 'code_block'), value: text + (bare || text.endsWith('\n') ? '' : '\n') };
             const language = pm.attrs?.language;
             if (typeof language === 'string' && language !== '') node.syntax = language;
