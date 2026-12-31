@@ -46,6 +46,7 @@ for (const file of [
     'tests/hljs-container-spans-test.js',
     'tests/block-scan-shapes-test.js',
     'tests/prism-marker-row-test.js',
+    'tests/cell-quote-comment-colors-test.js',
     'tests/hljs-marker-below-block-test.js',
     'tests/hljs-marker-line-fence-test.js',
     'tests/list-marks-below-blocks-test.js',

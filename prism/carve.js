@@ -1725,7 +1725,7 @@ const carveBlocks = (() => {
         var run = RegExp('\\\\[^\\r\\n]|\\{%(?:[^%]|%(?!\\})){0,4096}%\\}|(?<!\\S)%%[^\\r\\n]*|' + span.replace('(?<!`)', '') + format + '?|`+', 'g');
         // Lines that end a paragraph, blocks of one line that do not, and item markers.
         var boundary = /^(?:$|`{3}|%{3}|:{3}|\|.*\||\*{3,}$)/;
-        var header = /^(?:#{1,6}|={1,6}|::?|\^) /;
+        var header = /^(?:(?:#{1,6}|={1,6}|::?|\^) |%%)/;
         var item = /^(?:[-*]|\d+[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)[.)]) /;
         var memo = { text: null, found: [] };
         var collect = function (text) {
@@ -6256,6 +6256,12 @@ if (Prism?.languages.carve) {
             }
         }
     }
+    // C2-B-166: a line whose last pipe ends no row is a paragraph.
+    visitRules(Prism.languages.carve, new Set(['table']), (rule) => gateRule(rule, (source, start) => {
+        let line = start;
+        while (line > 0 && !/[\r\n]/.test(source[line - 1])) line--;
+        return !blockScan(source).rows.has(line);
+    }));
     // The rules inside a heading, a term or a note see their own text only.
     const passesComment = (source, start, end) => /\n[ \t]*(?:>[ \t]+)*%%(?!%)/.test(source.slice(start, end));
     visitRules(Object.values(Prism.languages.carve).flat().map(({ inside }) => ({ inside })), new Set(['math', 'literal', 'raw-inline', 'code']),
@@ -6658,7 +6664,7 @@ if (Prism?.languages.carve) {
     const pattern = /(?:)/g;
     pattern.exec = function (source) {
         const scan = blockScan(source);
-        scan.markerRows ??= [...scan.rows].filter(([start, pipe]) => /[^\uFEFF \t|+]/.test(source.slice(start, pipe)) && !source.slice(start, pipe).includes('>')).map(([, pipe]) => pipe);
+        scan.markerRows ??= [...scan.rows].filter(([start, pipe]) => /^[^>]*(?:[^\uFEFF \t|+>:][ \t]+|\]:[ \t]+)$/.test(source.slice(start, pipe))).map(([, pipe]) => pipe);
         for (let n = firstAtOrAfter(scan.markerRows, this.lastIndex); n < scan.markerRows.length; n++) {
             row.lastIndex = scan.markerRows[n];
             const match = row.exec(source);

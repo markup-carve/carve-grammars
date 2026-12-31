@@ -3163,6 +3163,13 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const NO_EMPTY = '(?![ \\t]*$(?![^\\r\\n]))';
     BLOCKQUOTE.contains.push(
         ...markersBehindMarker(QUOTED.slice(4, -1) + '[ \\t]*', (m) => !blockScan(m.input).marks.has(m.index)),
+        // The markers of a quote on a list marker line.
+        {
+            begin: RegExp('(?=[-*.\\dA-Za-z])(?<= )(?<=' + LIST_MARKER_BEFORE_BLOCK + '(?:> )+[ \\t]*)' + LINE_MARKER + '(?:(?= )|' + GLUED_ATTR_BLOCK + ')' + NO_EMPTY),
+            'on:begin': (m) => { m.rule.scope = blockScan(m.input).marks.has(m.index) ? 'bullet' : undefined; },
+            relevance: 0,
+        },
+        ...markersBehindMarker(LIST_MARKER_BEFORE_BLOCK + '(?:> )+[ \\t]*', (m) => !blockScan(m.input).marks.has(m.index)),
         {
             className: 'section',
             begin: RegExp('(?=[#=])' + QUOTED.slice(0, -1) + '[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?)(?:#{1,6}|={1,6})(?= )' + NO_EMPTY),
@@ -5249,6 +5256,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
         if (!opens || at >= 0) resp.ignoreMatch();
         else cellBlock = { input, end: index + block.length };
     };
+    // C2-B-166: a line whose last pipe ends no row is a paragraph.
+    const isRow = (m) => blockScan(m.input).rows.has(lineStartBefore(m.input, m.index));
     const tableRow = (header, start = ROW_START) => ({
         begin: header
             ? [
@@ -5260,6 +5269,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             ]
             : new RegExp(start + '\\|(?=' + ROW_REST + ')'),
         beginScope: header ? { 2: 'table-boundary', 3: 'table-header', 4: 'table-alignment' } : 'table-boundary',
+        'on:begin': (m, resp) => { if (!isRow(m)) resp.ignoreMatch(); },
         end: [/\||(?=\n(?![ \t]*\+(?:\\.|[^\\\n])*\|[ \t]*$(?![^\r\n])))/, new RegExp('(?:' + ROW_ATTRS + '(?=[ \\t]+%%|[ \\t]*$(?![^\\r\\n]))|[ \\t]*\\{[^}\\n]*\\})?'), /(?:[ \t]+(?=%%))?/, /(?:(?<=[ \t])%%[^|\r\n]*)?/, /[ \t]*$(?![^\r\n])/],
         endScope: { 1: 'table-boundary', 2: 'meta', 4: 'comment' },
         contains: [
@@ -5296,11 +5306,6 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const TABLE_HEADER_ROW = tableRow(true);
     const TABLE_ROW = tableRow(false);
     const ROWS_ON_MARKER_LINE = [true, false].map((header) => tableRow(header, ROW_ON_MARKER_LINE));
-    for (const row of ROWS_ON_MARKER_LINE) {
-        row['on:begin'] = (m, resp) => {
-            if (markerIsParagraphText({ input: m.input, index: lineStartBefore(m.input, m.index) })) resp.ignoreMatch();
-        };
-    }
     const ROWS_IN_QUOTE = [true, false].map((header) => tableRow(header, ROW_IN_QUOTE));
     BLOCKQUOTE.contains.unshift(...ROWS_IN_QUOTE);
 
@@ -5633,6 +5638,19 @@ function blockScanner(attributeBlock, isIncludeLine) {
     });
     const ONE_LINE_VERBATIM = [MATH_DISPLAY, MATH_INLINE, LITERAL_INLINE, INLINE_CODE].map(lineBounded);
 
+    // The end of the code span at `at` on its line, or of its backtick run. `unclosed` holds the lengths without a closer.
+    const codeEnd = (source, at, unclosed) => {
+        const runs = /`+|\n/g;
+        runs.lastIndex = at;
+        const open = runs.exec(source)[0].length;
+        const behind = runs.lastIndex;
+        if (unclosed.has(open)) return behind;
+        for (let run = runs.exec(source); run && run[0] !== '\n'; run = runs.exec(source)) {
+            if (run[0].length === open) return runs.lastIndex;
+        }
+        unclosed.add(open);
+        return behind;
+    };
     // The openers in front of the next closer, or of the end of the line or cell, share one search for it.
     let lineClosers = { source: null, spans: new Map() };
     const closesOnLine = (source, from, delimiter, braced, inCell) => {
@@ -5640,12 +5658,15 @@ function blockScanner(attributeBlock, isIncludeLine) {
         const key = delimiter + braced + inCell;
         const known = lineClosers.spans.get(key);
         if (known && known.from <= from && from <= known.at) return known.closes;
+        const unclosed = new Set();
         let at = from;
         let closes = false;
         for (; at < source.length && source[at] !== '\n' && !(inCell && source[at] === '|'); at++) {
             if (inCell && source[at] === '\\') {
                 if (!/./.test(source[at + 1] ?? '')) break;
                 at++;
+            } else if (inCell && source[at] === '`') {
+                at = codeEnd(source, at, unclosed) - 1;
             } else if (source[at] === delimiter && (braced ? source[at + 1] === '}' : /\S/.test(source[at - 1]))) {
                 closes = true;
                 break;
@@ -6353,7 +6374,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         };
         for (const row of ROWS_IN_QUOTE) {
             row['on:begin'] = (m, resp) => {
-                if (quoteIsText || quotedMarkerIsParagraphText(m)) resp.ignoreMatch();
+                if (quoteIsText || !isRow(m)) resp.ignoreMatch();
             };
         }
         const validLeafLabel = (m) => {
