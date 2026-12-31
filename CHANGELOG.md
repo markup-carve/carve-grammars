@@ -18,7 +18,7 @@ Prism no longer garbles a text that is highlighted twice, and highlight.js color
 - highlight.js and Prism read the lines of a document from the top. List markers, headings and fences below a footnote, a description, a quote, a caption or an attached block have the colors the engine gives them, such as the marker of an item directly below a footnote that starts with a list. (#1257, #1259)
 - Prism and highlight.js color multi-line code inside a quoted note or description, and keep a paragraph that goes on below a quote plain. (#1259)
 - Prism: with CRLF line ends, an unclosed code fence, `:::` block or inline note no longer doubles the time with every line below it. A few dozen lines could hang the page. (#1259)
-- Prism: a closed fence in a description no longer costs quadratic time when many follow each other, and CRLF line ends are not split at the end of a quoted entry. (#1259)
+- Prism: closed fences in descriptions inside list items no longer cost quadratic time when many follow each other, and CRLF line ends are not split at the end of a quoted entry. (#1259)
 
 ## [0.2.10] - 2026-12-31
 

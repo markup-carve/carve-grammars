@@ -210,7 +210,7 @@
     }
   },
   "devDependencies": {
-    "@markup-carve/carve": "0.2.4",
+    "@markup-carve/carve": "0.2.5",
     "@shikijs/types": "^4.4.3",
     "@tiptap/core": "^3.34.0",
     "@tiptap/extension-bullet-list": "^3.34.0",
