@@ -4,12 +4,16 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-31
+
+In highlight.js, a closed code fence on a lettered, Roman or attributed list item has its code colors again. 0.2.10 colored it as markup. Prism and TextMate were not affected.
+
 ### Fixes
 
-- highlight.js colors a code fence behind a lettered or Roman marker (`a.`, `i.`) or a marker with attributes (`-{.x}`) as code again. Since 0.2.10 its content was colored as markup. Such a fence without a closer is now code to the end of its item, too.
-- highlight.js: a CSV or TSV grammar that the application registered itself is no longer written to. A frozen one left the whole document uncolored in 0.2.10.
-- highlight.js: a quoted footnote with a list no longer changes the colors of the next document with the same lines.
-- highlight.js leaves a `<` in the first table column plain when the cell attributes hold an opening brace, as in `|{k=a{b} < |`. It and Prism color a `^` behind such attributes as a row span.
+- highlight.js colors a code fence behind a lettered or Roman marker (`a.`, `i.`) or a marker with attributes (`-{.x}`) as code again. Since 0.2.10 its content was colored as markup. Such a fence without a closer is now code to the end of its item, too. (#1256)
+- highlight.js: a CSV or TSV grammar that the application registered itself is no longer written to. A frozen one left the whole document uncolored in 0.2.10. (#1256)
+- highlight.js: a quoted footnote with a list no longer changes the colors of the next document with the same lines. (#1256)
+- highlight.js leaves a `<` in the first table column plain when the cell attributes hold an opening brace, as in `|{k=a{b} < |`. It and Prism color a `^` behind such attributes as a row span. (#1256)
 
 ## [0.2.10] - 2026-12-31
 
