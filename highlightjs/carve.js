@@ -5378,26 +5378,15 @@ function blockScanner(attributeBlock, isIncludeLine) {
         relevance: 5,
     };
 
-    /*
-     * THE QUOTE DECIDES THE BRANCH, the technique Prism's `includeQuotedPart`
-     * already uses: a quote's two alternatives carry lookaheads that negate
-     * each other, so exactly one is ever viable at a given quote, and the
-     * ordinary class below excludes both quote characters so nothing else can
-     * claim one. The alternation therefore offers the engine no second path to
-     * re-enter - which is what keeps the scan linear, because as a plain
-     * alternation a `"` is both an opener and an ordinary character and a line
-     * with no closer makes the engine try both at every quote
-     * (scripts/scan-superlinear.mjs, the `unterminated, closer baits` row).
-     */
-    const includeQuotedPart = (quote) => {
-        const body = `(?:\\\\.|[^${quote}\\\\\\n])*`;
-        return `${quote}(?=${body}${quote})${body}${quote}|${quote}(?!${body}${quote})`;
+    // Behind a quote with no closer every later one of its kind has none either, so those are read without a search for it.
+    const includeOptions = () => {
+        const body = (quote) => `(?:\\\\.|[^${quote}\\\\\\n])*${quote}`;
+        const units = (...parts) => `(?:${[' *@(?=[^\\s}@])', ...parts].join('|')})*`;
+        const unclosed = (quote) => `${quote}(?!${body(quote)})`;
+        const behind = (quote, other) => unclosed(quote) + units(other + body(other), `[^\\s}@${other}]`)
+            + `(?:${unclosed(other)}${units('[^\\s}@]')})?`;
+        return `(?:(?= *@)${units('"' + body('"'), "'" + body("'"), `[^\\s}"'@]`)}(?:${behind('"', "'")}|${behind("'", '"')})?)?`;
     };
-
-    /* One unit of a part, as Prism's `includePart`: a terminated run, a lone
-     * quote that opens none, or an ordinary character other than space, `}` or `@`. */
-    const INCLUDE_PART_UNIT =
-        `(?:${includeQuotedPart('"')}|${includeQuotedPart("'")}|[^\\s}"'@])`;
 
     /*
      * Reserved processor syntax: `{{ path #section @key:value }}` (PART 9
@@ -5441,7 +5430,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             // spaces, and an unquoted value holds no `@`, so the runs split one
             // way only. A word that is no option ends the scan: on a line of
             // unclosed `{{`, each opener reads one word, not the line (#988).
-            + `(?: *@${INCLUDE_PART_UNIT}+)* +\\}\\}(?=[ \\t]*\\r?$(?![^\\r\\n])))`,
+            + `${includeOptions()} +\\}\\}(?=[ \\t]*\\r?$(?![^\\r\\n])))`,
             'm',
         ),
         end: /\}\}|$(?![^\r\n])/,
