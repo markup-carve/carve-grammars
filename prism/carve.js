@@ -6759,8 +6759,10 @@ if (Prism?.languages.carve) {
             // The token of a further description of an entry holds no term.
             const lead = inEntry && /^(\uFEFF?[ \t]*(?:>[ \t]+)*): /.exec(source);
             const term = lead ? lead[1] + ':: t\n' : '';
-            const rows = source.includes('|') ? [...blockScan(term + source).rows] : [];
-            const pipes = rows.filter(([start, pipe]) => prefix.test((term + source).slice(start, pipe))).map(([, pipe]) => pipe - term.length);
+            const { rows, marks } = source.includes('|') ? blockScan(term + source) : { rows: [] };
+            // A `>` in a task box or an attribute value is no quote marker.
+            const prefixOf = (start, pipe) => (term + source).slice(start, pipe).replace(/>/g, (mark, at) => (marks.has(start + at) ? mark : '_'));
+            const pipes = [...rows].filter(([start, pipe]) => prefix.test(prefixOf(start, pipe))).map(([, pipe]) => pipe - term.length);
             return Object.assign(memo, { source, pipes }).pipes;
         };
     };

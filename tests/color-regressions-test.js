@@ -81,4 +81,14 @@ check(/table-span/, [
     ['{body-rows="1,0" body-header-rows="0,1"}\n| a | b |\n| ^ | < |\n', '<th colspan="2" scope="row">^</th>', '<'],
 ]);
 
+// C2-B-166: a `>` in a task box or an attribute value is no quote marker.
+check(/table-boundary/, [
+    ['- [>] | a |\n', '<td>a</td>', '| |'],
+    ['-{title=">"} | a |\n', '<td>a</td>', '| |'],
+    ['1. - [>] | a |\n', '<td>a</td>', '| |'],
+    ['> - [>] | a |\n', '<td>a</td>', '| |'],
+    [':: t\n: - [>] | a |\n', '<td>a</td>', '| |'],
+    ['- [>] > | a |\n', '<blockquote><table>', '| |'],
+]);
+
 console.log(`color-regressions: ${checks} checks passed`);
