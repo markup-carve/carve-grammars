@@ -157,7 +157,12 @@ function savesAlike(a, b) {
 function keptBlocks(doc, loaded, old) {
     const before = new Set(old.content.content);
     const sources = new Map();
-    loaded.forEach((block) => { sources.set(sourceIndex(block), [...(sources.get(sourceIndex(block)) ?? []), block]); });
+    loaded.forEach((block) => {
+        const index = sourceIndex(block);
+        if (!Number.isInteger(index)) return;
+        if (sources.has(index)) sources.get(index).push(block);
+        else sources.set(index, [block]);
+    });
     let cursor = 0;
     return doc.content.content.map((block) => {
         const index = sourceIndex(block);
