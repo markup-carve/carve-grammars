@@ -3268,10 +3268,20 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         // The markers of a quote behind other markers, also of a further quote on the line.
         {
             begin: RegExp('(?=[-*.\\dA-Za-z])(?<= )(?<=' + BEHIND_QUOTE + ')' + LINE_MARKER + '(?:(?= )|' + GLUED_ATTR_BLOCK + ')' + NO_EMPTY),
-            'on:begin': (m) => { m.rule.scope = blockScan(m.input).marks.has(m.index) ? 'bullet' : undefined; },
+            'on:begin': (m, resp) => {
+                m.rule.scope = 'bullet';
+                if (!blockScan(m.input).marks.has(m.index)) resp.ignoreMatch();
+            },
             relevance: 0,
         },
-        ...markersBehindMarker(BEHIND_QUOTE, (m) => !blockScan(m.input).marks.has(m.index)),
+        // What is no marker may open a span.
+        ...markersBehindMarker(BEHIND_QUOTE, () => false).map((mode) => ({
+            ...mode,
+            'on:begin': (m, resp) => {
+                mode['on:begin'](m);
+                if (!blockScan(m.input).marks.has(m.index)) resp.ignoreMatch();
+            },
+        })),
         {
             className: 'section',
             begin: RegExp('(?=[#=])' + QUOTED.slice(0, -1) + '[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?)(?:#{1,6}|={1,6})(?= )' + NO_EMPTY),
