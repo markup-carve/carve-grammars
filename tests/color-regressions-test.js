@@ -148,4 +148,12 @@ check(/table-boundary/, [
 check(/comment/, [['a {# b\nc #} d\n', '<span class="critic-comment"> bc </span>', '{# b c #}']]);
 check(/comment/, [['# a {# b\n  c #} d\n', 'critic-comment', '{# b c #}']], ['prism']);
 
+for (const name of ['prism', 'highlightjs']) {
+    for (const [head, unit, tail] of [['| ', '[x](a`b) ', '` |'], ['| ', '{# a `|` #} ', '|'], ['{footer-rows=2}\n', '| ^ | < |\n', ''], ['{body-rows="1,1"}\n', '| a | ^ |\n', ''], [':: t\n', ': - [>] | a |\n', ''], ['- > ', '-{} ', 'a']]) {
+        const ratio = growth(name, (size) => head + unit.repeat(size) + tail, 100);
+        assert.ok(ratio < 5, `${name}: ${JSON.stringify(unit)} grows ${ratio.toFixed(1)} times faster than the text`);
+        checks++;
+    }
+}
+
 console.log(`color-regressions: ${checks} checks passed`);
