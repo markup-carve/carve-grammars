@@ -144,7 +144,9 @@ function clipboardParser(editor) {
         parseSlice(dom, options) {
             const { schema, view } = editor;
             const parser = view.someProp('clipboardParser', (other) => (other === own ? undefined : other)) ?? view.someProp('domParser') ?? DOMParser.fromSchema(schema);
-            const slice = parser.parseSlice(dom, options);
+            // ProseMirror drops the last `<br>` of a block, which HTML does not show. In a copy out of an editor it is a break.
+            const copied = dom.querySelector?.('[data-pm-slice]') && options?.ruleFromNode;
+            const slice = parser.parseSlice(dom, copied ? { ...options, ruleFromNode: (node) => (node.nodeName === 'BR' ? null : options.ruleFromNode(node)) } : options);
             const { content } = slice;
             return options?.context && figureDepth(options.context) && content.childCount > 1 && schema.nodes.paragraph.validContent(content)
                 ? new Slice(Fragment.from(schema.nodes.paragraph.create(null, content)), 1, 1) : slice;

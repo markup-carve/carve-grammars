@@ -117,6 +117,13 @@ check('cell text at the end of the same cell, with room', source(101, 50), ({ at
     save()
     assert.equal(count(0), 100)
 })
+check('cell text that ends with a break', '| a\\ | c |\n+ b | |\n', ({ at, copy, paste, save }) => {
+    at(0, 0, 2)
+    const copied = copy()
+    at(1, 0)
+    paste(copied)
+    assert.equal(save(), '| a\\ | a\\ |\n+ b | c |\n')
+})
 check('cell text that starts with a break', '| a\\ | c |\n+ b | |\n', ({ at, copy, paste, save }) => {
     at(0, 1, 3)
     const copied = copy()
