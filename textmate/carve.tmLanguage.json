@@ -10832,7 +10832,17 @@
           "include": "#snippet_definition"
         },
         {
-          "include": "#prose_continuation"
+          "comment": "Unlike the shared paragraph this one ends at a `:::` line too, because it can stand in a figure that the line closes, and at a quoted fence, whose lines are a code span.",
+          "begin": "^(?=\\^[ \\t])",
+          "end": "^(?!\\G)(?=[ \\t]*$|[ \\t]*\\*{3,}[ \\t]*$|[ \\t]*(?:>[ \\t]+)*`{3,}|[ \\t]*\\|[^\\n]*\\||[ \\t]*%{3,}|[ \\t]*%%[ \\t]*#(?:region|endregion)\\b|[ \\t]*:{3,}(?:[ \\t]|$))",
+          "patterns": [
+            {
+              "include": "#comment_only_line"
+            },
+            {
+              "include": "#inline"
+            }
+          ]
         },
         {
           "include": "#inline"

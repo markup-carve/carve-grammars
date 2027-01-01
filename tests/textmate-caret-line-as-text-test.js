@@ -35,5 +35,17 @@ for (const path of ['textmate/carve.tmLanguage.json', 'textmate/carve.compact.tm
             count++;
         }
     }
+    // A `:::` line ends the paragraph of the caret line, in a figure and outside of one.
+    for (const caret of ['::: figure [label]\n\n^ cap\n:::\n', '\n^ cap\n:::\n']) {
+        const source = `${caret}- c\n`;
+        assert.ok(opensAt(source, caret.length, 'list'));
+        assert.equal(covered(tokenize, source, 'punctuation.definition.list.unnumbered.carve'), '-', `${path}: ${JSON.stringify(source)}`);
+        count++;
+    }
+    // A fence behind a quote mark is a code span over several lines here.
+    const span = '\n^ cap\n> ```\n> code\n> ```\n';
+    assert.ok(JSON.stringify(parse(span)).includes('"code"'));
+    assert.match(covered(tokenize, span, 'markup.raw.code.carve'), /code/, `${path}: ${JSON.stringify(span)}`);
+    count++;
 }
 console.log(`TextMate caret lines that are text: ${count} checks passed`);
