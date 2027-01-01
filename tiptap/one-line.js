@@ -5,7 +5,8 @@ import { CellSelection, TableMap } from '@tiptap/pm/tables';
 import { BreakMarksStep } from './break-marks-step.js';
 import { pasteForm } from './mark-rules.js';
 import { asParagraph, figureBody, plainInline } from './figure-edits.js';
-import { isWholeMark } from './tree.js';
+import { rowFits } from './row-breaks.js';
+import { isWholeMark, proseMirrorToTree } from './tree.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
 export const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
@@ -35,6 +36,10 @@ function breaks(node, hard = true) {
 
 const oneBlock = (node) => node.isTextblock || (node.childCount === 1 && node.firstChild.type.name === 'paragraph');
 
+const sharedWhole = (before, after) => before?.marks.filter((mark) => isWholeMark(mark) && mark.isInSet(after.marks)) ?? [];
+
+const spaced = (before, after) => isBreak(before) || isBreak(after) || /\s$/.test(before.text ?? '') || /^\s/.test(after.text ?? '');
+
 /** How often a hard break in a cell cuts one note, citation or span with an id in two, which would make two of it. */
 function cuts(cell) {
     let count = 0;
@@ -45,7 +50,7 @@ function cuts(cell) {
             broken = true;
             return;
         }
-        if (broken && before?.marks.some((mark) => isWholeMark(mark) && mark.isInSet(node.marks))) count++;
+        if (broken && sharedWhole(before, node).length) count++;
         before = node;
         broken = false;
     });
@@ -96,12 +101,182 @@ export function plainCellBreaks(transactions, old, state) {
     return tr.docChanged ? tr.setStoredMarks(state.storedMarks) : null;
 }
 
+/** A cell's line with a space in place of each hard break between two inlines. */
+function withoutBreaks(line) {
+    const content = [];
+    let broken = false;
+    line.forEach((node) => {
+        if (node.type.name === 'hardBreak') {
+            broken = true;
+            return;
+        }
+        const last = content.at(-1);
+        if (broken && last && !spaced(last, node)) content.push(node.type.schema.text(' ', sharedWhole(last, node)));
+        broken = false;
+        content.push(node);
+    });
+    return Fragment.from(content);
+}
+
+/** Where the offset `at` of a line is once its breaks are spaces. Right behind a break it is behind the space. */
+function offsetWithoutBreaks(line, at) {
+    const before = line.cut(0, at);
+    if (before.lastChild?.type.name !== 'hardBreak') return withoutBreaks(before).size;
+    return withoutBreaks(line).size - withoutBreaks(line.cut(at)).size;
+}
+
+const holdsBreak = (node) => node.isTextblock && node.content.content.some(({ type }) => type.name === 'hardBreak');
+
+/** The row without the breaks of the cells that `chosen` takes. */
+function plainRow(row, chosen) {
+    const plain = (node) => (holdsBreak(node) ? node.copy(withoutBreaks(node.content)) : node.isTextblock || node.isLeaf ? node : node.copy(Fragment.from(node.content.content.map(plain))));
+    return row.copy(Fragment.from(row.content.content.map((cell) => (chosen(cell) ? plain(cell) : cell))));
+}
+
+const sourceIndex = (block) => block.attrs.carve?.$index;
+
+/** A block as a save writes it, without the spaces at its edges and the like. */
+function savedBlock(block) {
+    try {
+        return JSON.stringify(proseMirrorToTree({ type: 'doc', content: [block.toJSON()] }));
+    } catch {
+        return null;
+    }
+}
+
+function savesAlike(a, b) {
+    if (a.eq(b)) return true;
+    const saved = a.type === b.type ? savedBlock(a) : null;
+    return saved !== null && saved === savedBlock(b);
+}
+
+/**
+ * For each block of `doc`, whether it still saves with their source: as in `splice` in `source.js`, it is as in the
+ * document `loaded`, and no block behind it there came first. A block without a source stays as it was in `old`.
+ */
+function keptBlocks(doc, loaded, old) {
+    const before = new Set(old.content.content);
+    const sources = new Map();
+    loaded.forEach((block) => {
+        const index = sourceIndex(block);
+        if (!Number.isInteger(index)) return;
+        if (sources.has(index)) sources.get(index).push(block);
+        else sources.set(index, [block]);
+    });
+    let cursor = 0;
+    return doc.content.content.map((block) => {
+        const index = sourceIndex(block);
+        if (!Number.isInteger(index)) return before.has(block);
+        if (index < cursor || !sources.get(index)?.some((source) => savesAlike(source, block))) return false;
+        cursor = index + 1;
+        return true;
+    });
+}
+
+const fullRows = new WeakMap();
+
+/** The rows of the tables in a block that have no room for their breaks, each as its table, its index and its place in the block. */
+function rowsWithoutRoom(block) {
+    if (!fullRows.has(block)) {
+        const full = [];
+        const read = (node, pos) => {
+            if (node.type.spec.tableRole === 'table') node.forEach((row, at, index) => { if (!rowFits(node, index)) full.push([node, index, pos + 1 + at]); });
+            return !node.isTextblock;
+        };
+        if (read(block, 0)) block.descendants((node, pos) => read(node, 1 + pos));
+        fullRows.set(block, full);
+    }
+    return fullRows.get(block);
+}
+
+/**
+ * The ProseMirror plugin hook: a row whose breaks the writer refuses gets spaces for them, first in the cells that the
+ * edit brought. A save writes an edited block anew as a whole, so this reads each table of the changed blocks.
+ */
+export function fitRowBreaks(transactions, old, state, loaded) {
+    if (!transactions.some((tr) => tr.docChanged)) return null;
+    const { doc, selection } = state;
+    if (!doc.content.content.some((block) => rowsWithoutRoom(block).length)) return null;
+    const kept = keptBlocks(doc, loaded, old.doc);
+    const full = [];
+    doc.forEach((block, offset, index) => { if (!kept[index]) full.push(...rowsWithoutRoom(block).map(([table, row, pos]) => [table, row, offset + pos])); });
+    if (!full.length) return null;
+    const known = new Set();
+    old.doc.descendants((node) => {
+        if (cells.has(node.type.name)) known.add(node);
+        return !node.isTextblock;
+    });
+    const { tr } = state;
+    // The text position in a changed line, which the steps would move to its end.
+    const carets = new Map();
+    for (const [table, index, rowPos] of full) {
+        const row = table.child(index);
+        const fresh = (cell) => !known.has(cell);
+        const chosen = rowFits(table, index, plainRow(row, fresh)) ? fresh : () => true;
+        row.forEach((cell, offset) => {
+            if (!chosen(cell)) return;
+            const from = rowPos + 1 + offset;
+            doc.nodesBetween(from, from + cell.nodeSize, (line, pos) => {
+                if (pos < from || !holdsBreak(line)) return true;
+                const at = tr.mapping.map(pos + 1);
+                tr.replaceWith(at, at + line.content.size, withoutBreaks(line.content));
+                for (const caret of [selection.anchor, selection.head]) {
+                    if (caret > pos && caret <= pos + 1 + line.content.size) carets.set(caret, [pos, offsetWithoutBreaks(line.content, caret - pos - 1)]);
+                }
+                return false;
+            });
+        });
+    }
+    if (selection instanceof TextSelection && carets.size) {
+        const placed = (pos) => (carets.has(pos) ? tr.mapping.map(carets.get(pos)[0]) + 1 + carets.get(pos)[1] : tr.mapping.map(pos));
+        tr.setSelection(TextSelection.create(tr.doc, placed(selection.anchor), placed(selection.head)));
+    }
+    return tr.setMeta('carveFigureRepair', true).setStoredMarks(state.storedMarks);
+}
+
+const brokenCells = new WeakMap();
+
+/** The cells into which an edit that does nothing else puts line breaks. */
+function cellsWithNewBreak(tr) {
+    if (brokenCells.has(tr)) return brokenCells.get(tr);
+    const found = new Set();
+    const breaksOnly = tr.steps.every(({ slice }) => !slice?.content.content.some((node) => node.type.name !== 'hardBreak'));
+    if (breaksOnly) tr.steps.forEach(({ from, slice }, at) => {
+        if (!slice?.content.size) return;
+        const $at = tr.doc.resolve(tr.mapping.slice(at).map(from, -1));
+        for (let { depth } = $at; depth > 0; depth--) if (cells.has($at.node(depth).type.name)) found.add($at.node(depth));
+    });
+    brokenCells.set(tr, found);
+    return found;
+}
+
+/** Whether an edit does nothing but put line breaks into the row at `index`, which has no room for them. */
+export function overfillsRow(tr, table, index) {
+    const broken = cellsWithNewBreak(tr);
+    const row = table.child(index);
+    const typed = broken.size ? row.content.content.filter((cell) => broken.has(cell)) : [];
+    return typed.length > 0 && !(rowFits(table, index) && rowFits(table, index, row, typed));
+}
+
 // Delay separators until the next inline, so empty blocks and trailing breaks
 // cannot introduce a space at the edge of a cell.
 // Comments, raw blocks and frontmatter have no inline content, so they never show up in the line.
-function inlineContent(fragment, schema) {
+// With `keep` a hard break with content behind it stays one. `before` and `after` are the nodes beside the content.
+function inlineContent(fragment, schema, { keep = false, before = null, after = null } = {}) {
     const content = [];
     let separate = false;
+    let broken = false;
+    let waiting = 0;
+    // Puts what the breaks since the last inline become in front of `node`.
+    const join = (node) => {
+        const last = content.at(-1) ?? (broken ? before : null);
+        const whole = sharedWhole(last, node);
+        if (waiting && !whole.length) for (; waiting; waiting--) content.push(schema.nodes.hardBreak.create());
+        else if (separate && last && !spaced(last, node)) content.push(schema.text(' ', whole));
+        separate = false;
+        broken = false;
+        waiting = 0;
+    };
     fragment.descendants(node => {
         if (!node.isInline) {
             if (node.isTextblock) separate = true;
@@ -109,28 +284,30 @@ function inlineContent(fragment, schema) {
         }
         if (isBreak(node)) {
             separate = true;
+            broken = true;
+            if (keep && node.type.name === 'hardBreak') waiting++;
             return false;
         }
-        if (separate && content.length && !/\s$/.test(content.at(-1).text ?? '') && !/^\s/.test(node.text ?? '')) {
-            content.push(schema.text(' '));
-        }
-        separate = false;
+        // Spaces at the start of a line show nothing, so breaks before them can still be the last ones.
+        if (waiting && node.isText && !node.marks.length && /^[ \t\r\n]*$/.test(node.text)) return false;
+        join(node);
         content.push(node.isText ? node.withText(node.text.replace(/\s*[\r\n]\s*/g, ' ')) : node);
         return false;
     });
+    if (broken && after) join(after);
     return Fragment.from(content);
 }
 
-// A loaded cell, caption, title or term can go on over several lines. A pasted one is new, and may not.
-function normalizeLines(fragment, schema) {
+// A loaded cell, caption, title or term can go on over several lines. A pasted one is new, and only a cell may, with hard breaks.
+function normalizeLines(fragment, schema, beside = {}) {
     const children = [];
     fragment.forEach(node => {
         if (lines.has(node.type.name) && (!oneBlock(node) || breaks(node))) {
-            const line = inlineContent(node.content, schema);
+            const line = inlineContent(node.content, schema, { ...beside, keep: cells.has(node.type.name) });
             const [paragraph] = node.childCount === 1 && !node.isTextblock ? node.content.content : [schema.nodes.paragraph.create()];
             children.push(node.copy(node.isTextblock ? line : Fragment.from(paragraph.type.name === 'paragraph' ? paragraph.copy(line) : schema.nodes.paragraph.create(null, line))));
         } else {
-            children.push(node.isLeaf || node.isTextblock ? node : node.copy(normalizeLines(node.content, schema)));
+            children.push(node.isLeaf || node.isTextblock ? node : node.copy(normalizeLines(node.content, schema, beside)));
         }
     });
     return Fragment.from(children);
@@ -216,6 +393,16 @@ export function holdsCells({ content, openStart, openEnd }) {
     }
     // Copied rows are open themselves. Open any further, the slice starts or ends in a cell's text.
     return ['row', 'cell', 'header_cell'].includes(role) && Math.max(openStart, openEnd) <= (role === 'row' ? 1 : 0);
+}
+
+/** Whether a slice is text copied inside one cell. The blocks around it are open and not part of the copy. */
+function isCellText({ content, openStart, openEnd }) {
+    let inside = false;
+    for (; content.childCount === 1 && openStart > 0 && openEnd > 0; openStart--, openEnd--) {
+        inside ||= cells.has(content.firstChild.type.name);
+        content = content.firstChild.content;
+    }
+    return inside && !content.firstChild?.type.spec.tableRole;
 }
 
 export const cutKey = new PluginKey('carveCut');
@@ -305,14 +492,17 @@ export function transformPasted(pasted, view, plain = false) {
         }
     }
     if (selection instanceof CellSelection && !holdsCells(slice)) {
-        const content = inlineContent(slice.content, schema, slice.openStart);
+        const content = inlineContent(slice.content, schema, { keep: true });
         // Nothing to show, so nothing to replace the cells with.
         if (!content.size) return Slice.empty;
         const paragraph = schema.nodes.paragraph.create(null, content);
         return new Slice(Fragment.from(paragraph), 1, 1);
     }
     const closed = closeFigures(slice.content, slice.openStart, slice.openEnd);
-    return new Slice(normalizeLines(asPasted(closed.content), schema), closed.start, closed.end);
+    // Text out of a cell joins the text at the cursor, so a break at its edge counts as one beside other text.
+    const text = schema.text('x');
+    const beside = isCellText({ content: closed.content, openStart: closed.start, openEnd: closed.end }) ? { before: text, after: text } : {};
+    return new Slice(normalizeLines(asPasted(closed.content), schema, beside), closed.start, closed.end);
 }
 
 const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
@@ -329,18 +519,27 @@ export function pasteIntoCells(view, slice) {
     if (!(selection instanceof CellSelection) || holdsCells(slice)) return false;
     if (!slice.size) return true;
     // A caption number is text outside a caption. Put in later, it would make new cells of these.
-    const content = Fragment.from(plainInline(inlineContent(slice.content, schema, slice.openStart), schema));
+    const [kept, spaces] = [true, false].map((keep) => Fragment.from(plainInline(inlineContent(slice.content, schema, { keep }), schema)));
+    const filledWith = (cell, content) => cell.copy(Fragment.from(cell.firstChild.type.name === 'paragraph' ? cell.firstChild.copy(content) : schema.nodes.paragraph.create(null, content)));
+    const chosen = new Set();
+    selection.forEachCell((cell, pos) => chosen.add(pos));
     const selected = [];
-    selection.forEachCell((cell, pos) => selected.push([cell, pos]));
-    selected.sort(([, a], [, b]) => a - b);
+    const table = selection.$anchorCell.node(-1);
+    table.forEach((row, offset, index) => {
+        const own = [];
+        row.forEach((cell, at) => own.push([cell, selection.$anchorCell.start(-1) + offset + 1 + at]));
+        const fill = (content) => own.map(([cell, pos]) => (chosen.has(pos) ? filledWith(cell, content) : cell));
+        let filled = fill(kept);
+        if (!rowFits(table, index, row.copy(Fragment.from(filled)))) filled = fill(spaces);
+        own.forEach(([cell, pos], at) => { if (chosen.has(pos)) selected.push([cell, pos, filled[at]]); });
+    });
     // One step for cells side by side: the rules check each step, and a table can have thousands of cells.
     const runs = [];
-    for (const [cell, pos] of selected) {
-        const line = cell.firstChild.type.name === 'paragraph' ? cell.firstChild.copy(content) : schema.nodes.paragraph.create(null, content);
+    for (const [cell, pos, filled] of selected) {
         if (runs.at(-1)?.to !== pos) runs.push({ from: pos, filled: [], starts: [] });
         const run = runs.at(-1);
         run.starts.push(pos);
-        run.filled.push(cell.copy(Fragment.from(line)));
+        run.filled.push(filled);
         run.to = pos + cell.nodeSize;
     }
     const moved = new Map();
@@ -521,6 +720,20 @@ export function copySerializer(editor) {
     return { serializer, noteCopy };
 }
 
+/** Pasted content for the line at `$at`. Its line breaks stay in a cell whose row has room for them. */
+function lineContent(fragment, $at) {
+    const depth = lineDepth($at);
+    const beside = { before: $at.nodeBefore, after: $at.nodeAfter };
+    const { schema } = $at.doc.type;
+    const spaces = () => inlineContent(fragment, schema, beside);
+    if (!cells.has($at.node(depth).type.name)) return spaces();
+    const content = inlineContent(fragment, schema, { ...beside, keep: true });
+    const line = $at.parent.content;
+    let node = $at.parent.copy(line.cut(0, $at.parentOffset).append(content).append(line.cut($at.parentOffset)));
+    for (let at = $at.depth - 1; at >= depth - 1; at--) node = $at.node(at).copy($at.node(at).content.replaceChild($at.index(at), node));
+    return rowFits($at.node(depth - 2), $at.index(depth - 2), node) ? content : spaces();
+}
+
 export function pasteLine(view, slice, clear) {
     const { selection, schema, tr } = view.state;
     const { $from, $to } = selection;
@@ -529,11 +742,9 @@ export function pasteLine(view, slice, clear) {
     // Leave rectangular table pastes to prosemirror-tables. It refuses a table with anything beside it.
     const { firstChild, childCount } = slice.content;
     const beside = childCount > 1 && firstChild.type.spec.tableRole === 'table';
-    if (cells.has($from.node(depth).type.name) && firstChild?.type.spec.tableRole && !beside) return false;
+    if (cells.has($from.node(depth).type.name) && firstChild?.type.spec.tableRole && !beside && !isCellText(slice)) return false;
     // A title or term and the block after it take pasted blocks as they are, and a comment has room behind the line.
     if (!$from.sameParent($to) && (holdsSource(slice.content) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
-    const content = inlineContent(slice.content, schema);
-    if (!content.size) return true;
     let at = selection.from;
     if ($from.sameParent($to)) tr.delete(at, selection.to);
     else {
@@ -541,6 +752,8 @@ export function pasteLine(view, slice, clear) {
         at = clear(tr).selection.from;
         if (!lineDepth(tr.selection.$from)) return false;
     }
+    const content = lineContent(slice.content, tr.doc.resolve(at));
+    if (!content.size) return true;
     tr.replaceWith(at, at, content);
     tr.setSelection(TextSelection.create(tr.doc, at + content.size));
     view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
