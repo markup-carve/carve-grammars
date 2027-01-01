@@ -58,3 +58,21 @@ for (const open of ['^[', ':x[']) {
     }
 }
 console.log(`TextMate inline bracket bodies: ${count} cases passed`);
+
+for (const grammar of ['textmate/carve.tmLanguage.json', 'textmate/carve.compact.tmLanguage.json']) {
+    const grammarTokenize = await textmateLineTokenizer(grammar);
+    for (const [open, tail, scope] of [
+        ['[', '](url) z*{.x}', 'string.other.link.title.carve'],
+        ['^[', ' z*{.x}', 'string.other.footnote.inline.carve'],
+        [':kbd[', ' z*{.x}', 'string.unquoted.extension.carve'],
+    ]) {
+        const source = `${open}*a b]${tail}\n\n= End\n`;
+        const tokens = grammarTokenize(source);
+        const scopedText = tokens.filter(({ scope: tokenScope }) => tokenScope.includes(scope))
+            .map(({ text }) => text).join('');
+        assert.equal(scopedText.includes('= End'), false, `${grammar}: strong lookahead escaped ${open}`);
+    }
+    const innerAttributes = grammarTokenize('[*a*{.x} b](url)');
+    assert.equal(innerAttributes.some(({ scope }) => scope.includes('meta.attributes.carve')), true,
+        `${grammar}: attributes inside a bracketed strong run stay attached`);
+}
