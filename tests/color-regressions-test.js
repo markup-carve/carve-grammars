@@ -151,8 +151,27 @@ check(/table-boundary/, [
 check(/comment/, [['a {# b\nc #} d\n', '<span class="critic-comment"> bc </span>', '{# b c #}']]);
 check(/comment/, [['# a {# b\n  c #} d\n', 'critic-comment', '{# b c #}']], ['prism']);
 
+// A link in a cell keeps the comments and attributes in its text, and what is no link stays text.
+check(/comment/, [
+    ['| [p {%a%} q](u) |\n', '<a href="u">p  q</a>', '{%a%}'],
+    ['| [{% ](u) %} |\n', '<td>[</td>', '{% ](u) %}'],
+    ['| [{# ](u) \\| #} |\n', '<td>[<span class="critic-comment"> ](u) \\| </span></td>', '{# ](u) \\| #}'],
+], ['prism']);
+check(/attributes attr-value class-name/, [
+    ['| [p *b*{.a} q](u) |\n', '<strong class="a">b</strong>', '.a'],
+    ['| [p [s]{.a} q](u) |\n', '<span class="a">s</span>', '.a'],
+    ['| [p {.a} q](u) |\n', '<a href="u">p {.a} q</a>', ''],
+], ['prism']);
+check(/url/, [
+    ['| [[^]](u) |\n', '<td>[[^]](u)</td>', ''],
+    ['| [{# a](u) | #} |\n', '<td><a href="u">{# a</a></td>', '[{# a](u)'],
+    ['| [{# a](u) |\n\n#}\n', '<td><a href="u">{# a</a></td>', '[{# a](u)'],
+    ['| [a[^] b](u) |\n', '<td>[a[^] b](u)</td>', ''],
+], ['prism']);
+check(/bold/, [['| [[]( *a*](u) |\n', '<strong>a</strong></a>', '*a*']], ['prism']);
+
 for (const name of ['prism', 'highlightjs']) {
-    for (const [head, unit, tail] of [['| ', '[x](a`b) ', '` |'], ['| ', '{# a `|` #} ', '|'], ['{footer-rows=2}\n', '| ^ | < |\n', ''], ['{body-rows="1,1"}\n', '| a | ^ |\n', ''], [':: t\n', ': - [>] | a |\n', ''], ['- > ', '-{} ', 'a']]) {
+    for (const [head, unit, tail] of [['| ', '[x](a`b) ', '` |'], ['| ', '{# a `|` #} ', '|'], ['{footer-rows=2}\n', '| ^ | < |\n', ''], ['{body-rows="1,1"}\n', '| a | ^ |\n', ''], [':: t\n', ': - [>] | a |\n', ''], ['- > ', '-{} ', 'a'], ['| ', '[{# a](u) ', '|'], ['| ', '[{# a', '](u) |']]) {
         const ratio = growth(name, (size) => head + unit.repeat(size) + tail, 100);
         assert.ok(ratio < 5, `${name}: ${JSON.stringify(unit)} grows ${ratio.toFixed(1)} times faster than the text`);
         checks++;

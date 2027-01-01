@@ -6306,7 +6306,17 @@ if (Prism?.languages.carve) {
         for (const { inside } of [].concat(carve.table, carve['table-continuation'])) {
             complete(inside);
             // An image in a link keeps its own colors.
-            inside.url = carve.title.inside.url.map((rule) => (rule.inside ? { ...rule, inside: { image: carve.title.inside.image, ...rule.inside } } : rule));
+            // Its text keeps the comments and attributes that the cell reads.
+            inside.url = carve.title.inside.url.map((rule) => {
+                if (!rule.inside) return rule;
+                const text = rule.inside['link-text'];
+                const held = { ...text, inside: { comment: inside.comment, ...text.inside } };
+                const at = Object.keys(held.inside).indexOf('bold-italic');
+                const rules = Object.entries(held.inside);
+                rules.splice(at, 0, ['attributes', inside.attributes]);
+                held.inside = Object.fromEntries(rules);
+                return { ...rule, inside: { image: carve.title.inside.image, ...rule.inside, 'link-text': held } };
+            });
         }
     }
     // A pipe outside code ends the cell, so no inline form reaches over it.
@@ -6314,10 +6324,28 @@ if (Prism?.languages.carve) {
         const carve = Prism.languages.carve;
         const own = /^(?:table-|row-|attributes|code$|escape$)/;
         const crossesCell = (text) => [...text.matchAll(/\\[^]|(`+)(?!`)(?:[^`]|(?<!`)(?!\1(?!`))`+)*?(?<!`)\1(?!`)|`+|\|/g)].some(([part]) => part === '|');
-        // Whether a code span or an editorial comment starts in a link and ends behind it.
+        // A `#` and a name up to the closing brace are an attribute block (C2-I-043).
+        const COMMENTS = [['%}', /\{%/], ['#}', /\{#(?![\w-][^{}]*\})/]];
+        const ENDS = { '%}': /%\}/g, '#}': /#\}/g, cell: /(?<!\\)[|\r\n]/g };
+        // The first end at or behind `from`, kept so that many links of one line search once.
+        const found = {};
+        const nextFrom = (source, name, from) => {
+            const last = found[name];
+            if (last?.source === source && last.from <= from && from <= last.at) return last.at;
+            ENDS[name].lastIndex = from;
+            const at = ENDS[name].exec(source)?.index ?? Infinity;
+            found[name] = { source, from, at };
+            return at;
+        };
+        // Whether a footnote opener or a second opener keeps the text from being a link that the rule reads,
+        // or a code span or a comment starts in it and ends behind it.
         const leavesLink = (source, start, end) => {
             const text = source.slice(start, end);
-            if (/\{#(?!#\}|[\w-]+[^{}]*\})(?:(?!#\})[^])*$/.test(text) && source.indexOf('#}', end) !== -1) return true;
+            if (/\[\^\]|\]\((?=[ \t])[^)]*\]\(/.test(text)) return true;
+            for (const [close, opener] of COMMENTS) {
+                const tail = text.slice(text.lastIndexOf(close) + 1);
+                if (opener.test(tail) && nextFrom(source, close, end) < nextFrom(source, 'cell', end)) return true;
+            }
             const runs = text.match(/`+/g) ?? [];
             for (let n = 0; n < runs.length; n++) {
                 const pair = runs.indexOf(runs[n], n + 1);
