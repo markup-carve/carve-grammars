@@ -382,14 +382,16 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         }
         fencedLine() {
             const { leaf } = this;
-            if (leaf.run && /[^ \t]/.test(this.line)) leaf.run.end = this.start + this.line.length;
+            const closes = leaf.kind === 'metadata' ? /^---[ \t]*$/.test(this.line) : this.bareRun(leaf.char) >= leaf.length;
+            // The closer of a verse ends a comment that is open in it.
+            if (leaf.run && /[^ \t]/.test(this.line) && !(closes && leaf.kind === 'verse')) leaf.run.end = this.start + this.line.length;
             if (this.atEnd() && leaf.kind !== 'metadata') {
                 this.heldBlanks++;
                 return;
             }
             this.heldBlanks = 0;
-            if (leaf.kind === 'metadata' ? /^---[ \t]*$/.test(this.line) : this.bareRun(leaf.char) >= leaf.length) {
-                if (leaf.run) leaf.run.closed = true;
+            if (closes) {
+                if (leaf.run && leaf.kind !== 'verse') leaf.run.closed = true;
                 this.leaf = null;
                 this.captionDepth = leaf.kind === 'code' && !leaf.raw ? this.stack.length : -1;
                 this.blanks = 0;
@@ -405,12 +407,17 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         verseLine() {
             const { leaf } = this;
             if (leaf.comment > 0) {
-                if (this.bareRun('%') >= leaf.comment) leaf.comment = 0;
+                if (this.bareRun('%') < leaf.comment) return;
+                leaf.comment = 0;
+                leaf.run.closed = true;
+                leaf.run = null;
                 return;
             }
             leaf.comment = this.test(COMMENT_FENCE)?.[0].length ?? 0;
-            if (leaf.comment > 0) leaf.commentColumn = this.indent();
-            else leaf.stanza = true;
+            if (leaf.comment > 0) {
+                leaf.commentColumn = this.indent();
+                leaf.run = this.openRun('%');
+            } else leaf.stanza = true;
         }
         closesComment() {
             const length = this.leaf.kind === 'comment' ? this.leaf.length : this.leaf.comment ?? 0;
@@ -823,7 +830,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
             if (this.start === 0 || /^[> \t\r]*$/.test(above) || !this.attachesNext(false)) return false;
             this.region = { host: this.stack.length - 1, opened: false, ...this.hostPrefix() };
             // C2-B-256: it ends a fence that opened left of the item's content.
-            if (host.kind === 'item' && leaf?.comment > 0 && leaf.commentColumn < host.content) leaf.comment = 0;
+            if (host.kind === 'item' && leaf?.comment > 0 && leaf.commentColumn < host.content) Object.assign(leaf, { comment: 0, run: null });
             else if (host.kind === 'item' && (leaf?.kind === 'code' || leaf?.kind === 'comment') && leaf.column < host.content) this.closeLeaf();
             if (this.leaf && FENCED_LEAVES.has(this.leaf.kind)) this.heldBlanks++;
             else this.blankLine(this.stack.length);
