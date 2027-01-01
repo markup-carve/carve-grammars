@@ -141,6 +141,7 @@ for (const file of [
     'tests/tiptap-cell-breaks-test.js',
     'tests/tiptap-cell-line-break-key-test.js',
     'tests/tiptap-cell-paste-breaks-test.js',
+    'tests/tiptap-cell-paste-random-test.js',
     'tests/tiptap-content-kept-test.js',
     'tests/tiptap-frontmatter-fields-test.js',
     'tests/tiptap-destination-whitespace-test.js',
