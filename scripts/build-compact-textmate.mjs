@@ -52,7 +52,21 @@ const mergeEqualRules = (grammar) => {
     for (const name of alias.keys()) delete grammar.repository[name.slice(1)];
     return mergeEqualRules(JSON.parse(JSON.stringify(grammar, (key, value) => key === 'include' ? alias.get(value) ?? value : value)));
 };
-const merged = mergeEqualRules(withoutComments(reduced));
+// No host shows the names of the rules, and they are repeated in every include. The most used one gets the shortest name.
+const shortenRuleNames = (grammar) => {
+    const uses = new Map(Object.keys(grammar.repository).map((name) => [`#${name}`, 0]));
+    JSON.stringify(grammar, (key, value) => {
+        if (key === 'include' && uses.has(value)) uses.set(value, uses.get(value) + 1);
+        return value;
+    });
+    const letters = 'abcdefghijklmnopqrstuvwxyz';
+    const shortName = (index) => (index < 26 ? '' : shortName(Math.floor(index / 26) - 1)) + letters[index % 26];
+    const short = new Map([...uses].sort((a, b) => b[1] - a[1]).map(([name], index) => [name, `#${shortName(index)}`]));
+    const renamed = JSON.parse(JSON.stringify(grammar, (key, value) => key === 'include' ? short.get(value) ?? value : value));
+    renamed.repository = Object.fromEntries(Object.entries(renamed.repository).map(([name, rule]) => [short.get(`#${name}`).slice(1), rule]));
+    return renamed;
+};
+const merged = shortenRuleNames(mergeEqualRules(withoutComments(reduced)));
 const compact = `${JSON.stringify(merged)}\n`;
 if (process.argv.includes('--check')) {
     if (readFileSync(target, 'utf8') !== compact) throw new Error(`${target} is stale`);

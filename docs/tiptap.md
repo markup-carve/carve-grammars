@@ -159,7 +159,7 @@ Editor JSON changed in two places. The text of comments, raw blocks and frontmat
 
 carve-php and carve-rs read the new JSON from 0.2.3 on. A host that turns editor JSON into Carve on the server needs that version.
 
-The kit converts old JSON given as an editor's `content` or to `setContent`, `setCarveContent` and `insertContent`, and `proseMirrorToTree` and `serializeToCarve` read both shapes. Call `migrateProseMirrorJson` for JSON that goes elsewhere, such as a collaborative document:
+The kit converts old JSON given as an editor's `content` or to `setContent`, `setCarveContent` and `insertContent`, and `proseMirrorToTree` and `serializeToCarve` read both shapes. Call `migrateProseMirrorJson` for JSON that goes elsewhere, such as a collaborative document. It also limits a very large `colspan`, which would otherwise run the editor out of memory (see below):
 
 ```js
 import { migrateProseMirrorJson } from '@markup-carve/carve-grammars/tiptap'
@@ -182,6 +182,7 @@ The way back also reads what a Tiptap setup without the kit's own content makes:
 
 - A cell's `colspan` and `rowspan` attributes are the Carve spans: the cell's counts and the `<` and `^` marks of the cells it covers. On load the counts go to those attributes, so the editor shows the merged cell. A row span stops at the end of its table group, and a cell that spans rows and columns keeps only its columns, since a `^` below a cell of more than one column joins nothing. Empty cells fill the rest of a span that was cut.
 - A `colspan` above 1,000 is written as 1,000 columns, and the engine's writer reports `field-unspellable` at the `colspan` in the tree. A cell loaded with more `<` cells keeps them until a cell or row is added to its table or a span is changed. With such a count, the tree of the table has counts and no `<` or `^` cells; the writer adds them. carve-js 0.2.3 and earlier have no limit and write every column. HTML that is pasted or set with `setContent` gets at most 1,000 columns for a `colspan`, as in a browser, and no report.
+- A live editor builds an entry for each column, so it shows a cell with at most 1,000 columns, or as many as its loaded `<` cells give it if that is more. This applies to JSON given as an editor's `content` or to `setContent`, `setCarveContent`, `insertContent` and `insertContentAt`, and to what `treeToProseMirror` returns. In a table with such a cell, another cell also shows fewer columns where it would run into a row span from above. The loaded count stays in the cell's `carve` attribute as `$colspan: { count, shown }`. While the span is not edited, a save writes that count, so the tree keeps it and the writer cuts and reports it: `serializeToCarve` throws the `CarveWriteError` with `field-unspellable` at the `colspan`. After an edit of the span, the new count is saved. A `rowspan` has no limit, since the editor only reads it to the last row of the table.
 - In a table without a head, the leading rows whose cells are all `tableHeader` are the head, as they are when the written source is parsed.
 - A block-level `image` (Tiptap's Image default) is an image paragraph, the tree of `![alt](src)`.
 

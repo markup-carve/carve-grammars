@@ -9,7 +9,7 @@
  */
 
 import { blankText } from './cell-breaks.js';
-import { gridWidths, limitColumns, padRows, sameCells, spanCount, unpadded, writtenColspan } from './table-columns.js';
+import { gridOf, limitColumns, limitRows, loadedColspan, padRows, sameCells, spanCount, unpadded, writtenColspan } from './table-columns.js';
 import { explicitHeader, placeTableRows } from './table-headers.js';
 import { isUrlAllowed } from './url-policy.js';
 
@@ -633,15 +633,15 @@ function loadTable(node, state) {
         if (!(section.children ?? []).some((row) => row.type !== 'comment')) entry.$empty = true;
     }
     const explicit = state.lines && explicitHeader(node, state.lines);
-    const widths = gridWidths(rows.map((row) => row.content.map((cell) => [cell.attrs.colspan ?? 1, cell.attrs.rowspan ?? 1])));
-    const width = widths.reduce((most, each) => Math.max(most, each), 0);
+    const { width, missing } = gridOf(rows.map((row) => row.content.map((cell) => [cell.attrs.colspan ?? 1, cell.attrs.rowspan ?? 1])));
     // A row without cells of its own needs a row span over each column.
-    if (rows.length === 0 || rows.some((row, index) => row.content.length === 0 && (row.attrs.carve.$spanPattern?.length !== width || widths[index] !== width))) {
+    if (rows.length === 0 || rows.some((row, index) => row.content.length === 0 && (row.attrs.carve.$spanPattern?.length !== width || missing[index] > 0))) {
         const atom = blockAtom(node, state);
         if (explicit) atom.attrs.carve.$explicitHeader = true;
         return atom;
     }
-    padRows(rows, widths);
+    const shown = limitRows(rows);
+    if (shown === rows) padRows(rows, missing);
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
     // Without the source, a cell with such a space or a line feed tells: no other table can hold it.
@@ -651,7 +651,7 @@ function loadTable(node, state) {
         carve.$rowSections = rows.map((row) => row.attrs.carve.$section);
     }
     if (bare) carve.$bareSpans = true;
-    return { type: 'table', attrs: { carve }, content: rows };
+    return { type: 'table', attrs: { carve }, content: shown };
 }
 
 /** Whether the writer can spell a table as CSV or TSV: plain text cells, header cells only in leading rows, no spans, no comments (C2-W-066). */
@@ -1044,7 +1044,7 @@ function ignoredAttributes(doc, mapping, lostTitles) {
             out.push({ path, type: pm.type, attribute, value });
         }
         // A `^` below a cell of more than one column joins nothing (C2-B-172), so such a cell keeps only its columns.
-        if ((pm.type === 'tableCell' || pm.type === 'tableHeader') && spanCount(pm.attrs?.colspan) > 1 && spanCount(pm.attrs?.rowspan) > 1) {
+        if ((pm.type === 'tableCell' || pm.type === 'tableHeader') && spanCount(loadedColspan(pm.attrs)) > 1 && spanCount(pm.attrs?.rowspan) > 1) {
             out.push({ path, type: pm.type, attribute: 'rowspan', value: pm.attrs.rowspan });
         }
         for (const [index, mark] of (pm.marks ?? []).entries()) visit(mark, `${path}/marks/${index}`);
@@ -1640,7 +1640,7 @@ function saveTable(pm, ctx, ptr) {
         // The commands pass over padding, so an alignment it still has from an earlier text is out of date.
         const kept = [...cells.slice(0, cells.findLastIndex((cell) => !padding(cell)) + 1).entries()]
             .map(([index, cell]) => {
-                const single = unpadded(cell);
+                const single = unpadded(cell.attrs?.carve?.$colspan ? { ...cell, attrs: { ...cell.attrs, colspan: loadedColspan(cell.attrs) } } : cell);
                 if (!padding(cell)) return [index, single];
                 const { align, ...carve } = carveOf(cell);
                 return [index, { ...single, attrs: { ...single.attrs, carve } }];

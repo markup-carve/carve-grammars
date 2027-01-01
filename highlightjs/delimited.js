@@ -10,6 +10,8 @@
     }
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
+    // A symbol, since an application's own language may have a property of any name.
+    var HEADER_ROWS = Symbol.for('carve-grammars.headerRows');
     function language(name, separator) {
         return function () {
             var escaped = separator === ',' ? ',' : '\\t';
@@ -25,19 +27,19 @@
             var punctuation = { scope: 'operator', match: new RegExp(escaped) };
             var indent = { match: separator === ',' ? /^(?<![^\n])[ \t]+(?=")/ : /^(?<![^\n]) +(?=")/ };
             var field = { scope: 'string', match: new RegExp(text) };
-            // The Carve grammar sets `headerRows` for the next text; without it one row is the header.
+            // The Carve grammar sets the header row count for the next text; without it one row is the header.
             var rows = 1;
             var definition = {
                 name: name,
                 aliases: [name.toLowerCase()],
-                headerRows: undefined,
+                [HEADER_ROWS]: undefined,
                 contains: [
                     {
                         // A fence body starts at the opener's line end.
                         begin: /(?<![\s\S])(?:\r?\n)?(?=[\s\S])/,
                         'on:begin': function (match, response) {
-                            rows = definition.headerRows === undefined ? 1 : definition.headerRows;
-                            definition.headerRows = undefined;
+                            rows = definition[HEADER_ROWS] === undefined ? 1 : definition[HEADER_ROWS];
+                            definition[HEADER_ROWS] = undefined;
                             if (rows === 0) response.ignoreMatch();
                         },
                         end: /\r?\n|(?![\s\S])/,

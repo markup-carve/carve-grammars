@@ -40,19 +40,23 @@ export const scopeAt = (engine, source, text) => {
     return scopes[at];
 };
 
-/** Quadratic work gives 8 here. How often the time per character grows from `short` to a source eight times as long. */
+/**
+ * Quadratic work gives 8 here. How often the time per character grows from `short` to a source eight times as long.
+ * The grammars keep what they read of the last texts, so a `make` that puts `run` into its source times the first reading.
+ */
 export function growth(engine, make, size) {
-    const [short, long] = [make(size), make(size * 8)];
-    const time = (source) => {
+    let run = 0;
+    const time = (length) => {
+        const source = make(length, run++);
         const start = process.cpuUsage();
         engines[engine](source);
         const { user, system } = process.cpuUsage(start);
         return (user + system) / 1000;
     };
-    time(short);
+    time(size);
     let ratio = Infinity;
     for (let retry = 0; retry < 3 && ratio >= 5; retry++) {
-        const best = [short, long].map((source) => Math.min(...Array.from({ length: 4 }, () => time(source))));
+        const best = [size, size * 8].map((length) => Math.min(...Array.from({ length: 4 }, () => time(length))));
         ratio = best[1] / (8 * Math.max(best[0], 1));
     }
     return ratio;

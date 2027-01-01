@@ -1,6 +1,6 @@
 import { CarveDecorations } from './editor-decorations.js';
 import { withLinkInsertion } from './link-command.js';
-import { WRITTEN_COLSPAN } from './table-columns.js';
+import { dropEditedCounts, WRITTEN_COLSPAN } from './table-columns.js';
 import { withTableCommands } from './table-commands.js';
 import { htmlText, readCarve } from './one-line.js';
 import { Extension, extensions, InputRule, Mark, Node } from '@tiptap/core';
@@ -105,6 +105,7 @@ export const CarveAttributes = Extension.create({
     onBeforeCreate() {
         this.editor.options.content = migrateProseMirrorJson(this.editor.options.content);
     },
+    addProseMirrorPlugins: () => [new Plugin({ appendTransaction: dropEditedCounts })],
     addCommands() {
         return {
             setContent: (content, ...rest) => (props) => {
