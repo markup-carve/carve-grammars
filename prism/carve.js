@@ -6257,6 +6257,7 @@ if (Prism?.languages.carve) {
             }
             return true;
         };
+        carveBlocks.codeAt = codeAt;
         const lineEndAfter = (source, at) => at + /[^\r\n]*/y.exec(source.slice(at))[0].length;
         const lazyPattern = (candidate) => {
             const pattern = /(?:)/g;
@@ -6603,7 +6604,18 @@ if (Prism?.languages.carve) {
     const quotedText = carve['lazy-line'][1];
     // It may run to the end of the quote, so it is judged first without the lines below its marker line.
     const { pattern: whole } = carve.blockquote[at];
-    const start = leaving({ pattern: RegExp(whole.source.slice(0, -carveBlocks.quotedLines.length), whole.flags) }, claimsOf([quotedText])).pattern;
+    const textLines = claimsOf([quotedText]);
+    // Code over several lines stays whole: the match ends above the text line in which it starts.
+    const beforeCode = (source, match) => {
+        const [from, to] = carveBlocks.codeAt(source, match.index + match[0].length);
+        if (to === -1) return match;
+        const { starts } = textLines(source);
+        const line = starts[firstAtOrAfter(starts, from + 1) - 1];
+        if (!(line > match.index) || /[\r\n]/.test(source.slice(line, from))) return match;
+        match[0] = source.slice(match.index, line).replace(/(?:\r\n|\r|\n)$/, '');
+        return match;
+    };
+    const start = leaving({ pattern: RegExp(whole.source.slice(0, -carveBlocks.quotedLines.length), whole.flags) }, textLines).pattern;
     const reader = Object.hasOwn(whole, 'exec') ? whole : RegExp(whole.source, start.flags);
     const pattern = RegExp(whole.source, start.flags);
     pattern.exec = function (source) {
@@ -6616,7 +6628,8 @@ if (Prism?.languages.carve) {
             reader.lastIndex = found.index;
             const match = reader.exec(source);
             if (!match || match.index === found.index) {
-                this.lastIndex = reader.lastIndex;
+                if (match) beforeCode(source, match);
+                this.lastIndex = match ? match.index + match[0].length : 0;
                 return match;
             }
             start.lastIndex = match.index;
