@@ -6314,9 +6314,11 @@ if (Prism?.languages.carve) {
         const carve = Prism.languages.carve;
         const own = /^(?:table-|row-|attributes|code$|escape$)/;
         const crossesCell = (text) => [...text.matchAll(/\\[^]|(`+)(?!`)(?:[^`]|(?<!`)(?!\1(?!`))`+)*?(?<!`)\1(?!`)|`+|\|/g)].some(([part]) => part === '|');
-        // Whether a code span starts in a link and ends behind it.
-        const opensCode = (source, start, end) => {
-            const runs = source.slice(start, end).match(/`+/g) ?? [];
+        // Whether a code span or an editorial comment starts in a link and ends behind it.
+        const leavesLink = (source, start, end) => {
+            const text = source.slice(start, end);
+            if (/\{#(?!#\}|[\w-]+[^{}]*\})(?:(?!#\})[^])*$/.test(text) && source.indexOf('#}', end) !== -1) return true;
+            const runs = text.match(/`+/g) ?? [];
             for (let n = 0; n < runs.length; n++) {
                 const pair = runs.indexOf(runs[n], n + 1);
                 if (pair !== -1) n = pair;
@@ -6329,7 +6331,7 @@ if (Prism?.languages.carve) {
                 if (own.test(name)) continue;
                 const rules = [].concat(entry).map((rule) => {
                     const copy = rule instanceof RegExp ? { pattern: rule } : { ...rule };
-                    gateRule(copy, (source, start, end) => crossesCell(source.slice(start, end)) || (name === 'url' && (source.startsWith('[^', start) || opensCode(source, start, end))));
+                    gateRule(copy, (source, start, end) => crossesCell(source.slice(start, end)) || (name === 'url' && (source.startsWith('[^', start) || leavesLink(source, start, end))));
                     return copy;
                 });
                 table.inside[name] = Array.isArray(entry) ? rules : rules[0];

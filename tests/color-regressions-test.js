@@ -125,6 +125,8 @@ check(/url/, [
     ['| <h:\u0007> |\n', '<td>&lt;h:', ''],
     ['| <a.b+c@d-e.fg> <a@b> |\n', '<a href="mailto:', '<a.b+c@d-e.fg>'],
     ['| [^a [b]](u) |\n', '<td>[^a [b]](u)</td>', ''],
+    ['| [{# ](u) #} |\n', '<td>[<span class="critic-comment"> ](u) </span></td>', ''],
+    ['| [{#id}](u) #} |\n', '<a href="u">{#id}</a>', '[{#id}](u)'],
     // A backtick in a destination may open code, whose pipe ends no cell.
     ['| [x](a`b) | `x|y` |\n', '<td><a href="a`b">x</a> | `x</td><td>y`</td>', ''],
     ['| [`](u) a` | c |\n', '<td>[<code>](u) a</code></td>', ''],
