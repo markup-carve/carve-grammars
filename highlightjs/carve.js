@@ -786,7 +786,8 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     const CODE_FENCE = shape('(`{3,})[^`]*$');
     const COMMENT_FENCE = shape('%{3,}');
     const DIV_FENCE = shape('(:{3,})(?=[ A-Za-z0-9_-]|[ \\t]*$)[ \\t]*(.?)');
-    const FIGURE = shape(':{3,} *figure(?![A-Za-z0-9_-])');
+    // C2-B-127: with a title or a label it is a plain div.
+    const FIGURE = shape(':{3,} *figure(?![A-Za-z0-9_-])(?! +(?:"(?:[^"\\\\]|\\\\.)*"|\\[[^\\]]*\\]))');
     const BREAK = shape('\\*{3,}[ \\t]*$');
     const LINE_COMMENT = shape('%%(?!%)');
     const REGION_MARKER = shape('%%[ \\t]*#(?:region|endregion)(?![A-Za-z0-9_-])');
@@ -831,6 +832,8 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
             this.textLines = new Set();
             // The comment lines among them: no code span reaches over one.
             this.comments = new Set();
+            // The starts of the lines that close a div.
+            this.divEnds = new Set();
             this.definitions = new Set();
             this.headings = [];
             // The line starts of the table rows, each with the offset of its first pipe.
@@ -890,7 +893,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, divEnds: this.divEnds, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -1022,14 +1025,16 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         }
         fencedLine() {
             const { leaf } = this;
-            if (leaf.run && /[^ \t]/.test(this.line)) leaf.run.end = this.start + this.line.length;
+            const closes = leaf.kind === 'metadata' ? /^---[ \t]*$/.test(this.line) : this.bareRun(leaf.char) >= leaf.length;
+            // The closer of a verse ends a comment that is open in it.
+            if (leaf.run && /[^ \t]/.test(this.line) && !(closes && leaf.kind === 'verse')) leaf.run.end = this.start + this.line.length;
             if (this.atEnd() && leaf.kind !== 'metadata') {
                 this.heldBlanks++;
                 return;
             }
             this.heldBlanks = 0;
-            if (leaf.kind === 'metadata' ? /^---[ \t]*$/.test(this.line) : this.bareRun(leaf.char) >= leaf.length) {
-                if (leaf.run) leaf.run.closed = true;
+            if (closes) {
+                if (leaf.run && leaf.kind !== 'verse') leaf.run.closed = true;
                 this.leaf = null;
                 this.captionDepth = leaf.kind === 'code' && !leaf.raw ? this.stack.length : -1;
                 this.blanks = 0;
@@ -1045,12 +1050,17 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         verseLine() {
             const { leaf } = this;
             if (leaf.comment > 0) {
-                if (this.bareRun('%') >= leaf.comment) leaf.comment = 0;
+                if (this.bareRun('%') < leaf.comment) return;
+                leaf.comment = 0;
+                leaf.run.closed = true;
+                leaf.run = null;
                 return;
             }
             leaf.comment = this.test(COMMENT_FENCE)?.[0].length ?? 0;
-            if (leaf.comment > 0) leaf.commentColumn = this.indent();
-            else leaf.stanza = true;
+            if (leaf.comment > 0) {
+                leaf.commentColumn = this.indent();
+                leaf.run = this.openRun('%');
+            } else leaf.stanza = true;
         }
         closesComment() {
             const length = this.leaf.kind === 'comment' ? this.leaf.length : this.leaf.comment ?? 0;
@@ -1424,12 +1434,15 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 const div = this.stack[index];
                 if (div.length > length) continue;
                 this.closeTo(index);
+                this.divEnds.add(this.start);
                 if (div.captioned) this.captionDepth = this.stack.length;
                 return null;
             }
             if (this.stack.length > MAX_DEPTH) return { kind: 'paragraph', lines: 1, captioned: false };
             if (sign === '|') return { kind: 'verse', char: ':', length, column: 0, comment: 0, stanza: false };
-            this.stack.push({ kind: 'div', length, column: 0, content: 0, captioned: sign === '>' || this.test(FIGURE) !== null });
+            // Figure groups do not nest.
+            const figure = this.test(FIGURE) !== null && !this.stack.some((open) => open.figure);
+            this.stack.push({ kind: 'div', length, column: 0, content: 0, figure, captioned: sign === '>' || figure });
             return null;
         }
 
@@ -1459,7 +1472,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
             if (this.start === 0 || /^[> \t\r]*$/.test(above) || !this.attachesNext(false)) return false;
             this.region = { host: this.stack.length - 1, opened: false, ...this.hostPrefix() };
             // C2-B-256: it ends a fence that opened left of the item's content.
-            if (host.kind === 'item' && leaf?.comment > 0 && leaf.commentColumn < host.content) leaf.comment = 0;
+            if (host.kind === 'item' && leaf?.comment > 0 && leaf.commentColumn < host.content) Object.assign(leaf, { comment: 0, run: null });
             else if (host.kind === 'item' && (leaf?.kind === 'code' || leaf?.kind === 'comment') && leaf.column < host.content) this.closeLeaf();
             if (this.leaf && FENCED_LEAVES.has(this.leaf.kind)) this.heldBlanks++;
             else this.blankLine(this.stack.length);

@@ -953,8 +953,10 @@ function pointersOf(tree, from) {
             }
         }
         if (node.type === 'document' && Array.isArray(node.extensions)) {
-            node.extensions = node.extensions.filter((entry) => entry?.name !== 'carve.identity');
-            if (node.extensions.length === 0) delete node.extensions;
+            const kept = node.extensions.filter((entry) => entry?.name !== 'carve.identity');
+            // C2-A-161: an empty list that the tree came with is a value of its own.
+            if (kept.length === 0 && node.extensions.length > 0) delete node.extensions;
+            else node.extensions = kept;
         }
         if (typeof node.id === 'string') {
             seenIds ??= new Set();

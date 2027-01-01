@@ -141,7 +141,8 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     const CODE_FENCE = shape('(`{3,})[^`]*$');
     const COMMENT_FENCE = shape('%{3,}');
     const DIV_FENCE = shape('(:{3,})(?=[ A-Za-z0-9_-]|[ \\t]*$)[ \\t]*(.?)');
-    const FIGURE = shape(':{3,} *figure(?![A-Za-z0-9_-])');
+    // C2-B-127: with a title or a label it is a plain div.
+    const FIGURE = shape(':{3,} *figure(?![A-Za-z0-9_-])(?! +(?:"(?:[^"\\\\]|\\\\.)*"|\\[[^\\]]*\\]))');
     const BREAK = shape('\\*{3,}[ \\t]*$');
     const LINE_COMMENT = shape('%%(?!%)');
     const REGION_MARKER = shape('%%[ \\t]*#(?:region|endregion)(?![A-Za-z0-9_-])');
@@ -186,6 +187,8 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
             this.textLines = new Set();
             // The comment lines among them: no code span reaches over one.
             this.comments = new Set();
+            // The starts of the lines that close a div.
+            this.divEnds = new Set();
             this.definitions = new Set();
             this.headings = [];
             // The line starts of the table rows, each with the offset of its first pipe.
@@ -245,7 +248,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, divEnds: this.divEnds, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -377,14 +380,16 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         }
         fencedLine() {
             const { leaf } = this;
-            if (leaf.run && /[^ \t]/.test(this.line)) leaf.run.end = this.start + this.line.length;
+            const closes = leaf.kind === 'metadata' ? /^---[ \t]*$/.test(this.line) : this.bareRun(leaf.char) >= leaf.length;
+            // The closer of a verse ends a comment that is open in it.
+            if (leaf.run && /[^ \t]/.test(this.line) && !(closes && leaf.kind === 'verse')) leaf.run.end = this.start + this.line.length;
             if (this.atEnd() && leaf.kind !== 'metadata') {
                 this.heldBlanks++;
                 return;
             }
             this.heldBlanks = 0;
-            if (leaf.kind === 'metadata' ? /^---[ \t]*$/.test(this.line) : this.bareRun(leaf.char) >= leaf.length) {
-                if (leaf.run) leaf.run.closed = true;
+            if (closes) {
+                if (leaf.run && leaf.kind !== 'verse') leaf.run.closed = true;
                 this.leaf = null;
                 this.captionDepth = leaf.kind === 'code' && !leaf.raw ? this.stack.length : -1;
                 this.blanks = 0;
@@ -400,12 +405,17 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         verseLine() {
             const { leaf } = this;
             if (leaf.comment > 0) {
-                if (this.bareRun('%') >= leaf.comment) leaf.comment = 0;
+                if (this.bareRun('%') < leaf.comment) return;
+                leaf.comment = 0;
+                leaf.run.closed = true;
+                leaf.run = null;
                 return;
             }
             leaf.comment = this.test(COMMENT_FENCE)?.[0].length ?? 0;
-            if (leaf.comment > 0) leaf.commentColumn = this.indent();
-            else leaf.stanza = true;
+            if (leaf.comment > 0) {
+                leaf.commentColumn = this.indent();
+                leaf.run = this.openRun('%');
+            } else leaf.stanza = true;
         }
         closesComment() {
             const length = this.leaf.kind === 'comment' ? this.leaf.length : this.leaf.comment ?? 0;
@@ -779,12 +789,15 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 const div = this.stack[index];
                 if (div.length > length) continue;
                 this.closeTo(index);
+                this.divEnds.add(this.start);
                 if (div.captioned) this.captionDepth = this.stack.length;
                 return null;
             }
             if (this.stack.length > MAX_DEPTH) return { kind: 'paragraph', lines: 1, captioned: false };
             if (sign === '|') return { kind: 'verse', char: ':', length, column: 0, comment: 0, stanza: false };
-            this.stack.push({ kind: 'div', length, column: 0, content: 0, captioned: sign === '>' || this.test(FIGURE) !== null });
+            // Figure groups do not nest.
+            const figure = this.test(FIGURE) !== null && !this.stack.some((open) => open.figure);
+            this.stack.push({ kind: 'div', length, column: 0, content: 0, figure, captioned: sign === '>' || figure });
             return null;
         }
 
@@ -814,7 +827,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
             if (this.start === 0 || /^[> \t\r]*$/.test(above) || !this.attachesNext(false)) return false;
             this.region = { host: this.stack.length - 1, opened: false, ...this.hostPrefix() };
             // C2-B-256: it ends a fence that opened left of the item's content.
-            if (host.kind === 'item' && leaf?.comment > 0 && leaf.commentColumn < host.content) leaf.comment = 0;
+            if (host.kind === 'item' && leaf?.comment > 0 && leaf.commentColumn < host.content) Object.assign(leaf, { comment: 0, run: null });
             else if (host.kind === 'item' && (leaf?.kind === 'code' || leaf?.kind === 'comment') && leaf.column < host.content) this.closeLeaf();
             if (this.leaf && FENCED_LEAVES.has(this.leaf.kind)) this.heldBlanks++;
             else this.blankLine(this.stack.length);
@@ -6016,11 +6029,30 @@ if (Prism?.languages.carve) {
         carve[name] = [].concat(carve[name]).map((rule) => ({ ...rule }));
         carve[name].filter(({ greedy }) => greedy).forEach((rule) => gateRule(rule, reject));
     };
+    const opensNoItem = (source, start) => {
+        const { marks } = blockScan(source);
+        return !marks.has(start + /^\uFEFF?[ \t]*/.exec(source.slice(start, start + 256))[0].length);
+    };
     for (const name of ['list', 'letter-list-marker']) {
-        gateDocumentRules(name, (source, start) => {
-            const { marks } = blockScan(source);
-            return !marks.has(start + /^\uFEFF?[ \t]*/.exec(source.slice(start, start + 256))[0].length);
-        });
+        gateDocumentRules(name, opensNoItem);
+    }
+    // The rules in a div read its text alone. Where that starts at a closer it shows no host of a caret line,
+    // so they ask with its place in the document.
+    const notePlace = (rule) => gateRule(rule, (source, start, end) => {
+        const text = source.slice(start, end);
+        // Prism may pass the rest of a text alone: a closer in it has lost its opener and reads as one.
+        const isRest = /^[ \t>]*:{3,}[ \t]*[\r\n]/.test(text) && !blockScan(source).divEnds.has(start);
+        carveBlocks.place = isRest ? null : { source, start, text };
+        return false;
+    });
+    const placeOf = carveBlocks.placeOf = (text) => (carveBlocks.place?.text === text ? carveBlocks.place : null);
+    for (const rule of [].concat(Prism.languages.carve.div)) {
+        notePlace(rule);
+        rule.inside.list = [].concat(rule.inside.list).map((list) => ({ ...list }));
+        rule.inside.list.forEach((list) => gateRule(list, (text, start) => {
+            const place = placeOf(text);
+            return place && opensNoItem(place.source, place.start + start);
+        }));
     }
     // No code, math or literal span reaches past the lines of its text.
     const leavesText = (source, start, end) => {
@@ -6166,32 +6198,72 @@ if (Prism?.languages.carve) {
             return !INCLUDE_LINE.test(host) || !/@code(?![\w-])/.test(options) || blockScan(source).textLines.has(at);
         });
         // The quote markers of a quoted text line that goes on like a block.
+        const quoteLead = /^\uFEFF?[ \t]*>(?: *>)*/gm;
+        const blockLead = / *(?:>(?: |$)|(?:[-*]|[0-9A-Za-z]*[.)])[ {]|(?:#{1,6}|={1,6}) )/y;
+        // The one whose markers `lead` matches, or null.
+        const readQuotedText = (source, lead) => {
+            const { marks, textLines } = blockScan(source);
+            const { index } = lead;
+            if (!textLines.has(index)) return null;
+            let end = index;
+            for (let at = index; at < index + lead[0].length; at++) {
+                if (source[at] !== '>') continue;
+                if (!marks.has(at)) break;
+                end = at + 1;
+            }
+            blockLead.lastIndex = end;
+            if (end === index || !blockLead.test(source)) return null;
+            lead[0] = lineText(source, index);
+            // As in lazyPattern, code over several lines stays whole.
+            const [from, to] = codeAt(source, index + lead[0].length);
+            if (from < index) return null;
+            if (to !== -1) lead[0] = source.slice(index, lineEndAfter(source, to));
+            carveBlocks.quoted = { text: lead[0], length: end - index };
+            return lead;
+        };
         const quotedTextPattern = () => {
             const pattern = /(?:)/g;
-            const candidate = /^\uFEFF?[ \t]*>(?: *>)*/gm;
-            const block = / *(?:>(?: |$)|(?:[-*]|[0-9A-Za-z]*[.)])[ {]|(?:#{1,6}|={1,6}) )/y;
             pattern.exec = function (source) {
-                candidate.lastIndex = this.lastIndex;
-                for (let match; (match = candidate.exec(source));) {
-                    const { marks, textLines } = blockScan(source);
-                    if (!textLines.has(match.index)) continue;
-                    let end = match.index;
-                    for (let at = match.index; at < candidate.lastIndex; at++) {
-                        if (source[at] !== '>') continue;
-                        if (!marks.has(at)) break;
-                        end = at + 1;
+                quoteLead.lastIndex = this.lastIndex;
+                for (let lead; (lead = quoteLead.exec(source));) {
+                    const next = quoteLead.lastIndex;
+                    const match = readQuotedText(source, lead);
+                    if (match) {
+                        this.lastIndex = match.index + match[0].length;
+                        return match;
                     }
-                    block.lastIndex = end;
-                    if (end === match.index || !block.test(source)) continue;
-                    match[0] = lineText(source, match.index);
-                    // As in lazyPattern, code over several lines stays whole.
-                    const [from, to] = codeAt(source, match.index + match[0].length);
-                    if (from < match.index) continue;
-                    if (to !== -1) match[0] = source.slice(match.index, lineEndAfter(source, to));
-                    carveBlocks.quoted = { text: match[0], length: end - match.index };
-                    this.lastIndex = match.index + match[0].length;
-                    return match;
+                    quoteLead.lastIndex = next;
                 }
+                this.lastIndex = 0;
+                return null;
+            };
+            return pattern;
+        };
+        // The same in the text of a quoted div.
+        const textInQuotedDiv = () => {
+            const pattern = /(?:)/g;
+            pattern.readsContext = true;
+            // Prism asks again behind each later token, so the last search that found nothing is kept.
+            let none = { place: null, from: 0 };
+            pattern.exec = function (text) {
+                const place = carveBlocks.placeOf(text);
+                const from = this.lastIndex;
+                if (place !== null && none.place === place && from >= none.from) {
+                    this.lastIndex = 0;
+                    return null;
+                }
+                quoteLead.lastIndex = this.lastIndex;
+                for (let lead; place && (lead = quoteLead.exec(text));) {
+                    const { index } = lead;
+                    const next = quoteLead.lastIndex;
+                    const match = readQuotedText(place.source, Object.assign([lead[0]], { index: place.start + index }));
+                    if (match && index + match[0].length <= text.length) {
+                        this.lastIndex = index + match[0].length;
+                        return Object.assign(match, { index, input: text });
+                    }
+                    quoteLead.lastIndex = next;
+                }
+                none = { place, from };
                 this.lastIndex = 0;
                 return null;
             };
@@ -6229,6 +6301,7 @@ if (Prism?.languages.carve) {
             }
             return true;
         };
+        carveBlocks.codeAt = codeAt;
         const lineEndAfter = (source, at) => at + /[^\r\n]*/y.exec(source.slice(at))[0].length;
         const lazyPattern = (candidate) => {
             const pattern = /(?:)/g;
@@ -6266,6 +6339,10 @@ if (Prism?.languages.carve) {
         ]]);
         for (const key of Object.keys(carve)) delete carve[key];
         Object.assign(carve, Object.fromEntries(entries));
+        for (const rule of carve.blockquote.filter(({ inside }) => 'div-delimiter' in inside && 'list' in inside)) {
+            notePlace(rule);
+            rule.inside = { 'lazy-line': { ...carve['lazy-line'][1], alias: undefined, pattern: textInQuotedDiv() }, ...rule.inside };
+        }
         // The fences of the block scan go before the spans that reach over quote lines.
         const quote = carve.blockquote;
         const [fences] = quote.splice(quote.findIndex(({ inside }) => inside?.['opener-prefix']), 1);
@@ -6505,7 +6582,7 @@ if (Prism?.languages.carve) {
         return (source) => {
             const scan = blockScan(source);
             if (!scans.has(scan)) {
-                const { lastEntry, quoted } = carveBlocks;
+                const { lastEntry, quoted, place } = carveBlocks;
                 const ranges = [];
                 for (const pattern of patterns) {
                     pattern.lastIndex = 0;
@@ -6514,7 +6591,7 @@ if (Prism?.languages.carve) {
                         if (match[0] === '') pattern.lastIndex++;
                     }
                 }
-                Object.assign(carveBlocks, { lastEntry, quoted });
+                Object.assign(carveBlocks, { lastEntry, quoted, place });
                 ranges.sort(([a], [b]) => a - b);
                 scans.set(scan, { starts: ranges.map(([start]) => start), ends: ranges.map(([, end]) => end) });
             }
@@ -6575,7 +6652,18 @@ if (Prism?.languages.carve) {
     const quotedText = carve['lazy-line'][1];
     // It may run to the end of the quote, so it is judged first without the lines below its marker line.
     const { pattern: whole } = carve.blockquote[at];
-    const start = leaving({ pattern: RegExp(whole.source.slice(0, -carveBlocks.quotedLines.length), whole.flags) }, claimsOf([quotedText])).pattern;
+    const textLines = claimsOf([quotedText]);
+    // Code over several lines stays whole: the match ends above the text line in which it starts.
+    const beforeCode = (source, match) => {
+        const [from, to] = carveBlocks.codeAt(source, match.index + match[0].length);
+        if (to === -1) return match;
+        const { starts } = textLines(source);
+        const line = starts[firstAtOrAfter(starts, from + 1) - 1];
+        if (!(line > match.index) || /[\r\n]/.test(source.slice(line, from))) return match;
+        match[0] = source.slice(match.index, line).replace(/(?:\r\n|\r|\n)$/, '');
+        return match;
+    };
+    const start = leaving({ pattern: RegExp(whole.source.slice(0, -carveBlocks.quotedLines.length), whole.flags) }, textLines).pattern;
     const reader = Object.hasOwn(whole, 'exec') ? whole : RegExp(whole.source, start.flags);
     const pattern = RegExp(whole.source, start.flags);
     pattern.exec = function (source) {
@@ -6588,7 +6676,8 @@ if (Prism?.languages.carve) {
             reader.lastIndex = found.index;
             const match = reader.exec(source);
             if (!match || match.index === found.index) {
-                this.lastIndex = reader.lastIndex;
+                if (match) beforeCode(source, match);
+                this.lastIndex = match ? match.index + match[0].length : 0;
                 return match;
             }
             start.lastIndex = match.index;
@@ -6956,7 +7045,7 @@ if (Prism?.languages.carve) {
             }
             let n = carveBlocks.firstAtOrAfter(text.at, from);
             if (!(text.from[n] <= from)) {
-                const { lastEntry, quoted } = carveBlocks;
+                const { lastEntry, quoted, place } = carveBlocks;
                 inner.lastIndex = from;
                 const match = inner.exec(source);
                 if (!match) {
@@ -6969,6 +7058,7 @@ if (Prism?.languages.carve) {
                 const read = {
                     ...(carveBlocks.lastEntry !== lastEntry && { lastEntry: carveBlocks.lastEntry }),
                     ...(carveBlocks.quoted !== quoted && { quoted: carveBlocks.quoted }),
+                    ...(carveBlocks.place !== place && { place: carveBlocks.place }),
                 };
                 text.from.splice(n, text.at[n] === match.index ? 1 : 0, from);
                 text.matches.splice(n, text.at[n] === match.index ? 1 : 0, { match, end: inner.lastIndex, read });
