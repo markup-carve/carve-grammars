@@ -276,6 +276,19 @@ check('two breaks in one edit, of which the last one makes the first fit', sourc
     assert.equal(count(0), 136)
     save()
 })
+check('a loaded table above the limit moved behind a paragraph with a space a save drops', `${source(101, 101)}\nEnd\n`, ({ editor }) => {
+    const size = editor.state.doc.firstChild.nodeSize
+    editor.view.dispatch(editor.state.tr.insertText(' ', size + 1))
+    editor.commands.cut({ from: 0, to: size }, editor.state.doc.content.size)
+    assert.match(serializeToCarve(editor.getJSON(), { engine, source: `${source(101, 101)}\nEnd\n` }), /^End\n/)
+})
+check('a loaded table above the limit and its copy, loaded again', `${source(101, 101)}\nEnd\n`, ({ editor, count }) => {
+    const table = editor.state.doc.firstChild
+    editor.view.dispatch(editor.state.tr.insert(table.nodeSize, table))
+    editor.commands.setCarveContent(editor.getJSON())
+    editor.view.dispatch(editor.state.tr.insertText('!', editor.state.doc.content.size - 1))
+    assert.equal(count(0), 101)
+})
 check('an edit that changes nothing in a loaded row above the limit', source(101, 101), ({ editor, at, count }) => {
     at(1, 0, 1)
     editor.view.dispatch(editor.state.tr.insertText('d'))

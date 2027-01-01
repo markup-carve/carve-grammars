@@ -6,7 +6,7 @@ import { BreakMarksStep } from './break-marks-step.js';
 import { pasteForm } from './mark-rules.js';
 import { asParagraph, figureBody, plainInline } from './figure-edits.js';
 import { rowFits } from './row-breaks.js';
-import { isWholeMark } from './tree.js';
+import { isWholeMark, proseMirrorToTree } from './tree.js';
 
 const cells = new Set(['tableCell', 'tableHeader']);
 export const lines = new Set([...cells, 'carveCaption', 'carveTitle', 'carveDefinitionTerm']);
@@ -135,22 +135,53 @@ function plainRow(row, chosen) {
 
 const sourceIndex = (block) => block.attrs.carve?.$index;
 
+/** A block as a save writes it, without the spaces at its edges and the like. */
+function savedBlock(block) {
+    try {
+        return JSON.stringify(proseMirrorToTree({ type: 'doc', content: [block.toJSON()] }));
+    } catch {
+        return null;
+    }
+}
+
+function savesAlike(a, b) {
+    if (a.eq(b)) return true;
+    const saved = a.type === b.type ? savedBlock(a) : null;
+    return saved !== null && saved === savedBlock(b);
+}
+
 /**
- * Whether a block, asked for in document order, still saves with its source: as in `splice` in `source.js`, it is as in the
+ * For each block of `doc`, whether it still saves with their source: as in `splice` in `source.js`, it is as in the
  * document `loaded`, and no block behind it there came first. A block without a source stays as it was in `old`.
  */
-function keptBlocks(loaded, old) {
+function keptBlocks(doc, loaded, old) {
     const before = new Set(old.content.content);
     const sources = new Map();
-    loaded.forEach((block) => { if (Number.isInteger(sourceIndex(block))) sources.set(sourceIndex(block), block); });
+    loaded.forEach((block) => { sources.set(sourceIndex(block), [...(sources.get(sourceIndex(block)) ?? []), block]); });
     let cursor = 0;
-    return (block) => {
+    return doc.content.content.map((block) => {
         const index = sourceIndex(block);
         if (!Number.isInteger(index)) return before.has(block);
-        if (index < cursor || !sources.get(index)?.eq(block)) return false;
+        if (index < cursor || !sources.get(index)?.some((source) => savesAlike(source, block))) return false;
         cursor = index + 1;
         return true;
-    };
+    });
+}
+
+const fullRows = new WeakMap();
+
+/** The rows of the tables in a block that have no room for their breaks, each as its table, its index and its place in the block. */
+function rowsWithoutRoom(block) {
+    if (!fullRows.has(block)) {
+        const full = [];
+        const read = (node, pos) => {
+            if (node.type.spec.tableRole === 'table') node.forEach((row, at, index) => { if (!rowFits(node, index)) full.push([node, index, pos + 1 + at]); });
+            return !node.isTextblock;
+        };
+        if (read(block, 0)) block.descendants((node, pos) => read(node, 1 + pos));
+        fullRows.set(block, full);
+    }
+    return fullRows.get(block);
 }
 
 /**
@@ -160,16 +191,10 @@ function keptBlocks(loaded, old) {
 export function fitRowBreaks(transactions, old, state, loaded) {
     if (!transactions.some((tr) => tr.docChanged)) return null;
     const { doc, selection } = state;
-    const kept = keptBlocks(loaded, old.doc);
+    if (!doc.content.content.some((block) => rowsWithoutRoom(block).length)) return null;
+    const kept = keptBlocks(doc, loaded, old.doc);
     const full = [];
-    doc.forEach((block, offset) => {
-        if (kept(block)) return;
-        const read = (node, pos) => {
-            if (node.type.spec.tableRole === 'table') node.forEach((row, at, index) => { if (!rowFits(node, index)) full.push([node, index, pos + 1 + at]); });
-            return !node.isTextblock;
-        };
-        if (read(block, offset)) block.descendants((node, pos) => read(node, offset + 1 + pos));
-    });
+    doc.forEach((block, offset, index) => { if (!kept[index]) full.push(...rowsWithoutRoom(block).map(([table, row, pos]) => [table, row, offset + pos])); });
     if (!full.length) return null;
     const known = new Set();
     old.doc.descendants((node) => {
