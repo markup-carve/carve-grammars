@@ -118,6 +118,13 @@ function withoutBreaks(line) {
     return Fragment.from(content);
 }
 
+/** Where the offset `at` of a line is once its breaks are spaces. Right behind a break it is behind the space. */
+function offsetWithoutBreaks(line, at) {
+    const before = line.cut(0, at);
+    if (before.lastChild?.type.name !== 'hardBreak') return withoutBreaks(before).size;
+    return withoutBreaks(line).size - withoutBreaks(line.cut(at)).size;
+}
+
 const holdsBreak = (node) => node.isTextblock && node.content.content.some(({ type }) => type.name === 'hardBreak');
 
 /** The row without the breaks of the cells that `chosen` takes. */
@@ -133,16 +140,15 @@ function plainRow(row, chosen) {
 export function fitRowBreaks(transactions, old, state) {
     if (!transactions.some((tr) => tr.docChanged)) return null;
     const { doc, selection } = state;
-    const start = old.doc.content.findDiffStart(doc.content);
-    if (start === null) return null;
-    const end = Math.max(start, old.doc.content.findDiffEnd(doc.content).b);
+    const same = new Set(old.doc.content.content);
     const full = [];
     doc.forEach((block, offset) => {
-        if (offset >= end || offset + block.nodeSize <= start) return;
-        doc.nodesBetween(offset, offset + block.nodeSize, (node, pos) => {
+        if (same.has(block)) return;
+        const read = (node, pos) => {
             if (node.type.spec.tableRole === 'table') node.forEach((row, at, index) => { if (!rowFits(node, index)) full.push([node, index, pos + 1 + at]); });
             return !node.isTextblock;
-        });
+        };
+        if (read(block, offset)) block.descendants((node, pos) => read(node, offset + 1 + pos));
     });
     if (!full.length) return null;
     const known = new Set();
@@ -165,7 +171,7 @@ export function fitRowBreaks(transactions, old, state) {
                 const at = tr.mapping.map(pos + 1);
                 tr.replaceWith(at, at + line.content.size, withoutBreaks(line.content));
                 for (const caret of [selection.anchor, selection.head]) {
-                    if (caret > pos && caret <= pos + 1 + line.content.size) carets.set(caret, [pos, withoutBreaks(line.content.cut(0, caret - pos - 1)).size]);
+                    if (caret > pos && caret <= pos + 1 + line.content.size) carets.set(caret, [pos, offsetWithoutBreaks(line.content, caret - pos - 1)]);
                 }
                 return false;
             });
@@ -180,12 +186,12 @@ export function fitRowBreaks(transactions, old, state) {
 
 /** Whether an edit does nothing but put a line break into the row at `index`, which has no room for it. */
 export function overfillsRow(tr, table, index) {
-    let found = false;
-    const others = tr.steps.some(({ slice }) => slice?.content.content.some((node) => {
-        found ||= node.type.name === 'hardBreak';
-        return node.type.name !== 'hardBreak';
-    }));
-    return found && !others && !rowFits(table, index, table.child(index), true);
+    const holds = (step) => step.slice?.content.content.some((node) => node.type.name === 'hardBreak');
+    const put = tr.steps.findIndex(holds);
+    if (put < 0 || tr.steps.some(({ slice }) => slice?.content.content.some((node) => node.type.name !== 'hardBreak'))) return false;
+    const $at = tr.doc.resolve(tr.mapping.slice(put).map(tr.steps[put].from, -1));
+    const typed = table.child(index).content.content.find((cell) => $at.path.includes(cell));
+    return !rowFits(table, index, table.child(index), typed);
 }
 
 // Delay separators until the next inline, so empty blocks and trailing breaks
@@ -219,7 +225,7 @@ function inlineContent(fragment, schema, { keep = false, before = null, after = 
             return false;
         }
         // Spaces at the start of a line show nothing, so breaks before them can still be the last ones.
-        if (waiting && node.isText && /^[ \t\r\n]*$/.test(node.text)) return false;
+        if (waiting && node.isText && !node.marks.length && /^[ \t\r\n]*$/.test(node.text)) return false;
         join(node);
         content.push(node.isText ? node.withText(node.text.replace(/\s*[\r\n]\s*/g, ' ')) : node);
         return false;

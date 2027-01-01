@@ -20,9 +20,9 @@ function continuationRows(cell, last) {
     return last && open ? rows + 1 : rows;
 }
 
-/** The most continuation rows of one cell in a row, and those of all its cells added up. */
-function readBreaks(row, last = false) {
-    const counts = row.content.content.map((cell) => continuationRows(cell, last));
+/** The most continuation rows of one cell in a row, and those of all its cells added up. In the cell `typed` the last break counts. */
+function readBreaks(row, typed = null) {
+    const counts = row.content.content.map((cell) => continuationRows(cell, cell === typed));
     return { most: counts.reduce((most, count) => Math.max(most, count), 0), sum: counts.reduce((sum, count) => sum + count, 0) };
 }
 
@@ -46,10 +46,10 @@ function padding(row) {
 
 /**
  * Whether the writer keeps the line breaks of the row at `index`, also with other content `row` in the same cells. With
- * `last`, the break at the end of a cell counts, as it does once text is typed behind it.
+ * `typed`, the break at the end of that cell counts, as it does once text is typed behind it.
  */
-export function rowFits(table, index, row = table.child(index), last = false) {
-    const { most, sum } = last ? readBreaks(row, true) : breaksOf(row);
+export function rowFits(table, index, row = table.child(index), typed = null) {
+    const { most, sum } = typed ? readBreaks(row, typed) : breaksOf(row);
     if (most === 0) return true;
     const { width, map } = TableMap.get(table);
     if (width * most - sum <= MOST) return true;

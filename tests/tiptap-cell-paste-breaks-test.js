@@ -217,6 +217,28 @@ check('text beside a loaded table above the limit', `${source(101, 101)}\nEnd\n`
     assert.ok(serializeToCarve(editor.getJSON(), { engine, source: `${source(101, 101)}\nEnd\n` }).endsWith('End!\n'))
     assert.equal(count(0), 101)
 })
+check('one edit before and behind a loaded table above the limit', `One\n\n${source(101, 101)}\nEnd\n`, ({ editor, count }) => {
+    editor.view.dispatch(editor.state.tr.insertText('!', editor.state.doc.content.size - 1).insertText('!', 1))
+    assert.equal(count(0), 101)
+})
+check('Shift+Enter in front of breaks, with an open break in the next cell', source(74, 136), ({ at, key, save, count }) => {
+    at(1, -1)
+    assert.equal(key('Enter', true), true)
+    at(0, 0)
+    assert.equal(key('Enter', true), true)
+    assert.equal(count(0), 136)
+    save()
+})
+check('a new column with the cursor behind a break', source(101, 100), ({ editor, at }) => {
+    at(0, 2)
+    editor.commands.addColumnAfter()
+    assert.equal(editor.state.selection.$from.parentOffset, 2)
+})
+check('a break in front of marked space', '| a | b |\n', ({ at, paste, save }) => {
+    at(0, -1)
+    paste('<p>p<br><code> </code>x</p>')
+    assert.match(save(), /^\+ .*` +`.*x/m)
+})
 // The row gets shorter text and more breaks, which is no lone line break.
 check('a table over longer text', `| ${'long '.repeat(200)}|${' d |'.repeat(100)}\n`, ({ at, paste, save, lines }) => {
     at(0, 0)
