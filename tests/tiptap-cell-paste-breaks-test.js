@@ -66,6 +66,39 @@ const table = (width, first) => `<table><tr><td>${first}</td>${'<td>x</td>'.repe
 /** A table whose first cell has `breaks` line breaks. */
 const source = (width, breaks = 0) => `| a${breaks ? '\\' : ''} |${' d |'.repeat(width - 1)}\n${Array.from({ length: breaks }, (_, at) => `+ a${at + 1 < breaks ? '\\' : ''} |${' |'.repeat(width - 1)}\n`).join('')}`
 
+// prosemirror-tables makes the table as wide as the column of the cursor and the pasted table need.
+check('a wide table in the second column', source(2), ({ at, paste, save, lines }) => {
+    at(1, -1)
+    paste(table(101, html(100)))
+    save()
+    assert.equal(lines()[1], Array(101).fill('p').join(' '))
+})
+check('a wide table in the second column, with room', source(2), ({ at, paste, save, count }) => {
+    at(1, -1)
+    paste(table(100, html(100)))
+    save()
+    assert.equal(count(1), 100)
+})
+check('a wide table in the first column', source(101), ({ at, paste, save, count }) => {
+    at(0, 0)
+    paste(table(101, html(100)))
+    save()
+    assert.equal(count(0), 100)
+})
+check('a pasted table that widens a row with breaks', source(60, 100), ({ at, paste, save, lines }) => {
+    at(59, -1)
+    paste(table(60, 'x'))
+    save()
+    assert.equal(lines()[0], Array(101).fill('a').join(' '))
+})
+// A row span counts in each row, a cell of two columns twice.
+for (const [width, kept] of [[99, 100], [100, 0]]) check(`a table with a cell over two rows and two columns, ${width} wide`, 'End\n', ({ editor, paste, save, lines }) => {
+    editor.commands.setTextSelection(4)
+    paste(`<table><tr><td rowspan="2" colspan="2">s</td>${'<td>x</td>'.repeat(width)}</tr><tr><td>${html(100)}</td>${'<td>x</td>'.repeat(width - 1)}</tr></table>`)
+    save()
+    assert.equal(lines()[width + 1].split('\n').length - 1, kept)
+})
+
 // A break before the first word is a blank line at the start of the cell.
 for (const [name, place] of [['over the text of a cell', ({ at }) => at(0, 0, -1)], ['into a selected cell', ({ select }) => select(0, 0)]]) {
     check(`a leading break ${name}`, '| a | b |\n', (tools) => {
@@ -79,6 +112,21 @@ for (const [name, place] of [['over the text of a cell', ({ at }) => at(0, 0, -1
         assert.equal(tools.save(), '| \\ | b |\n+ Hello | |\n')
     })
 }
+
+// The paste replaces the selected breaks.
+check('100 breaks over 100 breaks', source(101, 100), ({ at, paste, save, count, lines }) => {
+    at(0, 0, -1)
+    paste(`<p>${html(100)}</p>`)
+    save()
+    assert.equal(count(0), 100)
+    assert.ok(!lines()[0].includes('a'))
+})
+check('50 breaks over 30 of 80', source(101, 80), ({ at, paste, save, count }) => {
+    at(0, 0, 60)
+    paste(`<p>${html(50)}</p>`)
+    save()
+    assert.equal(count(0), 100)
+})
 
 // A break without room is a space, also beside the text around it.
 check('a leading break without room', source(101, 100), ({ at, paste, save, count, lines }) => {
@@ -100,5 +148,48 @@ check('a leading break in a caption', '![a](a.png)\n^ One\n', ({ editor, paste, 
     assert.equal(save(), '![a](a.png)\n^ One two\n')
 })
 
+// Each pasted table has its own width.
+check('a narrow table behind a wide one', 'End\n', ({ editor, paste, save, lines }) => {
+    editor.commands.setTextSelection(4)
+    paste(`${table(101, 'w')}<table><tr><td>${html(101)}</td></tr></table>`)
+    save()
+    assert.equal(lines().at(-1).split('\n').length - 1, 101)
+})
+
+// Other edits that leave a row without room.
+check('a new column', source(101, 100), ({ editor, at, save, lines }) => {
+    at(0, 1)
+    editor.commands.addColumnAfter()
+    save()
+    assert.equal(lines()[0], Array(101).fill('a').join(' '))
+    // The cursor stays behind its word, and one undo brings the breaks back.
+    assert.equal(editor.state.selection.$from.parentOffset, 1)
+    editor.commands.undo()
+    assert.equal(save(), source(101, 100))
+})
+check('Shift+Enter without room', source(101, 100), ({ at, key, save }) => {
+    at(0, -1)
+    assert.equal(key('Enter', true), true)
+    assert.equal(save(), source(101, 100))
+})
+check('text in a loaded row above the limit', source(101, 101), ({ editor, at, save, lines }) => {
+    at(1, -1)
+    editor.commands.insertContent('!')
+    save()
+    assert.equal(lines()[1], 'd!')
+    assert.equal(lines()[0].match(/a/g).length, 102)
+})
+check('text beside a loaded table above the limit', `${source(101, 101)}\nEnd\n`, ({ editor, count }) => {
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, '!')
+    assert.ok(serializeToCarve(editor.getJSON(), { engine, source: `${source(101, 101)}\nEnd\n` }).endsWith('End!\n'))
+    assert.equal(count(0), 101)
+})
+// The row gets shorter text and more breaks, which is no lone line break.
+check('a table over longer text', `| ${'long '.repeat(200)}|${' d |'.repeat(100)}\n`, ({ at, paste, save, lines }) => {
+    at(0, 0)
+    paste(table(101, html(101)))
+    save()
+    assert.equal(lines()[0], Array(102).fill('p').join(' '))
+})
 if (failed.length) throw new Error(`${failed.length} cases failed`)
 console.log('✓ pasted line breaks in table cells stay within what the writer writes')
