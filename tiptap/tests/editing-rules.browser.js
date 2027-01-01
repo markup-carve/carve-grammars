@@ -272,7 +272,7 @@ check('| a\\ |\n+ [mm nn]{#j} |\n', ({ positions, commands, copy, paste }) => {
     const copied = copy(from - 1, from + 2);
     commands.setTextSelection(from + 4);
     paste(...copied);
-}, '| a\\ |\n+ [mm nmmn]{#j} |\n');
+}, '| a\\ |\n+ [mm n mmn]{#j} |\n');
 // Breaks that a row of the table has no room for become spaces, so the document can be saved.
 {
     const row = (first, columns) => `| ${first} |${' d |'.repeat(columns - 1)}\n`;

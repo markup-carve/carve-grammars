@@ -191,9 +191,8 @@ export function overfillsRow(tr, table, index) {
 // Delay separators until the next inline, so empty blocks and trailing breaks
 // cannot introduce a space at the edge of a cell.
 // Comments, raw blocks and frontmatter have no inline content, so they never show up in the line.
-// With `keep` a hard break with content behind it stays one. `before` and `after` are the nodes beside the content, and
-// without `lead` a break before all of it goes.
-function inlineContent(fragment, schema, { keep = false, lead = true, before = null, after = null } = {}) {
+// With `keep` a hard break with content behind it stays one. `before` and `after` are the nodes beside the content.
+function inlineContent(fragment, schema, { keep = false, before = null, after = null } = {}) {
     const content = [];
     let separate = false;
     let broken = false;
@@ -216,7 +215,7 @@ function inlineContent(fragment, schema, { keep = false, lead = true, before = n
         if (isBreak(node)) {
             separate = true;
             broken = true;
-            if (keep && node.type.name === 'hardBreak' && (content.length || before || lead)) waiting++;
+            if (keep && node.type.name === 'hardBreak') waiting++;
             return false;
         }
         // Spaces at the start of a line show nothing, so breaks before them can still be the last ones.
@@ -326,6 +325,16 @@ export function holdsCells({ content, openStart, openEnd }) {
     return ['row', 'cell', 'header_cell'].includes(role) && Math.max(openStart, openEnd) <= (role === 'row' ? 1 : 0);
 }
 
+/** Whether a slice is text copied inside one cell. The blocks around it are open and not part of the copy. */
+function isCellText({ content, openStart, openEnd }) {
+    let inside = false;
+    for (; content.childCount === 1 && openStart > 0 && openEnd > 0; openStart--, openEnd--) {
+        inside ||= cells.has(content.firstChild.type.name);
+        content = content.firstChild.content;
+    }
+    return inside && !content.firstChild?.type.spec.tableRole;
+}
+
 export const cutKey = new PluginKey('carveCut');
 
 /** The text last cut from this document, which a paste can put back into its note or citation. */
@@ -420,9 +429,10 @@ export function transformPasted(pasted, view, plain = false) {
         return new Slice(Fragment.from(paragraph), 1, 1);
     }
     const closed = closeFigures(slice.content, slice.openStart, slice.openEnd);
-    // Part of a cell joins the text at the cursor, where a break at its start could cut a note in two.
-    const lead = holdsCells(slice) || !slice.openStart;
-    return new Slice(normalizeLines(asPasted(closed.content), schema, { lead }), closed.start, closed.end);
+    // Text out of a cell joins the text at the cursor, so a break at its edge counts as one beside other text.
+    const text = schema.text('x');
+    const beside = isCellText({ content: closed.content, openStart: closed.start, openEnd: closed.end }) ? { before: text, after: text } : {};
+    return new Slice(normalizeLines(asPasted(closed.content), schema, beside), closed.start, closed.end);
 }
 
 const hidden = new Set(['carveComment', 'carveRawBlock', 'carveFrontmatter']);
@@ -662,7 +672,7 @@ export function pasteLine(view, slice, clear) {
     // Leave rectangular table pastes to prosemirror-tables. It refuses a table with anything beside it.
     const { firstChild, childCount } = slice.content;
     const beside = childCount > 1 && firstChild.type.spec.tableRole === 'table';
-    if (cells.has($from.node(depth).type.name) && firstChild?.type.spec.tableRole && !beside) return false;
+    if (cells.has($from.node(depth).type.name) && firstChild?.type.spec.tableRole && !beside && !isCellText(slice)) return false;
     // A title or term and the block after it take pasted blocks as they are, and a comment has room behind the line.
     if (!$from.sameParent($to) && (holdsSource(slice.content) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
     let at = selection.from;

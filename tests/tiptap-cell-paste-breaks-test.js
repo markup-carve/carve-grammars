@@ -99,6 +99,32 @@ for (const [width, kept] of [[99, 100], [100, 0]]) check(`a table with a cell ov
     assert.equal(lines()[width + 1].split('\n').length - 1, kept)
 })
 
+// Text out of a cell comes with the table around it, and still joins the cell at the cursor.
+check('cell text at the end of the same cell', source(101, 51), ({ at, copy, paste, save, count, lines }) => {
+    at(0, 0, -1)
+    const copied = copy()
+    at(0, -1)
+    paste(copied)
+    save()
+    assert.equal(count(0), 51)
+    assert.equal(lines()[0].match(/a/g).length, 104)
+})
+check('cell text at the end of the same cell, with room', source(101, 50), ({ at, copy, paste, save, count }) => {
+    at(0, 0, -1)
+    const copied = copy()
+    at(0, -1)
+    paste(copied)
+    save()
+    assert.equal(count(0), 100)
+})
+check('cell text that starts with a break', '| a\\ | c |\n+ b | |\n', ({ at, copy, paste, save }) => {
+    at(0, 1, 3)
+    const copied = copy()
+    at(1, 0, -1)
+    paste(copied)
+    assert.equal(save(), '| a\\ | \\ |\n+ b | b |\n')
+})
+
 // A break before the first word is a blank line at the start of the cell.
 for (const [name, place] of [['over the text of a cell', ({ at }) => at(0, 0, -1)], ['into a selected cell', ({ select }) => select(0, 0)]]) {
     check(`a leading break ${name}`, '| a | b |\n', (tools) => {
