@@ -187,8 +187,6 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
             this.textLines = new Set();
             // The comment lines among them: no code span reaches over one.
             this.comments = new Set();
-            // The starts of the lines whose caret opens a paragraph.
-            this.carets = [];
             // The starts of the lines that close a div.
             this.divEnds = new Set();
             this.definitions = new Set();
@@ -250,7 +248,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, carets: this.carets, divEnds: this.divEnds, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, divEnds: this.divEnds, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -769,7 +767,6 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 this.definitions.add(this.start);
                 return definition;
             }
-            if (this.test(CAPTION) && /^[\uFEFF \t>]*$/.test(this.line.slice(0, this.pos))) this.carets.push(this.start);
             return { kind: 'paragraph', lines: 1, captioned: this.isImage() || this.test(DISPLAY_MATH) !== null };
         }
         openDefinition() {
@@ -6202,31 +6199,12 @@ if (Prism?.languages.carve) {
         });
         // The quote markers of a quoted text line that goes on like a block.
         const quoteLead = /^\uFEFF?[ \t]*>(?: *>)*/gm;
-        const blockLead = / *(?:>(?: |$)|(?:[-*]|[0-9A-Za-z]*[.)])[ {]|(?:#{1,6}|={1,6}|\^) )/y;
-        // The end of the text line in which a link, span or braced mark that opens in the line from `start` to `end` closes.
-        const SPAN_LINES = 32;
-        const spanEnd = (source, start, end, textLines) => {
-            const part = /\\.|[[\]{}]/g;
-            let open = 0;
-            for (let at = start, stop = end, left = SPAN_LINES; left > 0; left--) {
-                const line = source.slice(at, stop);
-                part.lastIndex = 0;
-                for (let found; (found = part.exec(line));) {
-                    if (found[0] === '[' || found[0] === '{') open++;
-                    else if (found[0] === ']' || found[0] === '}') open = Math.max(0, open - 1);
-                }
-                if (open === 0) return stop;
-                at = stop + (source.startsWith('\r\n', stop) ? 2 : 1);
-                if (!textLines.has(at)) return end;
-                stop = lineEndAfter(source, at);
-            }
-            return end;
-        };
+        const blockLead = / *(?:>(?: |$)|(?:[-*]|[0-9A-Za-z]*[.)])[ {]|(?:#{1,6}|={1,6}) )/y;
         // The one whose markers `lead` matches, or null.
         const readQuotedText = (source, lead) => {
-            const { marks, textLines, carets } = blockScan(source);
+            const { marks, textLines } = blockScan(source);
             const { index } = lead;
-            if (!textLines.has(index) && carets[firstAtOrAfter(carets, index)] !== index) return null;
+            if (!textLines.has(index)) return null;
             let end = index;
             for (let at = index; at < index + lead[0].length; at++) {
                 if (source[at] !== '>') continue;
@@ -6239,8 +6217,7 @@ if (Prism?.languages.carve) {
             // As in lazyPattern, code over several lines stays whole.
             const [from, to] = codeAt(source, index + lead[0].length);
             if (from < index) return null;
-            const last = to === -1 ? spanEnd(source, index, index + lead[0].length, textLines) : lineEndAfter(source, to);
-            lead[0] = source.slice(index, last);
+            if (to !== -1) lead[0] = source.slice(index, lineEndAfter(source, to));
             carveBlocks.quoted = { text: lead[0], length: end - index };
             return lead;
         };
@@ -6266,8 +6243,15 @@ if (Prism?.languages.carve) {
         const textInQuotedDiv = () => {
             const pattern = /(?:)/g;
             pattern.readsContext = true;
+            // Prism asks again behind each later token, so the last search that found nothing is kept.
+            let none = { place: null, from: 0 };
             pattern.exec = function (text) {
                 const place = carveBlocks.placeOf(text);
+                const from = this.lastIndex;
+                if (place !== null && none.place === place && from >= none.from) {
+                    this.lastIndex = 0;
+                    return null;
+                }
                 quoteLead.lastIndex = this.lastIndex;
                 for (let lead; place && (lead = quoteLead.exec(text));) {
                     const { index } = lead;
@@ -6279,6 +6263,7 @@ if (Prism?.languages.carve) {
                     }
                     quoteLead.lastIndex = next;
                 }
+                none = { place, from };
                 this.lastIndex = 0;
                 return null;
             };

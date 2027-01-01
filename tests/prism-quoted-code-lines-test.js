@@ -38,7 +38,9 @@ const types = (source) => {
 for (const [source, type] of [
     ['> ::: note\n> ^ foo [abc\n> def](x)\n> :::\n', 'url'],
     ['> ::: note\n> ^ foo {=abc\n> def=}\n> :::\n', 'highlight'],
-    ['> ^ foo [abc\n> def](x)\n', 'url'],
+    ['> ^ [a\n> b](x) and `y\n> z`\n', 'code'],
+    ['> ::: note\n> ^ hi `[` [a\n> b](x)\n> :::\n', 'url'],
+    ['> ^ visible {% hidden %}\n', 'comment'],
     ['> ::: note\r\n> ^ foo [abc\r\n> def](x)\r\n> :::\r\n', 'url'],
 ]) {
     assert.ok(types(source).includes(type), JSON.stringify(source));
