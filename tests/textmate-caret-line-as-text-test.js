@@ -30,7 +30,8 @@ for (const path of ['textmate/carve.tmLanguage.json', 'textmate/carve.compact.tm
         count++;
         for (const [below, type, scope] of belows) {
             const source = `${caret}${below}\n`;
-            assert.equal(covered(tokenize, source, scope).endsWith(below.split(' ')[0]), opensAt(source, caret.length, type), `${path}: ${JSON.stringify(source)}`);
+            const colored = covered(tokenize, source, scope).length > covered(tokenize, caret, scope).length;
+            assert.equal(colored, opensAt(source, caret.length, type), `${path}: ${JSON.stringify(source)}`);
             count++;
         }
     }
