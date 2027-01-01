@@ -119,4 +119,33 @@ const links = [
 check(/url/, links.map(([source, link]) => [source, '<a href', link]), ['prism']);
 check(/link-text/, links.map(([source, , text]) => [source, '<a href', text]), ['prism']);
 
+// C2-I-122, C2-I-123: no autolink holds a backslash or a control character, so an escaped pipe stays text.
+check(/url/, [
+    ['| <https://x.y/a\\|b> | z |\n', '<td>&lt;https://x.y/a|b&gt;</td><td>z</td>', ''],
+    ['| <h:\u0007> |\n', '<td>&lt;h:', ''],
+    ['| <a.b+c@d-e.fg> <a@b> |\n', '<a href="mailto:', '<a.b+c@d-e.fg>'],
+    // A backtick in a destination may open code, whose pipe ends no cell.
+    ['| [x](a`b) | `x|y` |\n', '<td><a href="a`b">x</a> | `x</td><td>y`</td>', ''],
+    ['| [`](u) a` | c |\n', '<td>[<code>](u) a</code></td>', ''],
+    ['| [x](a`b) | c |\n', '<a href="a`b">x</a>', '[x](a`b)'],
+], ['prism']);
+check(/image/, [
+    ['| [![b](i.png)](u) |\n', '<a href="u"><img', '![b](i.png)'],
+    ['- | [![b](i.png "t")](u) c |\n', '<a href="u"><img', '![b](i.png "t")'],
+], ['prism']);
+// C2-B-069: text takes a term and its description, so their pipes are no table.
+check(/table-boundary/, [
+    ['a\n:: t\n:  | b |\n', '<p>a:: t:  | b |</p>', ''],
+    ['a\n\n:: t\n:  | b |\n: | c |\n', '<td>c</td>', '| | | |'],
+]);
+// What looks like a marker behind a second quote may open a span.
+check(/bold|strong/, [['- > -{} *{} a*\n', '<strong>{} a</strong>', '*{} a*']], ['highlightjs']);
+// A braced comment ends with its paragraph.
+check(/table-boundary/, [
+    ['a {# b\n| c #} |\n', '<p>a {# b</p><table>', '| |'],
+    ['a {% b\n| c %} |\n', '<p>a {% b</p><table>', '| |'],
+]);
+check(/comment/, [['a {# b\nc #} d\n', '<span class="critic-comment"> bc </span>', '{# b c #}']]);
+check(/comment/, [['# a {# b\n  c #} d\n', 'critic-comment', '{# b c #}']], ['prism']);
+
 console.log(`color-regressions: ${checks} checks passed`);

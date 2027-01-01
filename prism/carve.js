@@ -6032,7 +6032,7 @@ if (Prism?.languages.carve) {
         return false;
     };
     for (const name of ['math', 'literal', 'raw-inline', 'code']) gateDocumentRules(name, leavesText);
-    gateDocumentRules('comment', (source, start, end) => source[start] === '{' && leavesText(source, start, end));
+    for (const name of ['comment', 'critic-comment']) gateDocumentRules(name, (source, start, end) => source[start] === '{' && leavesText(source, start, end));
     // Whether a line below the first starts with a `>` that is text, or with one behind its quote markers.
     const passesTextQuote = (source, start, end, nested) => {
         const { marks } = blockScan(source);

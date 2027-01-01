@@ -2612,11 +2612,10 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         const { textLines, comments } = blockScan(input);
         return !textLines.has(at + 1) || comments.has(at + 1);
     };
-    // Whether a comment line stands between the two offsets.
-    const passesComment = (input, from, to) => {
-        const { comments } = blockScan(input);
+    // Whether the text ends between the two offsets.
+    const leavesText = (input, from, to) => {
         for (let at = input.indexOf('\n', from); at !== -1 && at < to; at = input.indexOf('\n', at + 1)) {
-            if (comments.has(at + 1)) return true;
+            if (endsText(input, at)) return true;
         }
         return false;
     };
@@ -5069,7 +5068,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         // `{%` is text, so it cannot swallow an enclosing closer
         // (carve-grammars#461). Tempered like CRITIC_COMMENT's guard.
         begin: /\{%(?=(?:[^%\n]|%(?!\})|\n(?![ \t\r]*\n)){0,4096}%\})/,
-        'on:begin': (m, resp) => { if (passesComment(m.input, m.index, m.input.indexOf('%}', m.index + 2))) resp.ignoreMatch(); },
+        'on:begin': (m, resp) => { if (leavesText(m.input, m.index, m.input.indexOf('%}', m.index + 2))) resp.ignoreMatch(); },
         end: /%\}/,
         relevance: 5,
     };
@@ -5243,6 +5242,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         // the first one and `end` cannot overshoot it, and the scan stays
         // bounded at the 4096 carve-grammars#300 gave it.
         begin: /\{#(?!#\})(?=(?:[^#\n]|#(?!\})|\n(?![ \t\r]*\n)){0,4096}#\})(?:(?<![^\s\w"'][{]#)|(?![^}\n]{0,4096}(?<!#)[}]))(?=(?:[^#\n]|#(?!\})|\n(?![ \t\r]*\n)){0,4096}#\})/,
+        'on:begin': (m, resp) => { if (leavesText(m.input, m.index, m.input.indexOf('#}', m.index + 2))) resp.ignoreMatch(); },
         end: /#\}/,
         relevance: 5,
     };
