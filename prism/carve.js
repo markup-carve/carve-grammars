@@ -4424,7 +4424,7 @@ const carveBlocks = (() => {
             },
             {
                 // autolink <https://...> and <mailto-ish>
-                pattern: RegExp(notEscaped + /(?:<[a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]{1,2048}>|<[^>\s@]{1,2048}@[^>\s]{1,2048}>)/.source),
+                pattern: RegExp(notEscaped + /(?:<[a-zA-Z][a-zA-Z0-9+.-]*:[^\s\u0000-\u001f\u007f-\u009f"\\`{}|^<>]{1,2048}>|<[\w.+-]{1,2048}@[\w.+-]{1,2048}\.[A-Za-z]{1,64}>)/.source),
                 greedy: true,
             },
         ],
@@ -6305,7 +6305,8 @@ if (Prism?.languages.carve) {
         for (const rule of carve.blockquote) complete(rule.inside);
         for (const { inside } of [].concat(carve.table, carve['table-continuation'])) {
             complete(inside);
-            inside.url = carve.title.inside.url;
+            // An image in a link keeps its own colors.
+            inside.url = carve.title.inside.url.map((rule) => (rule.inside ? { ...rule, inside: { image: carve.title.inside.image, ...rule.inside } } : rule));
         }
     }
     // A pipe outside code ends the cell, so no inline form reaches over it.
@@ -6313,12 +6314,22 @@ if (Prism?.languages.carve) {
         const carve = Prism.languages.carve;
         const own = /^(?:table-|row-|attributes|code$|escape$)/;
         const crossesCell = (text) => [...text.matchAll(/\\[^]|(`+)(?!`)(?:[^`]|(?<!`)(?!\1(?!`))`+)*?(?<!`)\1(?!`)|`+|\|/g)].some(([part]) => part === '|');
+        // Whether a code span starts in a link and ends behind it.
+        const opensCode = (source, start, end) => {
+            const runs = source.slice(start, end).match(/`+/g) ?? [];
+            for (let n = 0; n < runs.length; n++) {
+                const pair = runs.indexOf(runs[n], n + 1);
+                if (pair !== -1) n = pair;
+                else if (RegExp('(?<!`)' + runs[n] + '(?!`)').test(source.slice(end))) return true;
+            }
+            return false;
+        };
         for (const table of [].concat(carve.table, carve['table-continuation'])) {
             for (const [name, entry] of Object.entries(table.inside)) {
                 if (own.test(name)) continue;
                 const rules = [].concat(entry).map((rule) => {
                     const copy = rule instanceof RegExp ? { pattern: rule } : { ...rule };
-                    gateRule(copy, (source, start, end) => crossesCell(source.slice(start, end)));
+                    gateRule(copy, (source, start, end) => crossesCell(source.slice(start, end)) || (name === 'url' && opensCode(source, start, end)));
                     return copy;
                 });
                 table.inside[name] = Array.isArray(entry) ? rules : rules[0];
