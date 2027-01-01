@@ -6329,7 +6329,7 @@ if (Prism?.languages.carve) {
                 if (own.test(name)) continue;
                 const rules = [].concat(entry).map((rule) => {
                     const copy = rule instanceof RegExp ? { pattern: rule } : { ...rule };
-                    gateRule(copy, (source, start, end) => crossesCell(source.slice(start, end)) || (name === 'url' && opensCode(source, start, end)));
+                    gateRule(copy, (source, start, end) => crossesCell(source.slice(start, end)) || (name === 'url' && (source.startsWith('[^', start) || opensCode(source, start, end))));
                     return copy;
                 });
                 table.inside[name] = Array.isArray(entry) ? rules : rules[0];
