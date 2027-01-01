@@ -2635,7 +2635,7 @@ const carveBlocks = (() => {
                 match.index = start;
                 match.input = text;
                 this.lastIndex = end;
-                carveBlocks.lastEntry = { text: match[0], base: start, markers: lines.markers, termEnds: lines.termEnds };
+                carveBlocks.lastEntry = { source: text, text: match[0], base: start, markers: lines.markers, termEnds: lines.termEnds };
                 return match;
             }
             this.lastIndex = 0;
@@ -6773,22 +6773,24 @@ if (Prism?.languages.carve) {
     const row = RegExp(table.pattern.source.replace(/^.*?(?=\\\|)/, ''), 'my');
     // The offsets of the first pipes behind a prefix that `prefix` accepts.
     const rowsBehind = (prefix, inEntry) => {
-        const memo = { source: null, pipes: [] };
+        const memo = { source: null, entry: null, pipes: [] };
         return (source) => {
-            if (memo.source === source) return memo.pipes;
-            // The token of a further description of an entry holds no term.
-            const lead = inEntry && /^(\uFEFF?[ \t]*(?:>[ \t]+)*): /.exec(source);
-            const term = lead ? lead[1] + ':: t\n' : '';
-            const { rows, marks } = source.includes('|') ? blockScan(term + source) : { rows: [] };
+            // The token of an entry is read with the text around it.
+            const entry = inEntry && carveBlocks.lastEntry?.text === source ? carveBlocks.lastEntry : null;
+            if (memo.source === source && memo.entry === entry) return memo.pipes;
+            const whole = entry ? entry.source : source;
+            const base = entry ? entry.base : 0;
+            const { rows, marks } = source.includes('|') ? blockScan(whole) : { rows: [] };
             // A `>` in a task box or an attribute value is no quote marker.
-            const prefixOf = (start, pipe) => (term + source).slice(start, pipe).replace(/>/g, (mark, at) => (marks.has(start + at) ? mark : '_'));
-            const pipes = [...rows].filter(([start, pipe]) => prefix.test(prefixOf(start, pipe))).map(([, pipe]) => pipe - term.length);
-            return Object.assign(memo, { source, pipes }).pipes;
+            const prefixOf = (start, pipe) => whole.slice(start, pipe).replace(/>/g, (mark, at) => (marks.has(start + at) ? mark : '_'));
+            const pipes = [...rows].filter(([start, pipe]) => pipe >= base && pipe < base + source.length && prefix.test(prefixOf(start, pipe))).map(([, pipe]) => pipe - base);
+            return Object.assign(memo, { source, entry, pipes }).pipes;
         };
     };
     const rowRule = (prefix, inEntry = false) => {
         const pipesOf = rowsBehind(prefix, inEntry);
         const pattern = /(?:)/g;
+        pattern.readsEntry = inEntry;
         pattern.exec = function (source) {
             const pipes = pipesOf(source);
             for (let n = firstAtOrAfter(pipes, this.lastIndex); n < pipes.length; n++) {
