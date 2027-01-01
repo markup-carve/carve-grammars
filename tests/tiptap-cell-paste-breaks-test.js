@@ -239,6 +239,32 @@ check('a break in front of marked space', '| a | b |\n', ({ at, paste, save }) =
     paste('<p>p<br><code> </code>x</p>')
     assert.match(save(), /^\+ .*` +`.*x/m)
 })
+check('a loaded table above the limit moved behind a paragraph', `${source(101, 101)}\nEnd\n`, ({ editor, save, lines }) => {
+    const table = editor.state.doc.firstChild
+    editor.commands.cut({ from: 0, to: table.nodeSize }, editor.state.doc.content.size)
+    assert.match(save(), /^End\n/)
+    assert.equal(lines()[0].match(/a/g).length, 102)
+})
+check('a loaded table above the limit that stands twice', source(101, 101), ({ editor, count }) => {
+    editor.view.dispatch(editor.state.tr.insert(editor.state.doc.content.size, editor.state.doc.firstChild))
+    assert.ok(serializeToCarve(editor.getJSON(), { engine, source: source(101, 101) }).startsWith(source(101, 101)))
+    assert.equal(count(0), 101)
+})
+check('an edit that changes nothing in a loaded row above the limit', source(101, 101), ({ editor, at, count }) => {
+    at(1, 0, 1)
+    editor.view.dispatch(editor.state.tr.insertText('d'))
+    assert.equal(count(0), 101)
+})
+check('two breaks in one edit without room for the second', source(101, 100), ({ editor, at, save, count }) => {
+    at(1, -1)
+    const second = editor.state.selection.from
+    at(0, -1)
+    const first = editor.state.selection.from
+    const { hardBreak } = editor.schema.nodes
+    editor.view.dispatch(editor.state.tr.insert(second, hardBreak.create()).insert(first, hardBreak.create()))
+    assert.equal(count(0), 100)
+    assert.equal(save(), source(101, 100))
+})
 // The row gets shorter text and more breaks, which is no lone line break.
 check('a table over longer text', `| ${'long '.repeat(200)}|${' d |'.repeat(100)}\n`, ({ at, paste, save, lines }) => {
     at(0, 0)

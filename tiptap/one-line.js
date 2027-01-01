@@ -133,6 +133,26 @@ function plainRow(row, chosen) {
     return row.copy(Fragment.from(row.content.content.map((cell) => (chosen(cell) ? plain(cell) : cell))));
 }
 
+const sourceIndex = (block) => block.attrs.carve?.$index;
+
+/**
+ * Whether a block, asked for in document order, is as it was in `doc` and still saves with its source. As in `splice` in
+ * `source.js`, a block that moved in front of another or stands twice is written anew.
+ */
+function keptBlocks(doc) {
+    const before = new Set(doc.content.content);
+    const loaded = new Map();
+    doc.forEach((block) => { if (Number.isInteger(sourceIndex(block)) && !loaded.has(sourceIndex(block))) loaded.set(sourceIndex(block), block); });
+    let cursor = 0;
+    return (block) => {
+        const index = sourceIndex(block);
+        if (!Number.isInteger(index)) return before.has(block);
+        if (index < cursor || !loaded.get(index)?.eq(block)) return false;
+        cursor = index + 1;
+        return true;
+    };
+}
+
 /**
  * The ProseMirror plugin hook: a row whose breaks the writer refuses gets spaces for them, first in the cells that the
  * edit brought. A save writes an edited block anew as a whole, so this reads each table of the changed blocks.
@@ -140,10 +160,10 @@ function plainRow(row, chosen) {
 export function fitRowBreaks(transactions, old, state) {
     if (!transactions.some((tr) => tr.docChanged)) return null;
     const { doc, selection } = state;
-    const same = new Set(old.doc.content.content);
+    const kept = keptBlocks(old.doc);
     const full = [];
     doc.forEach((block, offset) => {
-        if (same.has(block)) return;
+        if (kept(block)) return;
         const read = (node, pos) => {
             if (node.type.spec.tableRole === 'table') node.forEach((row, at, index) => { if (!rowFits(node, index)) full.push([node, index, pos + 1 + at]); });
             return !node.isTextblock;
@@ -186,11 +206,15 @@ export function fitRowBreaks(transactions, old, state) {
 
 /** Whether an edit does nothing but put a line break into the row at `index`, which has no room for it. */
 export function overfillsRow(tr, table, index) {
-    const holds = (step) => step.slice?.content.content.some((node) => node.type.name === 'hardBreak');
-    const put = tr.steps.findIndex(holds);
-    if (put < 0 || tr.steps.some(({ slice }) => slice?.content.content.some((node) => node.type.name !== 'hardBreak'))) return false;
-    const $at = tr.doc.resolve(tr.mapping.slice(put).map(tr.steps[put].from, -1));
-    const typed = table.child(index).content.content.find((cell) => $at.path.includes(cell));
+    const typed = [];
+    for (const [at, step] of tr.steps.entries()) {
+        const put = step.slice?.content.content ?? [];
+        if (put.some((node) => node.type.name !== 'hardBreak')) return false;
+        if (!put.length) continue;
+        const { path } = tr.doc.resolve(tr.mapping.slice(at).map(step.from, -1));
+        typed.push(...table.child(index).content.content.filter((cell) => path.includes(cell)));
+    }
+    if (!typed.length) return false;
     return !rowFits(table, index, table.child(index), typed);
 }
 
