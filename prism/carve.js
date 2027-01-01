@@ -141,7 +141,8 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     const CODE_FENCE = shape('(`{3,})[^`]*$');
     const COMMENT_FENCE = shape('%{3,}');
     const DIV_FENCE = shape('(:{3,})(?=[ A-Za-z0-9_-]|[ \\t]*$)[ \\t]*(.?)');
-    const FIGURE = shape(':{3,} *figure(?![A-Za-z0-9_-])');
+    // C2-B-127: with a title or a label it is a plain div.
+    const FIGURE = shape(':{3,} *figure(?![A-Za-z0-9_-])(?! +(?:"(?:[^"\\\\]|\\\\.)*"|\\[[^\\]]*\\]))');
     const BREAK = shape('\\*{3,}[ \\t]*$');
     const LINE_COMMENT = shape('%%(?!%)');
     const REGION_MARKER = shape('%%[ \\t]*#(?:region|endregion)(?![A-Za-z0-9_-])');
@@ -186,6 +187,10 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
             this.textLines = new Set();
             // The comment lines among them: no code span reaches over one.
             this.comments = new Set();
+            // The starts of the lines whose caret opens a paragraph.
+            this.carets = [];
+            // The starts of the lines that close a div.
+            this.divEnds = new Set();
             this.definitions = new Set();
             this.headings = [];
             // The line starts of the table rows, each with the offset of its first pipe.
@@ -245,7 +250,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, carets: this.carets, divEnds: this.divEnds, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -757,6 +762,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 this.definitions.add(this.start);
                 return definition;
             }
+            if (this.test(CAPTION)) this.carets.push(this.start);
             return { kind: 'paragraph', lines: 1, captioned: this.isImage() || this.test(DISPLAY_MATH) !== null };
         }
         openDefinition() {
@@ -779,12 +785,15 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 const div = this.stack[index];
                 if (div.length > length) continue;
                 this.closeTo(index);
+                this.divEnds.add(this.start);
                 if (div.captioned) this.captionDepth = this.stack.length;
                 return null;
             }
             if (this.stack.length > MAX_DEPTH) return { kind: 'paragraph', lines: 1, captioned: false };
             if (sign === '|') return { kind: 'verse', char: ':', length, column: 0, comment: 0, stanza: false };
-            this.stack.push({ kind: 'div', length, column: 0, content: 0, captioned: sign === '>' || this.test(FIGURE) !== null });
+            // Figure groups do not nest.
+            const figure = this.test(FIGURE) !== null && !this.stack.some((open) => open.figure);
+            this.stack.push({ kind: 'div', length, column: 0, content: 0, figure, captioned: sign === '>' || figure });
             return null;
         }
 
@@ -6016,12 +6025,24 @@ if (Prism?.languages.carve) {
         carve[name] = [].concat(carve[name]).map((rule) => ({ ...rule }));
         carve[name].filter(({ greedy }) => greedy).forEach((rule) => gateRule(rule, reject));
     };
+    const opensNoItem = (source, start) => {
+        const { marks } = blockScan(source);
+        return !marks.has(start + /^\uFEFF?[ \t]*/.exec(source.slice(start, start + 256))[0].length);
+    };
+    const DIV_TEXT = /^[ \t]*(?:>[ \t]*)*:{3,}[ \t]*\S/;
     for (const name of ['list', 'letter-list-marker']) {
-        gateDocumentRules(name, (source, start) => {
-            const { marks } = blockScan(source);
-            return !marks.has(start + /^\uFEFF?[ \t]*/.exec(source.slice(start, start + 256))[0].length);
-        });
+        gateDocumentRules(name, opensNoItem);
     }
+    // The same in a div, whose rules read its text alone. What starts at a closer shows no host above it.
+    const quotedDivs = Prism.languages.carve.blockquote.filter(({ inside }) => 'div-delimiter' in inside && 'list' in inside);
+    for (const { inside } of [].concat(Prism.languages.carve.div, quotedDivs)) {
+        inside.list = [].concat(inside.list).map((rule) => ({ ...rule }));
+        inside.list.forEach((rule) => gateRule(rule, (source, start) => DIV_TEXT.test(source) && opensNoItem(source, start)));
+    }
+    quotedDivs.forEach((rule) => gateRule(rule, (source, start, end) => {
+        const { carets, divEnds } = blockScan(source);
+        return divEnds.has(start) && carets[firstAtOrAfter(carets, start)] < end;
+    }));
     // No code, math or literal span reaches past the lines of its text.
     const leavesText = (source, start, end) => {
         const { textLines, comments } = blockScan(source);
@@ -6169,12 +6190,12 @@ if (Prism?.languages.carve) {
         const quotedTextPattern = () => {
             const pattern = /(?:)/g;
             const candidate = /^\uFEFF?[ \t]*>(?: *>)*/gm;
-            const block = / *(?:>(?: |$)|(?:[-*]|[0-9A-Za-z]*[.)])[ {]|(?:#{1,6}|={1,6}) )/y;
+            const block = / *(?:>(?: |$)|(?:[-*]|[0-9A-Za-z]*[.)])[ {]|(?:#{1,6}|={1,6}|\^) )/y;
             pattern.exec = function (source) {
                 candidate.lastIndex = this.lastIndex;
                 for (let match; (match = candidate.exec(source));) {
-                    const { marks, textLines } = blockScan(source);
-                    if (!textLines.has(match.index)) continue;
+                    const { marks, textLines, carets } = blockScan(source);
+                    if (!textLines.has(match.index) && carets[firstAtOrAfter(carets, match.index)] !== match.index) continue;
                     let end = match.index;
                     for (let at = match.index; at < candidate.lastIndex; at++) {
                         if (source[at] !== '>') continue;
