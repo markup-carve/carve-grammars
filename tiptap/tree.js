@@ -9,7 +9,7 @@
  */
 
 import { blankText } from './cell-breaks.js';
-import { gridWidths, limitColumns, limitRows, loadedColspan, padRows, sameCells, spanCount, unpadded, writtenColspan } from './table-columns.js';
+import { gridOf, limitColumns, limitRows, loadedColspan, padRows, sameCells, spanCount, unpadded, writtenColspan } from './table-columns.js';
 import { explicitHeader, placeTableRows } from './table-headers.js';
 import { isUrlAllowed } from './url-policy.js';
 
@@ -633,16 +633,15 @@ function loadTable(node, state) {
         if (!(section.children ?? []).some((row) => row.type !== 'comment')) entry.$empty = true;
     }
     const explicit = state.lines && explicitHeader(node, state.lines);
-    const widths = gridWidths(rows.map((row) => row.content.map((cell) => [cell.attrs.colspan ?? 1, cell.attrs.rowspan ?? 1])));
-    const width = widths.reduce((most, each) => Math.max(most, each), 0);
+    const { width, missing } = gridOf(rows.map((row) => row.content.map((cell) => [cell.attrs.colspan ?? 1, cell.attrs.rowspan ?? 1])));
     // A row without cells of its own needs a row span over each column.
-    if (rows.length === 0 || rows.some((row, index) => row.content.length === 0 && (row.attrs.carve.$spanPattern?.length !== width || widths[index] !== width))) {
+    if (rows.length === 0 || rows.some((row, index) => row.content.length === 0 && (row.attrs.carve.$spanPattern?.length !== width || missing[index] > 0))) {
         const atom = blockAtom(node, state);
         if (explicit) atom.attrs.carve.$explicitHeader = true;
         return atom;
     }
     const shown = limitRows(rows);
-    if (shown === rows) padRows(rows, widths);
+    if (shown === rows) padRows(rows, missing);
     const carve = { ...fields(node, ['children']), $sections: sections };
     if (explicit) carve.$explicitHeader = true;
     // Without the source, a cell with such a space or a line feed tells: no other table can hold it.

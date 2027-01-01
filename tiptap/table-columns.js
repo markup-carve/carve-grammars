@@ -53,13 +53,14 @@ export function limitColumns(rows, sameRows) {
 }
 
 /**
- * The width of each row of `rows` ([colspan, rowspan, clip] per cell), row spans from above included. `clip` gets the
- * columns of a cell that has fewer before a row span from above.
+ * The width of the table with `rows` ([colspan, rowspan, clip] per cell), and the columns that each row has neither a
+ * cell nor a row span from above for. `clip` gets the columns of a cell that has fewer before a row span from above.
  */
-export function gridWidths(rows) {
+export function gridOf(rows) {
     // [first column, column behind, rows left] by first column. An entry per column would grow with the counts.
     let open = [];
-    return rows.map((cells) => {
+    let width = 0;
+    const filled = rows.map((cells) => {
         const added = [];
         let column = 0;
         let at = 0;
@@ -73,18 +74,24 @@ export function gridWidths(rows) {
             if (rowspan > 1) added.push([column, end, rowspan]);
             column = end;
         }
-        const width = open.reduce((most, [, end]) => Math.max(most, end), column);
+        let count = column;
+        for (const [start, end] of open) {
+            if (end <= column) continue;
+            count += end - Math.max(start, column);
+            column = end;
+        }
+        width = Math.max(width, column);
         open = (added.length > 0 ? [...open, ...added].sort((a, b) => a[0] - b[0]) : open)
             .filter(([, , left]) => left > 1).map(([start, end, left]) => [start, end, left - 1]);
-        return width;
+        return count;
     });
+    return { width, missing: filled.map((count) => width - count) };
 }
 
-/** Fills up the short rows, since ProseMirror tables are rectangular. The way back drops the cells while empty. `widths` are the row widths. */
-export function padRows(rows, widths) {
-    const width = widths.reduce((most, each) => Math.max(most, each), 0);
+/** Fills up the rows by their `missing` columns, since ProseMirror tables are rectangular. The way back drops the cells while empty. */
+export function padRows(rows, missing) {
     for (const [index, { content }] of rows.entries()) {
-        for (let at = widths[index]; at < width; at++) content.push({ type: 'tableCell', attrs: { carve: { $pad: true } }, content: [{ type: 'paragraph' }] });
+        for (let at = 0; at < missing[index]; at++) content.push({ type: 'tableCell', attrs: { carve: { $pad: true } }, content: [{ type: 'paragraph' }] });
     }
 }
 
@@ -102,6 +109,24 @@ export function unpadded(cell) {
 export function loadedColspan(attrs) {
     const cut = attrs?.carve?.$colspan;
     return cut && cut.shown === (attrs.colspan ?? 1) ? cut.count : attrs?.colspan;
+}
+
+/**
+ * Drops the loaded count of each cell whose span was edited, so that a later edit back to the shown number does not
+ * bring it back. The history takes this into the edit, so undo restores the count.
+ */
+export function dropEditedCounts(transactions, old, state) {
+    if (!transactions.some((tr) => tr.docChanged)) return null;
+    const { content } = state.doc;
+    const start = old.doc.content.findDiffStart(content);
+    if (start === null) return null;
+    const end = Math.max(start, old.doc.content.findDiffEnd(content).b);
+    const { tr } = state;
+    state.doc.nodesBetween(start, Math.min(end + 1, content.size), ({ attrs }, pos) => {
+        const { $colspan: cut, ...carve } = attrs.carve ?? {};
+        if (cut && cut.shown !== attrs.colspan) tr.setNodeAttribute(pos, 'carve', Object.keys(carve).length > 0 ? carve : null);
+    });
+    return tr.docChanged ? tr : null;
 }
 
 function showColumns(cell, shown) {
@@ -141,8 +166,8 @@ export function limitRows(rows) {
     });
     if (!limited) return rows;
     // Fewer columns can move a cell to a row span from above, where the editor would cut its count for good.
-    padRows(out, gridWidths(out.map(({ content }) => content.map(({ attrs }, at) => [
+    padRows(out, gridOf(out.map(({ content }) => content.map(({ attrs }, at) => [
         spanCount(attrs?.colspan), spanCount(attrs?.rowspan), (columns) => { content[at] = showColumns(content[at], columns); },
-    ]))));
+    ]))).missing);
     return out;
 }
