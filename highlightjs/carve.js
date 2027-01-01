@@ -832,6 +832,10 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
             this.textLines = new Set();
             // The comment lines among them: no code span reaches over one.
             this.comments = new Set();
+            // The starts of the lines whose caret opens a paragraph.
+            this.carets = [];
+            // The starts of the lines that close a div.
+            this.divEnds = new Set();
             this.definitions = new Set();
             this.headings = [];
             // The line starts of the table rows, each with the offset of its first pipe.
@@ -891,7 +895,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, carets: this.carets, divEnds: this.divEnds, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -1410,6 +1414,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 this.definitions.add(this.start);
                 return definition;
             }
+            if (this.test(CAPTION) && /^[\uFEFF \t>]*$/.test(this.line.slice(0, this.pos))) this.carets.push(this.start);
             return { kind: 'paragraph', lines: 1, captioned: this.isImage() || this.test(DISPLAY_MATH) !== null };
         }
         openDefinition() {
@@ -1432,6 +1437,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 const div = this.stack[index];
                 if (div.length > length) continue;
                 this.closeTo(index);
+                this.divEnds.add(this.start);
                 if (div.captioned) this.captionDepth = this.stack.length;
                 return null;
             }
