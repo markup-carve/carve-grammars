@@ -88,17 +88,45 @@
 /*
  * Keep this function identical in prism/carve.js and highlightjs/carve.js.
  *
+ * Whether the `{` at an offset opens no attribute block. The parts of a block end at blanks, so
+ * the openers inside a block that fails fail for the same reason: one read answers for all of them.
+ */
+function brokenBlockReader(item) {
+    const block = RegExp('\\{[ \\t]*' + item + '(?:[ \\t]+' + item + ')*[ \\t]*\\}', 'y');
+    // A block up to its first quoted value or bad part. A quoted value may hold a block, and the
+    // last opener before a quote may own it.
+    const run = '[^\\s"\'\\\\|}]';
+    const key = '[A-Za-z_][\\w-]*=';
+    const read = RegExp('\\{[ \\t]*(?:(?!' + key + '["\'])' + item + '[ \\t]+)*(?:' + key + '(?:' + run + '+(?=[^\\S \\t]|[\\\\|]|$)|(?=' + run + '*["\'])' + run + '*(?=\\{)))?', 'y');
+    let broken = { source: null, from: 0, to: 0 };
+    return (source, at) => {
+        if (source === broken.source && at >= broken.from && at < broken.to) return true;
+        block.lastIndex = at;
+        if (block.test(source)) return false;
+        read.lastIndex = at;
+        read.test(source);
+        broken = { source, from: at, to: read.lastIndex };
+        return true;
+    };
+}
+
+/*
+ * Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ *
  * WHICH LIST MARKERS OPEN AN ITEM, AND WHERE EACH FENCE ENDS. Both turn on every open
  * container above it, so the document is read once, forward, with a container stack as in the
  * engine's block pass (C2-B-008 to C2-B-058, C2-B-240 to C2-B-252). The result holds the offset
  * of each marker that opens an item, of its attribute block and of its task box.
  */
-function blockScanner(attributeBlock, isIncludeLine) {
+function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     const ATTRIBUTES = '(?:' + attributeBlock + ')*';
     const CONTENT = '(?=[ \\t]*[^ \\t])';
     const LABEL = '(?=[^\\]]*[^ \\t\\]])(?:[^\\[\\]\\\\]|\\\\.)*\\]: ';
     const TITLE = '(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\')';
-    const shape = (source) => new RegExp(source, 'y');
+    // U+2028 is a character of its line.
+    const shape = (source) => new RegExp(source, 'sy');
+    const ATTRIBUTE_BLOCK = shape(attributeBlock);
+    const isBrokenBlock = brokenBlockReader(attributePart);
     const BULLET = shape('([-*])(' + ATTRIBUTES + ') ' + CONTENT);
     const ORDERED = shape('([0-9]{1,9}|[A-Za-z]'
         + '|(?=[ivxlcdm]{2,9}[.)])m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})'
@@ -117,6 +145,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const BREAK = shape('\\*{3,}[ \\t]*$');
     const LINE_COMMENT = shape('%%(?!%)');
     const REGION_MARKER = shape('%%[ \\t]*#(?:region|endregion)(?![A-Za-z0-9_-])');
+    const INDENTED_REGION_MARKER = shape('[ \\t]*' + REGION_MARKER.source);
     const CAPTION = shape('\\^ ' + CONTENT);
     const FOOTNOTE = shape('\\[\\^' + LABEL + CONTENT);
     const ABBREVIATION = shape('\\*\\[[A-Za-z0-9]+\\]: ' + CONTENT);
@@ -137,7 +166,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const IMAGE_REFERENCE = shape('\\[[^\\]]*\\]');
     const IMAGE_TITLE = shape(' ' + TITLE + ' *\\)');
     const INCLUDE_PATH = /^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/;
-    const QUOTED_VALUES = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
+    // An unquoted value may hold an apostrophe, so a quoted one starts right behind its `:`.
+    const QUOTED_VALUES = /(@[A-Za-z_][\w-]*:)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/g;
     const DISPLAY_MATH = shape('\\$\\$(`+)(?!`)(?:(?!\\1).)+\\1' + ATTRIBUTES + '[ \\t]*$');
     const ROW_TAIL = shape('( ?' + attributeBlock + ATTRIBUTES + ')?(?:[ \\t]+%%.*|[ \\t]*)$');
     const PLUS_ONLY = shape('\\+[ \\t]*$');
@@ -154,8 +184,14 @@ function blockScanner(attributeBlock, isIncludeLine) {
             this.marks = new Set();
             this.fences = [];
             this.textLines = new Set();
+            // The comment lines among them: no code span reaches over one.
+            this.comments = new Set();
             this.definitions = new Set();
             this.headings = [];
+            // The line starts of the table rows, each with the offset of its first pipe.
+            this.rows = new Map();
+            // The same line starts, each with those of all rows of its table.
+            this.tables = new Map();
             this.stack = [{ kind: 'document', column: 0, content: 0, style: '' }];
             // The open paragraph, label, fence, table or definition.
             this.leaf = null;
@@ -209,7 +245,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, definitions: this.definitions, headings: this.headings };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -290,7 +326,10 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 this.closeUnowned(matched);
                 this.captionDepth = -1;
                 this.blanks = 0;
-            } else if (this.leaf) this.textLines.add(this.start);
+            } else if (this.leaf) {
+                this.textLines.add(this.start);
+                this.comments.add(this.start);
+            }
             return true;
         }
         // C2-B-083, C2-B-084: indented lines below a definition may continue it.
@@ -316,10 +355,19 @@ function blockScanner(attributeBlock, isIncludeLine) {
             return false;
         }
 
+        addRow({ lines }) {
+            this.rows.set(this.start, this.start + this.pos);
+            this.tables.set(this.start, lines);
+            lines.push(this.start);
+        }
         // Whether the open fence or table takes the line.
         bodyLine(matched) {
             const owned = matched === this.stack.length;
-            if (this.leaf.kind === 'table') return !this.atEnd() && owned && this.isRow();
+            if (this.leaf.kind === 'table') {
+                if (this.atEnd() || !owned || !this.isRow()) return false;
+                this.addRow(this.leaf);
+                return true;
+            }
             if (owned || this.closesComment()) {
                 this.fencedLine();
                 return true;
@@ -534,7 +582,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // The offset behind the bracket that closes the one at `from`, or -1.
         labelEnd(from) {
             const lastRuns = this.lastRuns(this.line);
-            const parts = /\\.?|`+|[[\]]/g;
+            const parts = /\\.?|`+|\{[%#]?|[[\]]/g;
+            const ends = {};
             parts.lastIndex = from;
             let depth = 0;
             let code = 0;
@@ -545,6 +594,15 @@ function blockScanner(attributeBlock, isIncludeLine) {
                     else if (lastRuns.get(found.length) > part.index) code = found.length;
                 } else if (code > 0) {
                     if (found.length > 1) parts.lastIndex--;
+                } else if (found[0] === '{' && !isBrokenBlock(this.line, part.index) && this.test(ATTRIBUTE_BLOCK, part.index)) {
+                    // C2-I-043: a valid attribute block comes first, and what it holds is no bracket or comment.
+                    parts.lastIndex = ATTRIBUTE_BLOCK.lastIndex;
+                } else if (found[0] === '{') {
+                    if (found.length === 1) continue;
+                    // A bracket in a braced comment is none (C2-I-025).
+                    const closer = found[1] + '}';
+                    ends[closer] ??= this.line.lastIndexOf(closer);
+                    if (ends[closer] >= parts.lastIndex) parts.lastIndex = this.line.indexOf(closer, parts.lastIndex) + 2;
                 } else if (found === '[') depth++;
                 else if (found === ']' && --depth === 0) return part.index + 1;
             }
@@ -682,7 +740,11 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 if (this.top().kind !== 'descriptions') this.stack.push({ kind: 'descriptions', column, content: 0 });
                 return { kind: 'term', column };
             }
-            if (this.closesRow('|')) return { kind: 'table' };
+            if (this.closesRow('|')) {
+                const table = { kind: 'table', lines: [] };
+                this.addRow(table);
+                return table;
+            }
             if (this.test(ATTRIBUTE_LINE)) {
                 this.attributesDepth = this.stack.length;
                 this.idAbove ||= this.test(ID_IN_ATTRIBUTES) !== null;
@@ -708,7 +770,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             const rest = this.line.slice(this.pos);
             if (!rest.startsWith('{{ ') || !isIncludeLine(rest)) return false;
             // C2-B-147: a code include takes a caption.
-            if (/@code(?![\w-])/.test(rest.replace(INCLUDE_PATH, '').replace(QUOTED_VALUES, ''))) this.captionDepth = this.stack.length;
+            if (/@code(?![\w-])/.test(rest.replace(INCLUDE_PATH, '').replace(QUOTED_VALUES, '$1'))) this.captionDepth = this.stack.length;
             return true;
         }
         // C2-B-125, C2-B-126.
@@ -735,7 +797,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 const matched = this.matchLine();
                 // C2-B-243: a comment line at any indent stands between the two.
                 const isComment = this.test(/[ \t]*%%(?!%)/y, 0) !== null;
-                if (isComment && !behindMarker && !this.test(REGION_MARKER, 0)) continue;
+                if (isComment && !behindMarker && !this.test(INDENTED_REGION_MARKER, 0)) continue;
                 if (isComment || /^[ \t]/.test(this.line) || this.line === '') break;
                 const item = this.stack.length - 1;
                 attaches = !behindMarker || !(this.test(ATTRIBUTE_LINE, 0) || (matched === item && this.continuesList(this.stack[item - 1])));
@@ -889,7 +951,8 @@ const carveBlocks = (() => {
         }
         return low;
     }
-    return { ATTRIBUTE_BLOCKS, INCLUDE_LINE, strip, firstAtOrAfter, blockScan: blockScanner(ATTRIBUTE_BLOCKS, (line) => INCLUDE_LINE.test(strip(line))) };
+    const METADATA_RULES = new Set(['front-matter', 'metadata-block']);
+    return { METADATA_RULES, ATTRIBUTE_BLOCKS, INCLUDE_LINE, strip, firstAtOrAfter, blockScan: blockScanner(ATTRIBUTE_BLOCKS, ATTRIBUTE_PART, (line) => INCLUDE_LINE.test(strip(line))) };
 })();
 
 (function (Prism) {
@@ -965,7 +1028,8 @@ const carveBlocks = (() => {
     }
     // An inline note's body: the same nesting, but a soft line break and not a
     // blank line.
-    var noteChar = '(?:[^\\[\\]\\\\\\r\\n]|\\\\[^\\r\\n]|\\\\?(?:\\r\\n|\\r(?!\\n)|\\n)(?![ \\t\\r]*(?:\\r\\n|\\r(?!\\n)|\\n)))';
+    // A lone CR is a character of its line (C2-B-010).
+    var noteChar = '(?:\\\\?(?:[^\\[\\]\\\\\\r\\n]|\\r(?!\\n))|\\\\[\\[\\]\\\\]|\\\\?\\r?\\n(?![ \\t]*\\r?\\n))';
     var noteText = noteChar + '{0,512}';
     for (var noteDepth = 0; noteDepth < 3; noteDepth++) {
         noteText = '(?:' + noteChar + '|\\[' + noteText + '\\])' + BRACKET_SCAN;
@@ -1701,7 +1765,7 @@ const carveBlocks = (() => {
         var run = RegExp('\\\\[^\\r\\n]|\\{%(?:[^%]|%(?!\\})){0,4096}%\\}|(?<!\\S)%%[^\\r\\n]*|' + span.replace('(?<!`)', '') + format + '?|`+', 'g');
         // Lines that end a paragraph, blocks of one line that do not, and item markers.
         var boundary = /^(?:$|`{3}|%{3}|:{3}|\|.*\||\*{3,}$)/;
-        var header = /^(?:#{1,6}|={1,6}|::?|\^) /;
+        var header = /^(?:(?:#{1,6}|={1,6}|::?|\^) |%%)/;
         var item = /^(?:[-*]|\d+[.)]|(?:[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)[.)]) /;
         var memo = { text: null, found: [] };
         var collect = function (text) {
@@ -1744,6 +1808,27 @@ const carveBlocks = (() => {
             this.lastIndex = hit ? hit.index + hit[0].length : 0;
             // A copy: Prism changes the index of the match it gets.
             return hit ? Object.assign(hit.slice(), { index: hit.index, input: text }) : null;
+        };
+        return matcher;
+    }
+
+    // Tries a block at each `{` that is not known to open none.
+    function unattachedBlockMatcher() {
+        var isBroken = brokenBlockReader(strictAttrItem);
+        var matcher = RegExp(notEscaped + '\\{[ \\t]*' + strictAttrItem + '(?:[ \\t]+' + strictAttrItem + ')*[ \\t]*\\}', 'g');
+        var sticky = RegExp(matcher.source, 'y');
+        matcher.exec = function (source) {
+            for (var at = source.indexOf('{', this.lastIndex); at !== -1; at = source.indexOf('{', at + 1)) {
+                if (source[at - 1] !== '\\' && isBroken(source, at)) continue;
+                sticky.lastIndex = at;
+                var match = sticky.exec(source);
+                if (match) {
+                    this.lastIndex = sticky.lastIndex;
+                    return match;
+                }
+            }
+            this.lastIndex = 0;
+            return null;
         };
         return matcher;
     }
@@ -2013,6 +2098,7 @@ const carveBlocks = (() => {
             this.lastIndex = stop;
             return match;
         };
+        matcher.readsEntry = true;
         return matcher;
     }
 
@@ -2549,7 +2635,7 @@ const carveBlocks = (() => {
                 match.index = start;
                 match.input = text;
                 this.lastIndex = end;
-                carveBlocks.lastEntry = { text: match[0], base: start, markers: lines.markers, termEnds: lines.termEnds };
+                carveBlocks.lastEntry = { source: text, text: match[0], base: start, markers: lines.markers, termEnds: lines.termEnds };
                 return match;
             }
             this.lastIndex = 0;
@@ -2647,6 +2733,7 @@ const carveBlocks = (() => {
             this.lastIndex = 0;
             return null;
         };
+        matcher.readsEntry = true;
         return matcher;
     }
 
@@ -4337,7 +4424,7 @@ const carveBlocks = (() => {
             },
             {
                 // autolink <https://...> and <mailto-ish>
-                pattern: RegExp(notEscaped + /(?:<[a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]{1,2048}>|<[^>\s@]{1,2048}@[^>\s]{1,2048}>)/.source),
+                pattern: RegExp(notEscaped + /(?:<[a-zA-Z][a-zA-Z0-9+.-]*:[^\s\u0000-\u001f\u007f-\u009f"\\`{}|^<>]{1,2048}>|<[\w.+-]{1,2048}@[\w.+-]{1,2048}\.[A-Za-z]{1,64}>)/.source),
                 greedy: true,
             },
         ],
@@ -4399,7 +4486,7 @@ const carveBlocks = (() => {
         }, attributes],
         // A valid block glued to no host is one literal atom (C2-I-035, C2-I-036).
         'attributes-unattached': {
-            pattern: RegExp(notEscaped + '\\{[ \\t]*' + strictAttrItem + '(?:[ \\t]+' + strictAttrItem + ')*[ \\t]*\\}'),
+            pattern: unattachedBlockMatcher(),
             greedy: true,
         },
 
@@ -5682,7 +5769,7 @@ if (Prism?.languages.carve) {
         const nestedMarkers = '(?:(?:[-*]|[0-9]+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\\)|(?:[a-z]|[ivxlcdm]{2,9})\\.'
             + '|(?:[A-Z]|[IVXLCDM]{2,9})\\.(?=(?:' + glued.pattern.source + ')? {2}))(?:' + glued.pattern.source + ')? +)+(?:' + TASK_BOX + ' +)?(?=\\S)';
         // The markers and task boxes that the rules above leave, read from the block scan.
-        const itemMarkerMatcher = () => {
+        const itemMarkerMatcher = (inQuote) => {
             const matcher = /(?:)/g;
             const mark = new RegExp('(?:[-*]|[0-9A-Za-z]*[.)])(?:' + glued.pattern.source + ')?|\\[[ xX_/!>?-]\\]', 'y');
             matcher.exec = function (source) {
@@ -5692,7 +5779,7 @@ if (Prism?.languages.carve) {
                     mark.lastIndex = scan.markList[n];
                     const match = mark.exec(source);
                     // The quote rules read their own lines.
-                    if (!match || source.slice(lineStartAt(source, match.index), match.index).includes('>')) continue;
+                    if (!match || !inQuote && source.slice(lineStartAt(source, match.index), match.index).includes('>')) continue;
                     this.lastIndex = mark.lastIndex;
                     return match;
                 }
@@ -5723,7 +5810,9 @@ if (Prism?.languages.carve) {
             keys.splice(keys.findIndex(([key]) => key === 'list') + 1, 0,
                 ['nested-list', { pattern: RegExp('^(?<![\\s\\S])[ \\t]*' + nestedMarkers, 'm'), alias: 'punctuation', inside: { attributes: glued, constant: grammar.list[0].inside.constant } }],
                 ['title-on-marker-line', titleOnMarkerLine],
-                ['quote-on-marker-line', { pattern: /^(?<![\s\S])>(?: >)*(?= |$(?![^\r\n]))/m, alias: 'punctuation' }]);
+                ['quote-on-marker-line', { pattern: /^(?<![\s\S])>(?: >)*(?= |$(?![^\r\n]))/m, alias: 'punctuation' }],
+                // The markers behind a second quote on the line.
+                ['item-marker', { ...grammar['item-marker'], pattern: itemMarkerMatcher(true) }]);
             for (const key of Object.keys(inside)) delete inside[key];
             Object.assign(inside, Object.fromEntries(keys));
         }
@@ -5793,14 +5882,16 @@ if (Prism?.languages.carve) {
     Prism.languages.carve = {
         'plus-attach': plusAttach,
         'region-marker': region,
+        // Ahead of the greedy comment rule, so a heading spans a comment-only
+        // line (C2-B-154); its own inside scopes the comment.
+        'title': grammar.title,
+        // The rule of a comment behind text reads its line from the start.
+        'comment': grammar.comment,
         'letter-list-marker': [
             { pattern: new RegExp(lineStart + letterMarker + letterTask, 'gm'), greedy: true, alias: 'bullet', inside: { constant: grammar.list[0].inside.constant } },
             // Behind another one on its line.
             { pattern: new RegExp('^(?<![\\s\\S]) +' + letterMarker + letterTask), alias: 'bullet', inside: { constant: grammar.list[0].inside.constant } },
         ],
-        // Ahead of the greedy comment rule, so a heading spans a comment-only
-        // line (C2-B-154); its own inside scopes the comment.
-        'title': grammar.title,
         ...grammar,
     };
     // A typed opener after line 1 opens a top-level metadata block when a blank
@@ -5831,7 +5922,7 @@ if (Prism?.languages.carve) {
      * paragraph of openers with no closer, such as a run of `[a]: /u`
      * definitions, paid a scan of up to 8192 characters per `/` (#989). Here
      * one pass per input lists the candidates: the delimiter after a
-     * non-space character, or before a `}`. No atom of a run crosses a blank
+     * non-space character and before no letter or digit. No atom of a run crosses a blank
      * line, so a candidate past one cannot close it.
      */
     function withCloserInParagraph(pattern, delimiter) {
@@ -5850,7 +5941,7 @@ if (Prism?.languages.carve) {
                     // The `\r` of a CRLF ends the line its `\n` already read.
                     if (!(c === '\r' && source.charAt(i + 1) === '\n') && /^[ \t]*$/.test(source.slice(i + 1, lineEnd))) pending = -1;
                     lineEnd = i;
-                } else if (c === delimiter && (/\S/.test(source.charAt(i - 1)) || source.charAt(i + 1) === '}')) {
+                } else if (c === delimiter && /\S/.test(source.charAt(i - 1)) && !/^[\p{L}\p{N}]/u.test(source.slice(i + 1, i + 3))) {
                     pending = i;
                 }
                 next[i] = pending;
@@ -5862,8 +5953,7 @@ if (Prism?.languages.carve) {
             var next = candidates(source);
             var from = this.lastIndex;
             for (var at = source.indexOf(delimiter, from); at !== -1; at = source.indexOf(delimiter, at + 1)) {
-                // A braced form (`{=x=}`) has no flank rule; try it as it stands.
-                if (source.charAt(at - 1) !== '{' && (at + 1 > source.length || next[at + 1] === -1)) continue;
+                if (next[at + 1] === -1) continue;
                 // A match starts at its first delimiter or one character before it.
                 for (var start = Math.max(from, at - 1); start <= at; start++) {
                     probe.lastIndex = start;
@@ -5905,6 +5995,8 @@ if (Prism?.languages.carve) {
             if (!set || typeof set !== 'object' || seen.has(set)) return;
             seen.add(set);
             for (const [name, entry] of Object.entries(set)) {
+                // The rules of an embedded language may have the same names.
+                if (carveBlocks.METADATA_RULES.has(name)) continue;
                 for (const rule of [].concat(entry)) {
                     if (!rule || typeof rule !== 'object') continue;
                     if (names.has(name) && rule.pattern instanceof RegExp && !seen.has(rule)) {
@@ -5932,15 +6024,15 @@ if (Prism?.languages.carve) {
     }
     // No code, math or literal span reaches past the lines of its text.
     const leavesText = (source, start, end) => {
-        const { textLines } = blockScan(source);
+        const { textLines, comments } = blockScan(source);
         const span = source.slice(start, end);
         for (let at = span.indexOf('\n'); at !== -1 && at + 1 < span.length; at = span.indexOf('\n', at + 1)) {
-            if (!textLines.has(start + at + 1)) return true;
+            if (!textLines.has(start + at + 1) || comments.has(start + at + 1)) return true;
         }
         return false;
     };
     for (const name of ['math', 'literal', 'raw-inline', 'code']) gateDocumentRules(name, leavesText);
-    gateDocumentRules('comment', (source, start, end) => source[start] === '{' && leavesText(source, start, end));
+    for (const name of ['comment', 'critic-comment']) gateDocumentRules(name, (source, start, end) => source[start] === '{' && leavesText(source, start, end));
     // Whether a line below the first starts with a `>` that is text, or with one behind its quote markers.
     const passesTextQuote = (source, start, end, nested) => {
         const { marks } = blockScan(source);
@@ -6070,7 +6162,7 @@ if (Prism?.languages.carve) {
             if (!host.startsWith('{{ ')) return false;
             // A caption of an item's include is indented.
             if (host !== line && !/^[ \t]/.test(source.slice(start, start + 1))) return true;
-            const options = host.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
+            const options = host.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/, '').replace(/(@[A-Za-z_][\w-]*:)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/g, '$1');
             return !INCLUDE_LINE.test(host) || !/@code(?![\w-])/.test(options) || blockScan(source).textLines.has(at);
         });
         // The quote markers of a quoted text line that goes on like a block.
@@ -6211,25 +6303,79 @@ if (Prism?.languages.carve) {
             Object.assign(set, Object.fromEntries(entries));
         };
         for (const rule of carve.blockquote) complete(rule.inside);
-        for (const rule of [].concat(carve.table, carve['table-continuation'])) complete(rule?.inside);
+        for (const { inside } of [].concat(carve.table, carve['table-continuation'])) {
+            complete(inside);
+            // An image in a link keeps its own colors.
+            // Its text keeps the comments and attributes that the cell reads.
+            inside.url = carve.title.inside.url.map((rule) => {
+                if (!rule.inside) return rule;
+                const text = rule.inside['link-text'];
+                const held = { ...text, inside: { comment: inside.comment, ...text.inside } };
+                const at = Object.keys(held.inside).indexOf('bold-italic');
+                const rules = Object.entries(held.inside);
+                rules.splice(at, 0, ['attributes', inside.attributes]);
+                held.inside = Object.fromEntries(rules);
+                return { ...rule, inside: { image: carve.title.inside.image, ...rule.inside, 'link-text': held } };
+            });
+        }
     }
     // A pipe outside code ends the cell, so no inline form reaches over it.
     {
         const carve = Prism.languages.carve;
         const own = /^(?:table-|row-|attributes|code$|escape$)/;
         const crossesCell = (text) => [...text.matchAll(/\\[^]|(`+)(?!`)(?:[^`]|(?<!`)(?!\1(?!`))`+)*?(?<!`)\1(?!`)|`+|\|/g)].some(([part]) => part === '|');
+        // A `#` and a name up to the closing brace are an attribute block (C2-I-043).
+        const COMMENTS = [['%}', /\{%/], ['#}', /\{#(?![\w-][^{}]*\})/]];
+        const ENDS = { '%}': /%\}/g, '#}': /#\}/g, cell: /(?<!\\)[|\r\n]/g };
+        // The first end at or behind `from`, kept so that many links of one line search once.
+        const found = {};
+        const nextFrom = (source, name, from) => {
+            const last = found[name];
+            if (last?.source === source && last.from <= from && from <= last.at) return last.at;
+            ENDS[name].lastIndex = from;
+            const at = ENDS[name].exec(source)?.index ?? Infinity;
+            found[name] = { source, from, at };
+            return at;
+        };
+        // Whether a footnote opener or a second opener keeps the text from being a link that the rule reads,
+        // or a code span or a comment starts in it and ends behind it.
+        const leavesLink = (source, start, end) => {
+            const text = source.slice(start, end);
+            if (/\[\^\]|\]\((?=[ \t])[^)]*\]\(/.test(text)) return true;
+            for (const [close, opener] of COMMENTS) {
+                const tail = text.slice(text.lastIndexOf(close) + 1);
+                if (opener.test(tail) && nextFrom(source, close, end) < nextFrom(source, 'cell', end)) return true;
+            }
+            const runs = text.match(/`+/g) ?? [];
+            for (let n = 0; n < runs.length; n++) {
+                const pair = runs.indexOf(runs[n], n + 1);
+                if (pair !== -1) n = pair;
+                else if (RegExp('(?<!`)' + runs[n] + '(?!`)').test(source.slice(end))) return true;
+            }
+            return false;
+        };
         for (const table of [].concat(carve.table, carve['table-continuation'])) {
             for (const [name, entry] of Object.entries(table.inside)) {
                 if (own.test(name)) continue;
                 const rules = [].concat(entry).map((rule) => {
                     const copy = rule instanceof RegExp ? { pattern: rule } : { ...rule };
-                    gateRule(copy, (source, start, end) => crossesCell(source.slice(start, end)));
+                    gateRule(copy, (source, start, end) => crossesCell(source.slice(start, end)) || (name === 'url' && (source.startsWith('[^', start) || leavesLink(source, start, end))));
                     return copy;
                 });
                 table.inside[name] = Array.isArray(entry) ? rules : rules[0];
             }
         }
     }
+    // C2-B-166: a line whose last pipe ends no row is a paragraph.
+    visitRules(Prism.languages.carve, new Set(['table']), (rule) => gateRule(rule, (source, start) => {
+        let line = start;
+        while (line > 0 && !/[\r\n]/.test(source[line - 1])) line--;
+        return !blockScan(source).rows.has(line);
+    }));
+    // The rules inside a heading, a term or a note see their own text only. A `>` there is text (C2-B-024).
+    const passesComment = (source, start, end) => /\n[ \t]*%%(?!%)/.test(source.slice(start, end));
+    visitRules(Object.entries(Prism.languages.carve).filter(([name]) => !carveBlocks.METADATA_RULES.has(name)).flatMap(([, rules]) => rules).map(({ inside }) => ({ inside })), new Set(['math', 'literal', 'raw-inline', 'code']),
+        (rule) => gateRule(rule, passesComment));
     // Every inline set that reads a tag or emphasis reads an unattached block as one atom first.
     {
         const unattached = Prism.languages.carve['attributes-unattached'];
@@ -6449,18 +6595,21 @@ if (Prism?.languages.carve) {
 }
 
 /*
- * C2-B-172, C2-B-173: a `^` cell joins the cell above it in the same table head
- * or body, unless a `<` joined that one to its neighbor. The reader returns the
- * row of the line at `start`, or null. Its `joined` holds the offsets of the `^`
- * marks that join and its `pipes` those that start or end a cell. Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ * C2-B-172 to C2-B-174: a `^` cell joins the cell above it in the same table head, body
+ * or foot, unless a `<` joined that one to its neighbor. The reader returns the
+ * row of the line at `start`, or null. Its `joined` holds the offsets of the marks
+ * that join and its `pipes` those that start or end a cell. `blockScan` gives the rows
+ * of a text and their tables by the line starts. Keep this function identical in prism/carve.js and highlightjs/carve.js.
  */
-function spanRowReader() {
+function spanRowReader(blockScan) {
     const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
     // An unquoted value may hold an opening brace, and it ends at a blank, a quote, a pipe or the closing brace.
     const rowBlock = '\\{(?:"(?:\\\\[^]|[^"\\\\])*"|\'(?:\\\\[^]|[^\'\\\\])*\'|=[^ \\t"\'}|\\\\]*(?=[ \\t"\'}])|[^{}"\'=|])*\\}';
     const marker = '(?:[-*]|\\d+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})[.)]|\\.)(?:' + block + '|(?!' + block + ')\\{[^{}]*\\})?(?= )(?: +\\[[ xX\\-_>\\/!?]\\](?= ))?';
-    const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + marker + ')[ \\t]*)*(?=[|+])');
-    const markers = RegExp(marker, 'g');
+    // A description and a footnote hold rows as an item does.
+    const opener = '(?:' + marker + '|\\[\\^(?:[^\\[\\]\\\\]|\\\\.)+\\]:(?= )|:(?= ))';
+    const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + opener + ')[ \\t]*)*(?=[|+])');
+    const markers = RegExp(opener, 'g');
     const comment = /^\uFEFF?[ \t]*(?:>[ \t]*)*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
     const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + rowBlock + ')*');
     const rowEnd = RegExp('^[ \\t]*(?:' + rowBlock + '[ \\t]*)*(?:%%[^|]*)?$');
@@ -6495,8 +6644,8 @@ function spanRowReader() {
             item: items.at(-1)?.index ?? -1, opensItem: items.length > 0, joined: new Set(), open: [],
         };
     };
-    // The number of head rows that the attribute lines above the table declare (C2-B-186, C2-B-210).
-    const headRows = (text, start, quotes) => {
+    // The attributes on the lines above the table.
+    const attributesAbove = (text, start, quotes) => {
         const runs = [];
         let passed = false;
         for (let end = start; end > 0;) {
@@ -6507,48 +6656,81 @@ function spanRowReader() {
             end = at;
             if (comment.test(line)) continue;
             if (interruptsNone.test(line)) {
-                if (!runs.length) return undefined;
+                if (!runs.length) return [];
                 passed = true;
                 continue;
             }
             const attrs = attributes.exec(line);
             if (passed && attrs) continue;
             if (!attrs || attrs[1].split('>').length !== quotes) {
-                if (!opensBlock.test(line)) return undefined;
+                if (!opensBlock.test(line)) return [];
                 break;
             }
             runs.unshift(line.slice(attrs[1].length + attrs[2].length));
             if (attrs[2]) break;
         }
-        const items = runs.join('').match(/(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s{}"'])+/g) ?? [];
-        const count = /^header-rows(?:=(["']?)(\d*)\1)?$/.exec(items.filter((item) => /^header-rows(?:=|$)/.test(item)).pop() ?? '');
-        return count ? Number(count[2] || 1) : undefined;
+        return runs.join('').match(/(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s{}"'])+/g) ?? [];
+    };
+    const valueOf = (items, key) => items.filter((item) => item === key || item.startsWith(key + '=')).at(-1)?.slice(key.length + 1).replace(/^(["'])(.*)\1$/, '$2');
+    // An empty count is 1 (C2-B-210).
+    const countOf = (value) => (/^\d*$/.test(value ?? 'none') ? Number(value || 1) : undefined);
+    // The rows of each body (C2-B-230), or undefined where a value is invalid.
+    const bodiesOf = (items) => {
+        const [rows, headers, columns] = ['body-rows', 'body-header-rows', 'body-header-cols'].map((key) => valueOf(items, key)?.split(',').map((entry) => entry.trim()));
+        if (!rows || (rows.length === 1 && rows[0] === '')) return rows && !headers?.join('') && !columns?.join('') ? [] : undefined;
+        if (![...rows, ...(headers ?? [])].every((entry) => /^\d+$/.test(entry)) || !(columns ?? []).every((entry) => /^\d*$/.test(entry))) return undefined;
+        if ([headers, columns].some((list) => list && list.length !== rows.length)) return undefined;
+        return rows.map((count, i) => Number(count) + Number(headers?.[i] ?? 0));
+    };
+    const tableAt = (text, start, items) => {
+        const { rows, tables } = blockScan(text);
+        const size = tables.get(start)?.filter((line) => text[rows.get(line)] !== '+').length ?? 0;
+        const footRows = countOf(valueOf(items, 'footer-rows')) ?? 0;
+        return { headRows: countOf(valueOf(items, 'header-rows')), footRows, foot: size - footRows, bodies: bodiesOf(items), ends: null };
+    };
+    // The group of a row below the head: the foot, or the number of its body.
+    const groupBelowHead = (table, index) => {
+        if (!table.ends) {
+            // This row is the first below the head. Bodies that do not fill the rows up to the foot count as one.
+            let end = index;
+            const ends = (table.bodies ?? []).map((count) => (end += count));
+            table.ends = end === Math.max(index, table.foot) ? ends : [];
+        }
+        if (index >= table.foot) return 'foot';
+        return table.ends.filter((end) => end <= index).length;
     };
     const join = (row, above, text, start) => {
         if (above && (above.text || row.opensItem || row.quotes !== above.quotes || row.first <= above.item)) above = null;
         if (above) row.item = above.item;
         if (row.continues) {
             // Without a row above it the line is paragraph text.
-            row.text = !above;
-            row.head = above?.head;
+            row.text ||= !above;
+            row.group = above?.group;
             row.index = above?.index ?? 0;
-            row.headRows = above?.headRows;
+            row.table = above?.table;
             // Shared with the row above, as a copy per line would grow with the square of the table.
             row.open = above?.open ?? [];
             row.cells.forEach((cell, i) => { row.open[i] ??= true; });
             return;
         }
         row.index = above ? above.index + 1 : 0;
-        row.headRows = above ? above.headRows : row.opensItem ? undefined : headRows(text, start, row.quotes);
+        row.table = above ? above.table : tableAt(text, start, row.opensItem ? [] : attributesAbove(text, start, row.quotes));
         // A mark that joins adds no cell to the row (C2-B-174).
         const joins = ({ content }, i) => (content === '^' && above?.open[i]) || (content === '<' && i > 0);
-        row.head = row.headRows === undefined
-            ? (!above || above.head) && row.cells.some((cell) => cell.header) && row.cells.every((cell, i) => cell.header || joins(cell, i))
-            : row.index < row.headRows;
+        const { headRows, foot, footRows, bodies } = row.table;
+        const inHead = headRows === undefined
+            ? (!above || above.group === 'head') && row.cells.some((cell) => cell.header) && row.cells.every((cell, i) => cell.header || joins(cell, i))
+                // C2-B-187: without a body the head ends above the foot.
+                && !(bodies?.length === 0 && footRows > 0 && foot >= 0 && row.index >= foot)
+            : row.index < headRows;
+        row.group = inHead ? 'head' : groupBelowHead(row.table, row.index);
         row.cells.forEach(({ content, at }, i) => {
             row.open[i] = true;
-            if (content === '^' && above?.open[i] && above.head === row.head) row.joined.add(at);
-            else if (content === '<' && i > 0 && !row.joined.has(row.cells[i - 1].at)) row.open[i - 1] = row.open[i] = false;
+            if (content === '^' && above?.open[i] && above.group === row.group) row.joined.add(at);
+            else if (content === '<' && i > 0 && !(row.cells[i - 1].content === '^' && row.joined.has(row.cells[i - 1].at))) {
+                row.joined.add(at);
+                row.open[i - 1] = row.open[i] = false;
+            }
         });
     };
     let source;
@@ -6569,7 +6751,10 @@ function spanRowReader() {
             while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end++;
             const line = text.slice(at, end);
             const read = readRow(line, at);
-            if (read) pending.push([at, read]);
+            if (read) {
+                read.text = !blockScan(text).rows.has(at);
+                pending.push([at, read]);
+            }
             if (at === 0 || read?.opensItem || (!read && !(pending.length && comment.test(line)))) break;
             at -= text[at - 1] === '\n' && text[at - 2] === '\r' ? 2 : 1;
             while (at > 0 && text[at - 1] !== '\n' && text[at - 1] !== '\r') at--;
@@ -6585,10 +6770,10 @@ function spanRowReader() {
 
 if (Prism?.languages.carve) {
     const carve = Prism.languages.carve;
-    const readSpanRow = spanRowReader();
+    const readSpanRow = spanRowReader(carveBlocks.blockScan);
     // The rules see one row at a time, so the marks that join nothing are read with the whole document.
     Prism.hooks.add('after-tokenize', (env) => {
-        if (env.grammar !== carve || !/\^[ \t]*\|/.test(env.code)) return;
+        if (env.grammar !== carve || !/[<^][ \t]*\|/.test(env.code)) return;
         let offset = 0;
         let start = 0;
         const visit = (tokens) => tokens.forEach((token, i) => {
@@ -6601,13 +6786,76 @@ if (Prism?.languages.carve) {
                 visit([text]);
                 return;
             }
-            if (token.type === 'table-span' && text.endsWith('^') && !(readSpanRow(env.code, start)?.joined.has(offset + text.length - 1))) tokens[i] = text;
+            if (token.type === 'table-span' && !(readSpanRow(env.code, start)?.joined.has(offset + text.length - 1))) tokens[i] = text;
             const lineEnd = Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r'));
             offset += text.length;
             if (lineEnd !== -1) start = offset - text.length + lineEnd + 1;
         });
         visit(env.tokens);
     });
+}
+
+// A row on the line of a list, description or quote marker (C2-B-166), read from its first pipe as one at the start of a line is.
+if (Prism?.languages.carve) {
+    const { carve } = Prism.languages;
+    const { table } = carve;
+    const { blockScan, firstAtOrAfter } = carveBlocks;
+    const row = RegExp(table.pattern.source.replace(/^.*?(?=\\\|)/, ''), 'my');
+    // The offsets of the first pipes behind a prefix that `prefix` accepts.
+    const rowsBehind = (prefix, inEntry) => {
+        const memo = { source: null, entry: null, pipes: [] };
+        return (source) => {
+            // The token of an entry is read with the text around it.
+            const entry = inEntry && carveBlocks.lastEntry?.text === source ? carveBlocks.lastEntry : null;
+            if (memo.source === source && memo.entry === entry) return memo.pipes;
+            const whole = entry ? entry.source : source;
+            const base = entry ? entry.base : 0;
+            const { rows, marks } = source.includes('|') ? blockScan(whole) : { rows: [] };
+            // A `>` in a task box or an attribute value is no quote marker.
+            const prefixOf = (start, pipe) => whole.slice(start, pipe).replace(/>/g, (mark, at) => (marks.has(start + at) ? mark : '_'));
+            const pipes = [...rows].filter(([start, pipe]) => pipe >= base && pipe < base + source.length && prefix.test(prefixOf(start, pipe))).map(([, pipe]) => pipe - base);
+            return Object.assign(memo, { source, entry, pipes }).pipes;
+        };
+    };
+    const rowRule = (prefix, inEntry = false) => {
+        const pipesOf = rowsBehind(prefix, inEntry);
+        const pattern = /(?:)/g;
+        pattern.readsEntry = inEntry;
+        pattern.exec = function (source) {
+            const pipes = pipesOf(source);
+            for (let n = firstAtOrAfter(pipes, this.lastIndex); n < pipes.length; n++) {
+                row.lastIndex = pipes[n];
+                const match = row.exec(source);
+                if (match) {
+                    this.lastIndex = row.lastIndex;
+                    return match;
+                }
+            }
+            this.lastIndex = 0;
+            return null;
+        };
+        return { ...table, pattern };
+    };
+    const rules = [table, rowRule(/^[^>]*(?:[^\uFEFF \t|+>:][ \t]+|\]:[ \t]+)$/)];
+    const behindQuote = rowRule(/>/);
+    const inDescription = rowRule(/:[ \t]+(?:[^>]*[ \t])?$/, true);
+    const seen = new Set();
+    const visit = (set) => {
+        if (!set || typeof set !== 'object' || seen.has(set)) return;
+        seen.add(set);
+        for (const [name, entry] of Object.entries(set)) {
+            if (!carveBlocks.METADATA_RULES.has(name)) [].concat(entry).forEach((rule) => visit(rule?.inside));
+        }
+        if (set.table === table) set.table = rules;
+        else if (set.table?.lookbehind) set.table = [set.table, behindQuote];
+        else if ('definition-term' in set && !('table' in set)) {
+            const entries = Object.entries(set);
+            entries.splice(entries.findIndex(([key]) => key === 'definition-term') + 1, 0, ['table', inDescription]);
+            for (const key of Object.keys(set)) delete set[key];
+            Object.assign(set, Object.fromEntries(entries));
+        }
+    };
+    visit(carve);
 }
 
 // The span that starts first is the code span, whatever the length of its run. As two rules,
@@ -6659,8 +6907,10 @@ if (Prism?.languages.carve) {
         const texts = [];
         lists.push(texts);
         const foundIn = (source) => {
-            const at = texts.findIndex((text) => text.source === source);
-            const text = at === -1 ? { source, from: [], at: [], matches: [], none: Infinity } : texts[at];
+            // Two entries of one text may stand in different containers.
+            const entry = pattern.readsEntry ? carveBlocks.lastEntry : null;
+            const at = texts.findIndex((text) => text.entry === entry && text.source === source);
+            const text = at === -1 ? { source, entry, from: [], at: [], matches: [], none: Infinity } : texts[at];
             if (at !== 0) {
                 if (at !== -1) texts.splice(at, 1);
                 texts.unshift(text);
@@ -6686,6 +6936,7 @@ if (Prism?.languages.carve) {
             }
             let n = carveBlocks.firstAtOrAfter(text.at, from);
             if (!(text.from[n] <= from)) {
+                const { lastEntry, quoted } = carveBlocks;
                 inner.lastIndex = from;
                 const match = inner.exec(source);
                 if (!match) {
@@ -6694,14 +6945,18 @@ if (Prism?.languages.carve) {
                     return null;
                 }
                 n = carveBlocks.firstAtOrAfter(text.at, match.index);
-                const { lastEntry, quoted } = carveBlocks;
+                // Only what the rule itself set, not what another entry left there.
+                const read = {
+                    ...(carveBlocks.lastEntry !== lastEntry && { lastEntry: carveBlocks.lastEntry }),
+                    ...(carveBlocks.quoted !== quoted && { quoted: carveBlocks.quoted }),
+                };
                 text.from.splice(n, text.at[n] === match.index ? 1 : 0, from);
-                text.matches.splice(n, text.at[n] === match.index ? 1 : 0, { match, end: inner.lastIndex, lastEntry, quoted });
+                text.matches.splice(n, text.at[n] === match.index ? 1 : 0, { match, end: inner.lastIndex, read });
                 if (text.at[n] !== match.index) text.at.splice(n, 0, match.index);
             }
-            const { match, end, lastEntry, quoted } = text.matches[n];
+            const { match, end, read } = text.matches[n];
             // What the rules inside the match read, and a copy, because Prism writes to it.
-            Object.assign(carveBlocks, { lastEntry, quoted });
+            Object.assign(carveBlocks, read);
             this.lastIndex = end;
             return Object.assign([...match], { index: match.index, input: source });
         };

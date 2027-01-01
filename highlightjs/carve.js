@@ -233,18 +233,21 @@ function crlfLineEnds(grammar) {
 }
 
 /*
- * C2-B-172, C2-B-173: a `^` cell joins the cell above it in the same table head
- * or body, unless a `<` joined that one to its neighbor. The reader returns the
- * row of the line at `start`, or null. Its `joined` holds the offsets of the `^`
- * marks that join and its `pipes` those that start or end a cell. Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ * C2-B-172 to C2-B-174: a `^` cell joins the cell above it in the same table head, body
+ * or foot, unless a `<` joined that one to its neighbor. The reader returns the
+ * row of the line at `start`, or null. Its `joined` holds the offsets of the marks
+ * that join and its `pipes` those that start or end a cell. `blockScan` gives the rows
+ * of a text and their tables by the line starts. Keep this function identical in prism/carve.js and highlightjs/carve.js.
  */
-function spanRowReader() {
+function spanRowReader(blockScan) {
     const block = '\\{(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^{}"\'])*\\}';
     // An unquoted value may hold an opening brace, and it ends at a blank, a quote, a pipe or the closing brace.
     const rowBlock = '\\{(?:"(?:\\\\[^]|[^"\\\\])*"|\'(?:\\\\[^]|[^\'\\\\])*\'|=[^ \\t"\'}|\\\\]*(?=[ \\t"\'}])|[^{}"\'=|])*\\}';
     const marker = '(?:[-*]|\\d+[.)]|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})[.)]|\\.)(?:' + block + '|(?!' + block + ')\\{[^{}]*\\})?(?= )(?: +\\[[ xX\\-_>\\/!?]\\](?= ))?';
-    const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + marker + ')[ \\t]*)*(?=[|+])');
-    const markers = RegExp(marker, 'g');
+    // A description and a footnote hold rows as an item does.
+    const opener = '(?:' + marker + '|\\[\\^(?:[^\\[\\]\\\\]|\\\\.)+\\]:(?= )|:(?= ))';
+    const rowPrefix = RegExp('^\\uFEFF?[ \\t]*(?:(?:>|' + opener + ')[ \\t]*)*(?=[|+])');
+    const markers = RegExp(opener, 'g');
     const comment = /^\uFEFF?[ \t]*(?:>[ \t]*)*%%(?!%)(?![ \t]*#(?:region|endregion)\b)/;
     const cellHead = RegExp('^(=(?=[ \\t{|<>?~]|$))?(?:' + rowBlock + ')*');
     const rowEnd = RegExp('^[ \\t]*(?:' + rowBlock + '[ \\t]*)*(?:%%[^|]*)?$');
@@ -279,8 +282,8 @@ function spanRowReader() {
             item: items.at(-1)?.index ?? -1, opensItem: items.length > 0, joined: new Set(), open: [],
         };
     };
-    // The number of head rows that the attribute lines above the table declare (C2-B-186, C2-B-210).
-    const headRows = (text, start, quotes) => {
+    // The attributes on the lines above the table.
+    const attributesAbove = (text, start, quotes) => {
         const runs = [];
         let passed = false;
         for (let end = start; end > 0;) {
@@ -291,48 +294,81 @@ function spanRowReader() {
             end = at;
             if (comment.test(line)) continue;
             if (interruptsNone.test(line)) {
-                if (!runs.length) return undefined;
+                if (!runs.length) return [];
                 passed = true;
                 continue;
             }
             const attrs = attributes.exec(line);
             if (passed && attrs) continue;
             if (!attrs || attrs[1].split('>').length !== quotes) {
-                if (!opensBlock.test(line)) return undefined;
+                if (!opensBlock.test(line)) return [];
                 break;
             }
             runs.unshift(line.slice(attrs[1].length + attrs[2].length));
             if (attrs[2]) break;
         }
-        const items = runs.join('').match(/(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s{}"'])+/g) ?? [];
-        const count = /^header-rows(?:=(["']?)(\d*)\1)?$/.exec(items.filter((item) => /^header-rows(?:=|$)/.test(item)).pop() ?? '');
-        return count ? Number(count[2] || 1) : undefined;
+        return runs.join('').match(/(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s{}"'])+/g) ?? [];
+    };
+    const valueOf = (items, key) => items.filter((item) => item === key || item.startsWith(key + '=')).at(-1)?.slice(key.length + 1).replace(/^(["'])(.*)\1$/, '$2');
+    // An empty count is 1 (C2-B-210).
+    const countOf = (value) => (/^\d*$/.test(value ?? 'none') ? Number(value || 1) : undefined);
+    // The rows of each body (C2-B-230), or undefined where a value is invalid.
+    const bodiesOf = (items) => {
+        const [rows, headers, columns] = ['body-rows', 'body-header-rows', 'body-header-cols'].map((key) => valueOf(items, key)?.split(',').map((entry) => entry.trim()));
+        if (!rows || (rows.length === 1 && rows[0] === '')) return rows && !headers?.join('') && !columns?.join('') ? [] : undefined;
+        if (![...rows, ...(headers ?? [])].every((entry) => /^\d+$/.test(entry)) || !(columns ?? []).every((entry) => /^\d*$/.test(entry))) return undefined;
+        if ([headers, columns].some((list) => list && list.length !== rows.length)) return undefined;
+        return rows.map((count, i) => Number(count) + Number(headers?.[i] ?? 0));
+    };
+    const tableAt = (text, start, items) => {
+        const { rows, tables } = blockScan(text);
+        const size = tables.get(start)?.filter((line) => text[rows.get(line)] !== '+').length ?? 0;
+        const footRows = countOf(valueOf(items, 'footer-rows')) ?? 0;
+        return { headRows: countOf(valueOf(items, 'header-rows')), footRows, foot: size - footRows, bodies: bodiesOf(items), ends: null };
+    };
+    // The group of a row below the head: the foot, or the number of its body.
+    const groupBelowHead = (table, index) => {
+        if (!table.ends) {
+            // This row is the first below the head. Bodies that do not fill the rows up to the foot count as one.
+            let end = index;
+            const ends = (table.bodies ?? []).map((count) => (end += count));
+            table.ends = end === Math.max(index, table.foot) ? ends : [];
+        }
+        if (index >= table.foot) return 'foot';
+        return table.ends.filter((end) => end <= index).length;
     };
     const join = (row, above, text, start) => {
         if (above && (above.text || row.opensItem || row.quotes !== above.quotes || row.first <= above.item)) above = null;
         if (above) row.item = above.item;
         if (row.continues) {
             // Without a row above it the line is paragraph text.
-            row.text = !above;
-            row.head = above?.head;
+            row.text ||= !above;
+            row.group = above?.group;
             row.index = above?.index ?? 0;
-            row.headRows = above?.headRows;
+            row.table = above?.table;
             // Shared with the row above, as a copy per line would grow with the square of the table.
             row.open = above?.open ?? [];
             row.cells.forEach((cell, i) => { row.open[i] ??= true; });
             return;
         }
         row.index = above ? above.index + 1 : 0;
-        row.headRows = above ? above.headRows : row.opensItem ? undefined : headRows(text, start, row.quotes);
+        row.table = above ? above.table : tableAt(text, start, row.opensItem ? [] : attributesAbove(text, start, row.quotes));
         // A mark that joins adds no cell to the row (C2-B-174).
         const joins = ({ content }, i) => (content === '^' && above?.open[i]) || (content === '<' && i > 0);
-        row.head = row.headRows === undefined
-            ? (!above || above.head) && row.cells.some((cell) => cell.header) && row.cells.every((cell, i) => cell.header || joins(cell, i))
-            : row.index < row.headRows;
+        const { headRows, foot, footRows, bodies } = row.table;
+        const inHead = headRows === undefined
+            ? (!above || above.group === 'head') && row.cells.some((cell) => cell.header) && row.cells.every((cell, i) => cell.header || joins(cell, i))
+                // C2-B-187: without a body the head ends above the foot.
+                && !(bodies?.length === 0 && footRows > 0 && foot >= 0 && row.index >= foot)
+            : row.index < headRows;
+        row.group = inHead ? 'head' : groupBelowHead(row.table, row.index);
         row.cells.forEach(({ content, at }, i) => {
             row.open[i] = true;
-            if (content === '^' && above?.open[i] && above.head === row.head) row.joined.add(at);
-            else if (content === '<' && i > 0 && !row.joined.has(row.cells[i - 1].at)) row.open[i - 1] = row.open[i] = false;
+            if (content === '^' && above?.open[i] && above.group === row.group) row.joined.add(at);
+            else if (content === '<' && i > 0 && !(row.cells[i - 1].content === '^' && row.joined.has(row.cells[i - 1].at))) {
+                row.joined.add(at);
+                row.open[i - 1] = row.open[i] = false;
+            }
         });
     };
     let source;
@@ -353,7 +389,10 @@ function spanRowReader() {
             while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end++;
             const line = text.slice(at, end);
             const read = readRow(line, at);
-            if (read) pending.push([at, read]);
+            if (read) {
+                read.text = !blockScan(text).rows.has(at);
+                pending.push([at, read]);
+            }
             if (at === 0 || read?.opensItem || (!read && !(pending.length && comment.test(line)))) break;
             at -= text[at - 1] === '\n' && text[at - 2] === '\r' ? 2 : 1;
             while (at > 0 && text[at - 1] !== '\n' && text[at - 1] !== '\r') at--;
@@ -692,17 +731,45 @@ function isolateResumeMatchers(mode) {
 /*
  * Keep this function identical in prism/carve.js and highlightjs/carve.js.
  *
+ * Whether the `{` at an offset opens no attribute block. The parts of a block end at blanks, so
+ * the openers inside a block that fails fail for the same reason: one read answers for all of them.
+ */
+function brokenBlockReader(item) {
+    const block = RegExp('\\{[ \\t]*' + item + '(?:[ \\t]+' + item + ')*[ \\t]*\\}', 'y');
+    // A block up to its first quoted value or bad part. A quoted value may hold a block, and the
+    // last opener before a quote may own it.
+    const run = '[^\\s"\'\\\\|}]';
+    const key = '[A-Za-z_][\\w-]*=';
+    const read = RegExp('\\{[ \\t]*(?:(?!' + key + '["\'])' + item + '[ \\t]+)*(?:' + key + '(?:' + run + '+(?=[^\\S \\t]|[\\\\|]|$)|(?=' + run + '*["\'])' + run + '*(?=\\{)))?', 'y');
+    let broken = { source: null, from: 0, to: 0 };
+    return (source, at) => {
+        if (source === broken.source && at >= broken.from && at < broken.to) return true;
+        block.lastIndex = at;
+        if (block.test(source)) return false;
+        read.lastIndex = at;
+        read.test(source);
+        broken = { source, from: at, to: read.lastIndex };
+        return true;
+    };
+}
+
+/*
+ * Keep this function identical in prism/carve.js and highlightjs/carve.js.
+ *
  * WHICH LIST MARKERS OPEN AN ITEM, AND WHERE EACH FENCE ENDS. Both turn on every open
  * container above it, so the document is read once, forward, with a container stack as in the
  * engine's block pass (C2-B-008 to C2-B-058, C2-B-240 to C2-B-252). The result holds the offset
  * of each marker that opens an item, of its attribute block and of its task box.
  */
-function blockScanner(attributeBlock, isIncludeLine) {
+function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     const ATTRIBUTES = '(?:' + attributeBlock + ')*';
     const CONTENT = '(?=[ \\t]*[^ \\t])';
     const LABEL = '(?=[^\\]]*[^ \\t\\]])(?:[^\\[\\]\\\\]|\\\\.)*\\]: ';
     const TITLE = '(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\')';
-    const shape = (source) => new RegExp(source, 'y');
+    // U+2028 is a character of its line.
+    const shape = (source) => new RegExp(source, 'sy');
+    const ATTRIBUTE_BLOCK = shape(attributeBlock);
+    const isBrokenBlock = brokenBlockReader(attributePart);
     const BULLET = shape('([-*])(' + ATTRIBUTES + ') ' + CONTENT);
     const ORDERED = shape('([0-9]{1,9}|[A-Za-z]'
         + '|(?=[ivxlcdm]{2,9}[.)])m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})'
@@ -721,6 +788,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const BREAK = shape('\\*{3,}[ \\t]*$');
     const LINE_COMMENT = shape('%%(?!%)');
     const REGION_MARKER = shape('%%[ \\t]*#(?:region|endregion)(?![A-Za-z0-9_-])');
+    const INDENTED_REGION_MARKER = shape('[ \\t]*' + REGION_MARKER.source);
     const CAPTION = shape('\\^ ' + CONTENT);
     const FOOTNOTE = shape('\\[\\^' + LABEL + CONTENT);
     const ABBREVIATION = shape('\\*\\[[A-Za-z0-9]+\\]: ' + CONTENT);
@@ -741,7 +809,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const IMAGE_REFERENCE = shape('\\[[^\\]]*\\]');
     const IMAGE_TITLE = shape(' ' + TITLE + ' *\\)');
     const INCLUDE_PATH = /^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/;
-    const QUOTED_VALUES = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
+    // An unquoted value may hold an apostrophe, so a quoted one starts right behind its `:`.
+    const QUOTED_VALUES = /(@[A-Za-z_][\w-]*:)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/g;
     const DISPLAY_MATH = shape('\\$\\$(`+)(?!`)(?:(?!\\1).)+\\1' + ATTRIBUTES + '[ \\t]*$');
     const ROW_TAIL = shape('( ?' + attributeBlock + ATTRIBUTES + ')?(?:[ \\t]+%%.*|[ \\t]*)$');
     const PLUS_ONLY = shape('\\+[ \\t]*$');
@@ -758,8 +827,14 @@ function blockScanner(attributeBlock, isIncludeLine) {
             this.marks = new Set();
             this.fences = [];
             this.textLines = new Set();
+            // The comment lines among them: no code span reaches over one.
+            this.comments = new Set();
             this.definitions = new Set();
             this.headings = [];
+            // The line starts of the table rows, each with the offset of its first pipe.
+            this.rows = new Map();
+            // The same line starts, each with those of all rows of its table.
+            this.tables = new Map();
             this.stack = [{ kind: 'document', column: 0, content: 0, style: '' }];
             // The open paragraph, label, fence, table or definition.
             this.leaf = null;
@@ -813,7 +888,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 else this.scanLine(this.matchLine(from));
             }
             this.dropAttributes();
-            return { marks: this.marks, fences: this.fences, textLines: this.textLines, definitions: this.definitions, headings: this.headings };
+            return { marks: this.marks, fences: this.fences, textLines: this.textLines, comments: this.comments, definitions: this.definitions, headings: this.headings, rows: this.rows, tables: this.tables };
         }
 
         // How many stack entries the line carries (C2-B-008, C2-B-025).
@@ -894,7 +969,10 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 this.closeUnowned(matched);
                 this.captionDepth = -1;
                 this.blanks = 0;
-            } else if (this.leaf) this.textLines.add(this.start);
+            } else if (this.leaf) {
+                this.textLines.add(this.start);
+                this.comments.add(this.start);
+            }
             return true;
         }
         // C2-B-083, C2-B-084: indented lines below a definition may continue it.
@@ -920,10 +998,19 @@ function blockScanner(attributeBlock, isIncludeLine) {
             return false;
         }
 
+        addRow({ lines }) {
+            this.rows.set(this.start, this.start + this.pos);
+            this.tables.set(this.start, lines);
+            lines.push(this.start);
+        }
         // Whether the open fence or table takes the line.
         bodyLine(matched) {
             const owned = matched === this.stack.length;
-            if (this.leaf.kind === 'table') return !this.atEnd() && owned && this.isRow();
+            if (this.leaf.kind === 'table') {
+                if (this.atEnd() || !owned || !this.isRow()) return false;
+                this.addRow(this.leaf);
+                return true;
+            }
             if (owned || this.closesComment()) {
                 this.fencedLine();
                 return true;
@@ -1138,7 +1225,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // The offset behind the bracket that closes the one at `from`, or -1.
         labelEnd(from) {
             const lastRuns = this.lastRuns(this.line);
-            const parts = /\\.?|`+|[[\]]/g;
+            const parts = /\\.?|`+|\{[%#]?|[[\]]/g;
+            const ends = {};
             parts.lastIndex = from;
             let depth = 0;
             let code = 0;
@@ -1149,6 +1237,15 @@ function blockScanner(attributeBlock, isIncludeLine) {
                     else if (lastRuns.get(found.length) > part.index) code = found.length;
                 } else if (code > 0) {
                     if (found.length > 1) parts.lastIndex--;
+                } else if (found[0] === '{' && !isBrokenBlock(this.line, part.index) && this.test(ATTRIBUTE_BLOCK, part.index)) {
+                    // C2-I-043: a valid attribute block comes first, and what it holds is no bracket or comment.
+                    parts.lastIndex = ATTRIBUTE_BLOCK.lastIndex;
+                } else if (found[0] === '{') {
+                    if (found.length === 1) continue;
+                    // A bracket in a braced comment is none (C2-I-025).
+                    const closer = found[1] + '}';
+                    ends[closer] ??= this.line.lastIndexOf(closer);
+                    if (ends[closer] >= parts.lastIndex) parts.lastIndex = this.line.indexOf(closer, parts.lastIndex) + 2;
                 } else if (found === '[') depth++;
                 else if (found === ']' && --depth === 0) return part.index + 1;
             }
@@ -1286,7 +1383,11 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 if (this.top().kind !== 'descriptions') this.stack.push({ kind: 'descriptions', column, content: 0 });
                 return { kind: 'term', column };
             }
-            if (this.closesRow('|')) return { kind: 'table' };
+            if (this.closesRow('|')) {
+                const table = { kind: 'table', lines: [] };
+                this.addRow(table);
+                return table;
+            }
             if (this.test(ATTRIBUTE_LINE)) {
                 this.attributesDepth = this.stack.length;
                 this.idAbove ||= this.test(ID_IN_ATTRIBUTES) !== null;
@@ -1312,7 +1413,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             const rest = this.line.slice(this.pos);
             if (!rest.startsWith('{{ ') || !isIncludeLine(rest)) return false;
             // C2-B-147: a code include takes a caption.
-            if (/@code(?![\w-])/.test(rest.replace(INCLUDE_PATH, '').replace(QUOTED_VALUES, ''))) this.captionDepth = this.stack.length;
+            if (/@code(?![\w-])/.test(rest.replace(INCLUDE_PATH, '').replace(QUOTED_VALUES, '$1'))) this.captionDepth = this.stack.length;
             return true;
         }
         // C2-B-125, C2-B-126.
@@ -1339,7 +1440,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
                 const matched = this.matchLine();
                 // C2-B-243: a comment line at any indent stands between the two.
                 const isComment = this.test(/[ \t]*%%(?!%)/y, 0) !== null;
-                if (isComment && !behindMarker && !this.test(REGION_MARKER, 0)) continue;
+                if (isComment && !behindMarker && !this.test(INDENTED_REGION_MARKER, 0)) continue;
                 if (isComment || /^[ \t]/.test(this.line) || this.line === '') break;
                 const item = this.stack.length - 1;
                 attaches = !behindMarker || !(this.test(ATTRIBUTE_LINE, 0) || (matched === item && this.continuesList(this.stack[item - 1])));
@@ -1588,6 +1689,27 @@ function blockScanner(attributeBlock, isIncludeLine) {
     // A valid block glued to no host is one literal atom (C2-I-035, C2-I-036).
     const ATTRIBUTE_UNATTACHED = {
         begin: new RegExp('(?<!(?<!\\\\)(?:\\\\\\\\){0,32}\\\\)\\{[ \\t]*' + STRICT_ATTR_ITEM + '(?:[ \\t]+' + STRICT_ATTR_ITEM + ')*[ \\t]*\\}'),
+        relevance: 0,
+    };
+    const isBrokenBlock = brokenBlockReader(STRICT_ATTR_ITEM);
+    // `{_` and `{#` may open an underline or a comment, but only with a closer in the paragraph.
+    // One search answers for every opener up to what it found.
+    const closers = { '_': { find: /\n[ \t]*\r?\n|_\}/g }, '#': { find: /\n[ \t]*\r?\n|#\}/g } };
+    const mayBeSpan = (source, at) => {
+        const closer = closers[source[at + 1]];
+        if (!closer) return false;
+        if (source !== closer.source || at < closer.from || at >= closer.to) {
+            closer.find.lastIndex = at;
+            const found = closer.find.exec(source);
+            Object.assign(closer, { source, from: at, to: found ? found.index : source.length, closes: Boolean(found?.[0].endsWith('}')) });
+        }
+        return closer.closes;
+    };
+    const BROKEN_BLOCK = {
+        begin: /\{(?=[ \t]*[A-Za-z:._#])/,
+        'on:begin': (m, resp) => {
+            if (m.input[m.index - 1] === '\\' || mayBeSpan(m.input, m.index) || !isBrokenBlock(m.input, m.index)) resp.ignoreMatch();
+        },
         relevance: 0,
     };
     // A LIST MARKER MAY BE GLUED TO AN ATTRIBUTE BLOCK (`-{#x} item`), so the
@@ -2458,6 +2580,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
      * fence by matching a prefix of itself: with a 2-wide fence, a 4-backtick
      * run inside the span is content, not a closer.
      */
+    let lastCode = { source: null, end: -1 };
     function verbatimFence({ className, sigil = '', relevance = 0 }) {
         const RUN = '(?<!`)`+(?!`)';
         return {
@@ -2467,6 +2590,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             end: new RegExp(RUN),
             'on:end': (m, resp) => {
                 if (widthOf(m[0]) !== resp.data._fenceWidth) resp.ignoreMatch();
+                else if (!sigil) lastCode = { source: m.input, end: m.index + m[0].length };
             },
             relevance,
         };
@@ -2483,8 +2607,18 @@ function blockScanner(attributeBlock, isIncludeLine) {
     // concatenates every sibling mode's `begin` into one alternation, so
     // group NUMBERS shift with unrelated modes.
     const widthOf = (text) => /`*$(?![^\r\n])/.exec(text)[0].length;
-    // The line break at `at` ends the text, unless the next line goes on with it.
-    const endsText = (input, at) => !blockScan(input).textLines.has(at + 1);
+    // The line break at `at` ends the text, unless the next line goes on with it and is no comment.
+    const endsText = (input, at) => {
+        const { textLines, comments } = blockScan(input);
+        return !textLines.has(at + 1) || comments.has(at + 1);
+    };
+    // Whether the text ends between the two offsets.
+    const leavesText = (input, from, to) => {
+        for (let at = input.indexOf('\n', from); at !== -1 && at < to; at = input.indexOf('\n', at + 1)) {
+            if (endsText(input, at)) return true;
+        }
+        return false;
+    };
     const endsLine = () => true;
     // A table cell's content ends at its row, unless a continuation row follows.
     const TABLE_ROW_END = /\n(?![ \t]*\+(?:\\.|[^\\\n])*\|[ \t]*$(?![^\r\n]))/my;
@@ -3126,8 +3260,27 @@ function blockScanner(attributeBlock, isIncludeLine) {
      */
     const QUOTED = '(?<=(?<![^\\r\\n])(?:(?<![\\s\\S])\\uFEFF)?[ \\t]*>(?: >)* )';
     const NO_EMPTY = '(?![ \\t]*$(?![^\\r\\n]))';
+    // Behind the last quote mark, which itself stands behind an item marker. The block scan decides what is a marker.
+    const BEHIND_QUOTE = '(?<!^(?<![^\\r\\n])\\uFEFF?[ \\t>]*)>[ \\t]+';
     BLOCKQUOTE.contains.push(
         ...markersBehindMarker(QUOTED.slice(4, -1) + '[ \\t]*', (m) => !blockScan(m.input).marks.has(m.index)),
+        // The markers of a quote behind other markers, also of a further quote on the line.
+        {
+            begin: RegExp('(?=[-*.\\dA-Za-z])(?<= )(?<=' + BEHIND_QUOTE + ')' + LINE_MARKER + '(?:(?= )|' + GLUED_ATTR_BLOCK + ')' + NO_EMPTY),
+            'on:begin': (m, resp) => {
+                m.rule.scope = 'bullet';
+                if (!blockScan(m.input).marks.has(m.index)) resp.ignoreMatch();
+            },
+            relevance: 0,
+        },
+        // What is no marker may open a span.
+        ...markersBehindMarker(BEHIND_QUOTE, () => false).map((mode) => ({
+            ...mode,
+            'on:begin': (m, resp) => {
+                mode['on:begin'](m);
+                if (!blockScan(m.input).marks.has(m.index)) resp.ignoreMatch();
+            },
+        })),
         {
             className: 'section',
             begin: RegExp('(?=[#=])' + QUOTED.slice(0, -1) + '[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?)(?:#{1,6}|={1,6})(?= )' + NO_EMPTY),
@@ -3675,7 +3828,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         if (definition !== -1) return 'boundary';
         return kind === 'note' ? 'text' : kind;
     };
-    const blockScan = blockScanner(ATTRIBUTE_BLOCKS, (line) => shared.isInclude(line));
+    const blockScan = blockScanner(ATTRIBUTE_BLOCKS, ATTRIBUTE_PART, (line) => shared.isInclude(line));
     shared.blockScan = blockScan;
     // Whether the line goes on with the text above it, or its marker opens no item.
     const markerIsParagraphText = (m) => {
@@ -4426,6 +4579,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // A bare fence under a `.diff` attribute line.
         ...(key === 'diff' ? ['^(?<![^\\r\\n])[ \\t]*\\{[^{}\\n]*\\.diff(?![\\w-])[^{}\\n]*\\}[ \\t]*\\r?\\n[ \\t]*(?:`{3,}|~{3,})[ \\t]*'] : []),
     ].join('|');
+    // Only the bundled `csv` and `tsv` have it.
+    const HEADER_ROWS = Symbol.for('carve-grammars.headerRows');
     // The header row count of the table fence whose opener line ends at `offset`,
     // or undefined where the default stands (C2-B-209).
     const TABLE_ATTRS_AT_END = new RegExp('(?:^|[^{}])(' + OPENER_ATTR_RUN + ')[ \\t]*$');
@@ -4470,7 +4625,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             'on:begin': (m) => {
                 const language = hljs?.getLanguage?.(subLanguage);
                 // Only the grammar in delimited.js has the field; one of the application's own is left alone.
-                if (language && 'headerRows' in language) language.headerRows = headerRows(m.input, m.index);
+                if (language && HEADER_ROWS in language) language[HEADER_ROWS] = headerRows(m.input, m.index);
             },
         } : {}),
     });
@@ -4913,6 +5068,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // `{%` is text, so it cannot swallow an enclosing closer
         // (carve-grammars#461). Tempered like CRITIC_COMMENT's guard.
         begin: /\{%(?=(?:[^%\n]|%(?!\})|\n(?![ \t\r]*\n)){0,4096}%\})/,
+        'on:begin': (m, resp) => { if (leavesText(m.input, m.index, m.input.indexOf('%}', m.index + 2))) resp.ignoreMatch(); },
         end: /%\}/,
         relevance: 5,
     };
@@ -5086,6 +5242,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // the first one and `end` cannot overshoot it, and the scan stays
         // bounded at the 4096 carve-grammars#300 gave it.
         begin: /\{#(?!#\})(?=(?:[^#\n]|#(?!\})|\n(?![ \t\r]*\n)){0,4096}#\})(?:(?<![^\s\w"'][{]#)|(?![^}\n]{0,4096}(?<!#)[}]))(?=(?:[^#\n]|#(?!\})|\n(?![ \t\r]*\n)){0,4096}#\})/,
+        'on:begin': (m, resp) => { if (leavesText(m.input, m.index, m.input.indexOf('#}', m.index + 2))) resp.ignoreMatch(); },
         end: /#\}/,
         relevance: 5,
     };
@@ -5182,10 +5339,9 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const CELL_BLOCKS = '(?:\\{(?![ \\t]*\\})(?:[<>~][\\^~v]?|\\?[\\^~v])?(?:[ \\t]*' + CELL_ITEMS + ')?[ \\t]*\\}(?:\\{[ \\t]*' + CELL_ITEMS + '[ \\t]*\\})*)?';
     const ROW_START = /^(?<![^\r\n])(?:(?<![\s\S])\uFEFF)?[ \t]*/.source;
     const ROW_REST = /(?:\\.|[^\\\n])*\|/.source + ROW_END;
-    // A row on a quote line or a list marker line, whose prefix belongs to the modes before it.
-    const ROW_IN_QUOTE = '(?=\\|)(?<=' + QUOTE_MARKER_BEFORE_FENCE + '[ \\t]*(?:' + MARKER_LINE_PREFIX + ')?)';
-    const ROW_ON_MARKER_LINE = '(?=\\|)(?<=' + LIST_MARKER_BEFORE_BLOCK + ')';
-    const readSpanRow = spanRowReader();
+    // A row behind the markers of a quote, an item, a description or a footnote, which belong to the modes before it.
+    const ROW_BEHIND_MARKER = '(?=\\|)(?<=' + BLOCK_PREFIX + ')';
+    const readSpanRow = spanRowReader(blockScan);
     let spanLine = { start: 0, end: -1 };
     const rowAt = (m) => {
         if (m.input !== spanLine.input || m.index < spanLine.start || m.index > spanLine.end) {
@@ -5196,10 +5352,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
     };
     const tableSpan = (m) => {
         const mark = m.index + m[0].length - 1;
-        const row = rowAt(m);
-        // A `<` in the first column joins nothing either.
-        const text = !row || (m[0].endsWith('^') ? !row.joined.has(mark) : row.cells[0].at === mark);
-        m.rule.scope = text ? undefined : 'table-span';
+        m.rule.scope = rowAt(m)?.joined.has(mark) ? 'table-span' : undefined;
     };
     // The attribute blocks at the start of a cell: the first one stands behind the pipe that opens the
     // cell, each further one is glued to the block before it, and no pipe in them ends the cell (C2-B-169).
@@ -5215,6 +5368,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
         if (!opens || at >= 0) resp.ignoreMatch();
         else cellBlock = { input, end: index + block.length };
     };
+    // C2-B-166: a line whose last pipe ends no row is a paragraph.
+    const isRow = (m) => blockScan(m.input).rows.get(lineStartBefore(m.input, m.index)) === m.index + m[0].indexOf('|');
     const tableRow = (header, start = ROW_START) => ({
         begin: header
             ? [
@@ -5226,6 +5381,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             ]
             : new RegExp(start + '\\|(?=' + ROW_REST + ')'),
         beginScope: header ? { 2: 'table-boundary', 3: 'table-header', 4: 'table-alignment' } : 'table-boundary',
+        'on:begin': (m, resp) => { if (!isRow(m)) resp.ignoreMatch(); },
         end: [/\||(?=\n(?![ \t]*\+(?:\\.|[^\\\n])*\|[ \t]*$(?![^\r\n])))/, new RegExp('(?:' + ROW_ATTRS + '(?=[ \\t]+%%|[ \\t]*$(?![^\\r\\n]))|[ \\t]*\\{[^}\\n]*\\})?'), /(?:[ \t]+(?=%%))?/, /(?:(?<=[ \t])%%[^|\r\n]*)?/, /[ \t]*$(?![^\r\n])/],
         endScope: { 1: 'table-boundary', 2: 'meta', 4: 'comment' },
         contains: [
@@ -5261,13 +5417,8 @@ function blockScanner(attributeBlock, isIncludeLine) {
     });
     const TABLE_HEADER_ROW = tableRow(true);
     const TABLE_ROW = tableRow(false);
-    const ROWS_ON_MARKER_LINE = [true, false].map((header) => tableRow(header, ROW_ON_MARKER_LINE));
-    for (const row of ROWS_ON_MARKER_LINE) {
-        row['on:begin'] = (m, resp) => {
-            if (markerIsParagraphText({ input: m.input, index: lineStartBefore(m.input, m.index) })) resp.ignoreMatch();
-        };
-    }
-    const ROWS_IN_QUOTE = [true, false].map((header) => tableRow(header, ROW_IN_QUOTE));
+    const ROWS_ON_MARKER_LINE = [true, false].map((header) => tableRow(header, ROW_BEHIND_MARKER));
+    const ROWS_IN_QUOTE = [true, false].map((header) => tableRow(header, ROW_BEHIND_MARKER));
     BLOCKQUOTE.contains.unshift(...ROWS_IN_QUOTE);
 
     // Captions: ^ caption text
@@ -5326,7 +5477,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             } else if (commented && quoteAboveIsText(input, nextLineStart(input, lineEndFrom(input, host)))) return false;
             // C2-B-147: a code include takes a caption, but only one right below it.
             const include = line.replace(/^\uFEFF?[ \t]*(?:(?:[-*]|\d{1,9}[.)]) +)?/, '');
-            const options = include.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
+            const options = include.replace(/^\{\{ +(?:"(?:\\.|[^"\\])*"|“[^”]*”|[^ @#]*)/, '').replace(/(@[A-Za-z_][\w-]*:)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')/g, '$1');
             if (include.startsWith('{{ ') && /@code(?![\w-])/.test(options)) return (/^\uFEFF?[ \t]*\{/.test(line) || /^[ \t]/.test(input.slice(start, start + 1))) && shared.standaloneInclude(input, host, include);
         }
         if (TABLE_LINE.test(line) || BARE_CODE_FENCE_LINE.test(line)) return true;
@@ -5484,10 +5635,11 @@ function blockScanner(attributeBlock, isIncludeLine) {
         ],
     };
 
-    // Raw format marker: {=html} or {=latex}
+    // Raw format marker: {=html} or {=latex}, glued to the code span that it makes raw.
     const RAW_FORMAT = {
         className: 'meta',
         begin: /\{=[a-zA-Z]+\}/,
+        'on:begin': (m, resp) => { if (m.input !== lastCode.source || m.index !== lastCode.end) resp.ignoreMatch(); },
         relevance: 5,
     };
 
@@ -5599,6 +5751,19 @@ function blockScanner(attributeBlock, isIncludeLine) {
     });
     const ONE_LINE_VERBATIM = [MATH_DISPLAY, MATH_INLINE, LITERAL_INLINE, INLINE_CODE].map(lineBounded);
 
+    // The end of the code span at `at` on its line, or of its backtick run. `unclosed` holds the lengths without a closer.
+    const codeEnd = (source, at, unclosed) => {
+        const runs = /`+|\n/g;
+        runs.lastIndex = at;
+        const open = runs.exec(source)[0].length;
+        const behind = runs.lastIndex;
+        if (unclosed.has(open)) return behind;
+        for (let run = runs.exec(source); run && run[0] !== '\n'; run = runs.exec(source)) {
+            if (run[0].length === open) return runs.lastIndex;
+        }
+        unclosed.add(open);
+        return behind;
+    };
     // The openers in front of the next closer, or of the end of the line or cell, share one search for it.
     let lineClosers = { source: null, spans: new Map() };
     const closesOnLine = (source, from, delimiter, braced, inCell) => {
@@ -5606,12 +5771,18 @@ function blockScanner(attributeBlock, isIncludeLine) {
         const key = delimiter + braced + inCell;
         const known = lineClosers.spans.get(key);
         if (known && known.from <= from && from <= known.at) return known.closes;
+        const unclosed = new Set();
         let at = from;
         let closes = false;
-        for (; at < source.length && source[at] !== '\n' && !(inCell && source[at] === '|'); at++) {
+        // The end of the code span at `at`. A comment closes in one, but its pipe ends no cell.
+        let code = from;
+        for (; at < source.length && source[at] !== '\n' && !(inCell && source[at] === '|' && at >= code); at++) {
             if (inCell && source[at] === '\\') {
                 if (!/./.test(source[at + 1] ?? '')) break;
                 at++;
+            } else if (inCell && source[at] === '`' && at >= code) {
+                code = codeEnd(source, at, unclosed);
+                if (delimiter !== '#') at = code - 1;
             } else if (source[at] === delimiter && (braced ? source[at + 1] === '}' : /\S/.test(source[at - 1]))) {
                 closes = true;
                 break;
@@ -6170,6 +6341,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
     const ON_MARKER_LINE = new Set([...CODE_BLOCK_ON_MARKER_LINE, ...RAW_BLOCK_ON_MARKER_LINE]);
     DEFINITION_LIST_ENTRY.contains.unshift(...CONTAINS.slice(CONTAINS.indexOf(CODE_BLOCK), CONTAINS.indexOf(LONE_CODE_FENCE)).filter((mode) => !ON_MARKER_LINE.has(mode)), BLOCKQUOTE, MARKER_BELOW_ENTRY, PLUS_ATTACH[0]);
     FOOTNOTE_DEF.contains.unshift(CONTAINER_FENCE_ON_MARKER_LINE, BLOCKQUOTE);
+    for (const body of [DEFINITION_LIST_ENTRY, FOOTNOTE_DEF]) body.contains.unshift(...ROWS_ON_MARKER_LINE);
     // A comment block hides line-block lines too (C2-B-109, C2-B-111), but a
     // line comment there is text (C2-B-135).
     LINE_BLOCK.contains = [BLOCK_COMMENT, UNCLOSED_BLOCK_COMMENT, ...CONTAINS.slice(CONTAINS.indexOf(INLINE_FOOTNOTE))
@@ -6234,7 +6406,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
             if (!Array.isArray(list) || list.includes(ATTRIBUTE_UNATTACHED) || !list.some((m) => tagish.includes(m))) return;
             const last = Math.max(...attached.map((m) => list.indexOf(m)));
             const first = list.findIndex((m) => tagish.includes(m) || braceSink(m));
-            list.splice(last >= 0 ? last + 1 : first, 0, ATTRIBUTE_UNATTACHED);
+            list.splice(last >= 0 ? last + 1 : first, 0, BROKEN_BLOCK, ATTRIBUTE_UNATTACHED);
         };
         CONTAINS.forEach(visit);
         visit({ contains: CONTAINS });
@@ -6319,7 +6491,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         };
         for (const row of ROWS_IN_QUOTE) {
             row['on:begin'] = (m, resp) => {
-                if (quoteIsText || quotedMarkerIsParagraphText(m)) resp.ignoreMatch();
+                if (quoteIsText || !isRow(m)) resp.ignoreMatch();
             };
         }
         const validLeafLabel = (m) => {
@@ -6364,21 +6536,51 @@ function blockScanner(attributeBlock, isIncludeLine) {
         const lineBound = (mode) => (mode.end ? { ...mode, endsWithParent: true } : mode);
         // An unpaired delimiter stays in the quote buffer without a flush.
         const inline = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, DELIMITED_COMMENT, LINE_COMMENT, ATTRIBUTE_EMPTY,
-            SPAN_ATTRIBUTE, ATTRIBUTE, ATTRIBUTE_UNATTACHED, CROSS_REF, TAG, SYMBOL, ...LINE_INLINE]
+            SPAN_ATTRIBUTE, ATTRIBUTE, BROKEN_BLOCK, ATTRIBUTE_UNATTACHED, CROSS_REF, TAG, SYMBOL, ...LINE_INLINE]
             .map((mode) => mode === LINE_INLINE[0] ? { ...mode, skip: true } : lineBound(mode));
         const sink = BLOCKQUOTE.contains.findIndex((mode) => !mode.className && mode.begin === ESCAPE.begin);
         BLOCKQUOTE.contains.splice(sink, 0, ...inline);
         const content = BLOCKQUOTE.contains.find((mode) => mode.contains?.some((child) => child.begin?.source === '(?<=[ \\t])%%'));
         content.contains.push(...inline.slice(ONE_LINE_VERBATIM.length + 4));
-        // Code that goes on in lazy lines holds the quote open with it. A comment line keeps its color.
-        const endsLazyText = (input, at) => endsText(input, at) || /^[ \t]*(?:>|%%)/.test(input.slice(at + 1, at + 64));
+        // The offsets of the runs that no escape, comment or code span of their quoted line takes.
+        const freeRuns = (input, start) => {
+            const end = (input.indexOf('\n', start) + 1 || input.length + 1) - 1;
+            const last = new Map();
+            for (const run of input.slice(start, end).matchAll(/`+/g)) last.set(run[0].length, start + run.index);
+            const free = new Set();
+            const unclosed = new Set();
+            const token = /\\.|\{%|\{#(?![\w-][^{}]*\})|`+/gs;
+            token.lastIndex = start;
+            for (let part; (part = token.exec(input)) && part.index < end;) {
+                const [text] = part;
+                if (text[0] === '\\') continue;
+                if (text[0] === '{') {
+                    if (unclosed.has(text)) continue;
+                    const close = input.indexOf(text[1] + '}', token.lastIndex);
+                    if (close === -1 || leavesText(input, part.index, close)) unclosed.add(text);
+                    else token.lastIndex = close + 2;
+                } else if (last.get(text.length) > part.index) {
+                    const closer = RegExp('(?<!`)' + text + '(?!`)', 'g');
+                    closer.lastIndex = token.lastIndex;
+                    token.lastIndex = closer.exec(input).index + text.length;
+                } else free.add(part.index);
+            }
+            return { input, start, end, free };
+        };
+        let runs = {};
+        const isFree = (input, at) => {
+            if (runs.input !== input || at < runs.start || at > runs.end) runs = freeRuns(input, lineStartBefore(input, at));
+            return runs.free.has(at);
+        };
+        // Code that goes on in lazy lines holds the quote open with it.
         BLOCKQUOTE.contains.push(...[MATH_DISPLAY, MATH_INLINE, LITERAL_INLINE, INLINE_CODE]
             .map((mode) => ({
                 ...mode,
                 'on:begin': (m, resp) => {
                     // A fence run in text: the span takes the quote markers on its lines, as a fence does.
-                    if (widthOf(m[0]) > 2) return runOpener(endsText)(m, resp);
-                    runOpener(endsLazyText)(m, resp);
+                    if (isFree(m.input, m.index + m[0].length - widthOf(m[0]))) runOpener(endsText)(m, resp);
+                    else resp.ignoreMatch();
+                    if (widthOf(m[0]) > 2) return;
                     // In a line that goes on with a text the run may be the closer of one above.
                     if (!resp.isMatchIgnored && blockScan(m.input).textLines.has(lineStartBefore(m.input, m.index))) resp.ignoreMatch();
                 },
@@ -6386,7 +6588,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
         // Rows in a list or quote keep the attributes, tags and symbols their lines have.
         for (const row of [...ROWS_ON_MARKER_LINE, ...ROWS_IN_QUOTE]) {
             row.contains.splice(row.contains.indexOf(CELL_INLINE[0]), 0, RAW_FORMAT, DELIMITED_COMMENT, ATTRIBUTE_EMPTY,
-                SPAN_ATTRIBUTE, ATTRIBUTE, ATTRIBUTE_UNATTACHED, TAG, SYMBOL);
+                SPAN_ATTRIBUTE, ATTRIBUTE, BROKEN_BLOCK, ATTRIBUTE_UNATTACHED, TAG, SYMBOL);
         }
         for (const row of ROWS_IN_QUOTE) row.contains = row.contains.map(lineBound);
     }
@@ -6397,7 +6599,7 @@ function blockScanner(attributeBlock, isIncludeLine) {
     {
         const lineBound = (mode) => (mode.end ? { ...mode, endsWithParent: true } : mode);
         SNIPPET_DEFINITION.contains = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, DELIMITED_COMMENT, LINE_COMMENT, ATTRIBUTE_EMPTY,
-            SPAN_ATTRIBUTE, ATTRIBUTE, ATTRIBUTE_UNATTACHED, CROSS_REF, TAG, SYMBOL, ...LINE_INLINE].map(lineBound);
+            SPAN_ATTRIBUTE, ATTRIBUTE, BROKEN_BLOCK, ATTRIBUTE_UNATTACHED, CROSS_REF, TAG, SYMBOL, ...LINE_INLINE].map(lineBound);
         const inline = [INCLUDE_DIRECTIVE, STRONG, EMPHASIS, INLINE_CODE, LINK];
         const isInline = (mode) => inline.some((known) => mode === known || (mode.begin && mode.begin === known.begin));
         const seen = new Set();
