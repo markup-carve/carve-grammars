@@ -2,7 +2,7 @@ import { Extension, extensions, getExtensionField, isiOS, isMacOS } from '@tipta
 import * as History from '@tiptap/pm/history';
 import * as View from '@tiptap/pm/view';
 import Link from '@tiptap/extension-link';
-import { Plugin, Selection, TextSelection } from '@tiptap/pm/state';
+import { Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state';
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
 import { cutKey, cutText, enterLine, fitRowBreaks, inCell, lineDepth, copiedText, copySerializer, holdsCells, overfillsRow, pasteIntoCells, pasteLine, plainCellBreaks, transformPasted, validLine } from './one-line.js';
 import { asParagraph, besideFigure, figureDepth, holdsOther, isPaste, lineComment, media, nestedGroup, pasteAcrossFigure, pasteFigure, repairFigures, repairNumbers } from './figure-edits.js';
@@ -168,6 +168,9 @@ function onlyBreak(tr) {
 // A loaded figure can have a comment in braces behind its image. An edit keeps that one, but brings no new one.
 const spelled = (previous) => (node) => lineComment(node) || Boolean(previous?.content.content.some((other) => other.eq(node)));
 
+/** The document as it was loaded, whose blocks a save can give back with their source. */
+const loadedKey = new PluginKey('carveLoaded');
+
 // A document replacement (setContent) is independent of the old cursor.
 const loads = (tr) => Boolean(tr.getMeta('carveSetContent')) || (tr.getMeta('preventUpdate') !== undefined && tr.steps[0]?.from === 0 && tr.steps[0].to === tr.before.content.size);
 
@@ -296,7 +299,11 @@ export const CarveEditRepairs = Extension.create({
         new Plugin({ appendTransaction: repairExtensionStarts }),
         new Plugin({ appendTransaction: plainCellBreaks }),
         // A loaded table can have such a row, which saves with its source. Undo brings it back.
-        new Plugin({ appendTransaction: (transactions, old, state) => (transactions.some((tr) => loads(tr) || isHistoryTransaction(tr)) ? null : fitRowBreaks(transactions, old, state)) }),
+        new Plugin({
+            key: loadedKey,
+            state: { init: (_, { doc }) => doc, apply: (tr, loaded) => (loads(tr) ? tr.doc : loaded) },
+            appendTransaction: (transactions, old, state) => (transactions.some((tr) => loads(tr) || isHistoryTransaction(tr)) ? null : fitRowBreaks(transactions, old, state, loadedKey.getState(state))),
+        }),
         anchorPlugin(),
     ],
 });

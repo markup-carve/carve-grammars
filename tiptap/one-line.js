@@ -136,18 +136,18 @@ function plainRow(row, chosen) {
 const sourceIndex = (block) => block.attrs.carve?.$index;
 
 /**
- * Whether a block, asked for in document order, is as it was in `doc` and still saves with its source. As in `splice` in
- * `source.js`, a block that moved in front of another or stands twice is written anew.
+ * Whether a block, asked for in document order, still saves with its source: as in `splice` in `source.js`, it is as in the
+ * document `loaded`, and no block behind it there came first. A block without a source stays as it was in `old`.
  */
-function keptBlocks(doc) {
-    const before = new Set(doc.content.content);
-    const loaded = new Map();
-    doc.forEach((block) => { if (Number.isInteger(sourceIndex(block)) && !loaded.has(sourceIndex(block))) loaded.set(sourceIndex(block), block); });
+function keptBlocks(loaded, old) {
+    const before = new Set(old.content.content);
+    const sources = new Map();
+    loaded.forEach((block) => { if (Number.isInteger(sourceIndex(block))) sources.set(sourceIndex(block), block); });
     let cursor = 0;
     return (block) => {
         const index = sourceIndex(block);
         if (!Number.isInteger(index)) return before.has(block);
-        if (index < cursor || !loaded.get(index)?.eq(block)) return false;
+        if (index < cursor || !sources.get(index)?.eq(block)) return false;
         cursor = index + 1;
         return true;
     };
@@ -157,10 +157,10 @@ function keptBlocks(doc) {
  * The ProseMirror plugin hook: a row whose breaks the writer refuses gets spaces for them, first in the cells that the
  * edit brought. A save writes an edited block anew as a whole, so this reads each table of the changed blocks.
  */
-export function fitRowBreaks(transactions, old, state) {
+export function fitRowBreaks(transactions, old, state, loaded) {
     if (!transactions.some((tr) => tr.docChanged)) return null;
     const { doc, selection } = state;
-    const kept = keptBlocks(old.doc);
+    const kept = keptBlocks(loaded, old.doc);
     const full = [];
     doc.forEach((block, offset) => {
         if (kept(block)) return;
@@ -204,18 +204,28 @@ export function fitRowBreaks(transactions, old, state) {
     return tr.setMeta('carveFigureRepair', true).setStoredMarks(state.storedMarks);
 }
 
-/** Whether an edit does nothing but put a line break into the row at `index`, which has no room for it. */
+const brokenCells = new WeakMap();
+
+/** The cells into which an edit that does nothing else puts line breaks. */
+function cellsWithNewBreak(tr) {
+    if (brokenCells.has(tr)) return brokenCells.get(tr);
+    const found = new Set();
+    const breaksOnly = tr.steps.every(({ slice }) => !slice?.content.content.some((node) => node.type.name !== 'hardBreak'));
+    if (breaksOnly) tr.steps.forEach(({ from, slice }, at) => {
+        if (!slice?.content.size) return;
+        const $at = tr.doc.resolve(tr.mapping.slice(at).map(from, -1));
+        for (let { depth } = $at; depth > 0; depth--) if (cells.has($at.node(depth).type.name)) found.add($at.node(depth));
+    });
+    brokenCells.set(tr, found);
+    return found;
+}
+
+/** Whether an edit does nothing but put line breaks into the row at `index`, which has no room for them. */
 export function overfillsRow(tr, table, index) {
-    const typed = [];
-    for (const [at, step] of tr.steps.entries()) {
-        const put = step.slice?.content.content ?? [];
-        if (put.some((node) => node.type.name !== 'hardBreak')) return false;
-        if (!put.length) continue;
-        const { path } = tr.doc.resolve(tr.mapping.slice(at).map(step.from, -1));
-        typed.push(...table.child(index).content.content.filter((cell) => path.includes(cell)));
-    }
-    if (!typed.length) return false;
-    return !rowFits(table, index, table.child(index), typed);
+    const broken = cellsWithNewBreak(tr);
+    const row = table.child(index);
+    const typed = broken.size ? row.content.content.filter((cell) => broken.has(cell)) : [];
+    return typed.length > 0 && !(rowFits(table, index) && rowFits(table, index, row, typed));
 }
 
 // Delay separators until the next inline, so empty blocks and trailing breaks

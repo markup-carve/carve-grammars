@@ -250,6 +250,32 @@ check('a loaded table above the limit that stands twice', source(101, 101), ({ e
     assert.ok(serializeToCarve(editor.getJSON(), { engine, source: source(101, 101) }).startsWith(source(101, 101)))
     assert.equal(count(0), 101)
 })
+check('a loaded table above the limit moved behind an edited paragraph', `${source(101, 101)}\nEnd\n`, ({ editor, count }) => {
+    const size = editor.state.doc.firstChild.nodeSize
+    editor.view.dispatch(editor.state.tr.insertText('!', editor.state.doc.content.size - 1))
+    editor.commands.cut({ from: 0, to: size }, editor.state.doc.content.size)
+    assert.equal(count(0), 101)
+    assert.ok(serializeToCarve(editor.getJSON(), { engine, source: `${source(101, 101)}\nEnd\n` }).startsWith('End!\n'))
+})
+check('an edited copy in front of a loaded table above the limit', `${source(101, 101)}\nEnd\n`, ({ editor, count }) => {
+    const copy = editor.state.doc.firstChild
+    editor.view.dispatch(editor.state.tr.insert(0, copy).insertText('!', 4))
+    editor.view.dispatch(editor.state.tr.insertText('!', editor.state.doc.content.size - 1))
+    assert.equal(count(0), 0)
+    assert.equal(count(101), 101)
+    const saved = serializeToCarve(editor.getJSON(), { engine, source: `${source(101, 101)}\nEnd\n` })
+    assert.ok(saved.endsWith(`${source(101, 101)}\nEnd!\n`))
+})
+check('two breaks in one edit, of which the last one makes the first fit', source(74, 136), ({ editor, at, save, count }) => {
+    at(1, -1)
+    const second = editor.state.selection.from
+    at(0, 0)
+    const first = editor.state.selection.from
+    const { hardBreak } = editor.schema.nodes
+    editor.view.dispatch(editor.state.tr.insert(second, hardBreak.create()).insert(first, hardBreak.create()))
+    assert.equal(count(0), 136)
+    save()
+})
 check('an edit that changes nothing in a loaded row above the limit', source(101, 101), ({ editor, at, count }) => {
     at(1, 0, 1)
     editor.view.dispatch(editor.state.tr.insertText('d'))
