@@ -25,6 +25,9 @@
       "include": "#caption_literal_after_line"
     },
     {
+      "include": "#caption_literal_after_blank_line"
+    },
+    {
       "include": "#leaf_extension"
     },
     {
@@ -10818,8 +10821,8 @@
       ]
     },
     "caption_literal_after_line": {
-      "comment": "A break, a leaf extension, a snippet line and a blank line take no caption either, so a `^ ` line below one is a paragraph (C2-B-147, C2-B-149).",
-      "begin": "^(?=(?:\\A\\x{FEFF})?(?:[ \\t]*\\*{3,}[ \\t]*$|[ \\t]*::[A-Za-z][A-Za-z0-9_-]*\\[[^\\n]*\\](?:\\{[^\\n]*\\})?[ \\t]*$|\\{\\$[^\\n]*\\}: |[ \\t]*\\{\\{ +\\$[A-Za-z0-9_-]+ +\\}\\}[ \\t]*$|[ \\t]*$))",
+      "comment": "A break, a leaf extension and a snippet line take no caption either, so a `^ ` line below one is a paragraph (C2-B-147, C2-B-149).",
+      "begin": "^(?=(?:\\A\\x{FEFF})?(?:[ \\t]*\\*{3,}[ \\t]*$|[ \\t]*::[A-Za-z][A-Za-z0-9_-]*\\[[^\\n]*\\](?:\\{[^\\n]*\\})?[ \\t]*$|\\{\\$[^\\n]*\\}: |[ \\t]*\\{\\{ +\\$[A-Za-z0-9_-]+ +\\}\\}[ \\t]*$))",
       "end": "^(?!\\G)(?![ \\t]*$|\\^(?:[ \\t]|$))",
       "patterns": [
         {
@@ -10832,17 +10835,30 @@
           "include": "#snippet_definition"
         },
         {
-          "comment": "Unlike the shared paragraph this one ends at a `:::` line too, because it can stand in a figure that the line closes, and at a quoted fence, whose lines are a code span.",
-          "begin": "^(?=\\^[ \\t])",
-          "end": "^(?!\\G)(?=[ \\t]*$|[ \\t]*\\*{3,}[ \\t]*$|[ \\t]*(?:>[ \\t]+)*`{3,}|[ \\t]*\\|[^\\n]*\\||[ \\t]*%{3,}|[ \\t]*%%[ \\t]*#(?:region|endregion)\\b|[ \\t]*:{3,}(?:[ \\t]|$))",
-          "patterns": [
-            {
-              "include": "#comment_only_line"
-            },
-            {
-              "include": "#inline"
-            }
-          ]
+          "include": "#caret_paragraph"
+        },
+        {
+          "include": "#inline"
+        }
+      ]
+    },
+    "caption_literal_after_blank_line": {
+      "comment": "The same below a blank line. It holds nothing but the paragraph, because every blank line of a document opens it.",
+      "begin": "^(?=[ \\t]*$)",
+      "end": "^(?!\\G)(?![ \\t]*$|\\^(?:[ \\t]|$))",
+      "patterns": [
+        {
+          "include": "#caret_paragraph"
+        }
+      ]
+    },
+    "caret_paragraph": {
+      "comment": "Unlike the shared paragraph this one ends at a `:::` line too, because it can stand in a figure that the line closes, and at a quoted fence, whose lines are a code span.",
+      "begin": "^(?=\\^[ \\t])",
+      "end": "^(?!\\G)(?=[ \\t]*$|[ \\t]*\\*{3,}[ \\t]*$|[ \\t]*(?:>[ \\t]+)*`{3,}|[ \\t]*\\|[^\\n]*\\||[ \\t]*%{3,}|[ \\t]*%%[ \\t]*#(?:region|endregion)\\b|[ \\t]*:{3,}(?:[ \\t]|$))",
+      "patterns": [
+        {
+          "include": "#comment_only_line"
         },
         {
           "include": "#inline"
