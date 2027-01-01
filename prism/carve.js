@@ -769,7 +769,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
                 this.definitions.add(this.start);
                 return definition;
             }
-            if (this.test(CAPTION)) this.carets.push(this.start);
+            if (this.test(CAPTION) && /^[\uFEFF \t>]*$/.test(this.line.slice(0, this.pos))) this.carets.push(this.start);
             return { kind: 'paragraph', lines: 1, captioned: this.isImage() || this.test(DISPLAY_MATH) !== null };
         }
         openDefinition() {
@@ -6036,20 +6036,27 @@ if (Prism?.languages.carve) {
         const { marks } = blockScan(source);
         return !marks.has(start + /^\uFEFF?[ \t]*/.exec(source.slice(start, start + 256))[0].length);
     };
-    const DIV_TEXT = /^[ \t]*(?:>[ \t]*)*:{3,}[ \t]*\S/;
     for (const name of ['list', 'letter-list-marker']) {
         gateDocumentRules(name, opensNoItem);
     }
-    // The same in a div, whose rules read its text alone. What starts at a closer shows no host above it.
-    const quotedDivs = Prism.languages.carve.blockquote.filter(({ inside }) => 'div-delimiter' in inside && 'list' in inside);
-    for (const { inside } of [].concat(Prism.languages.carve.div, quotedDivs)) {
-        inside.list = [].concat(inside.list).map((rule) => ({ ...rule }));
-        inside.list.forEach((rule) => gateRule(rule, (source, start) => DIV_TEXT.test(source) && opensNoItem(source, start)));
+    // The rules in a div read its text alone. Where that starts at a closer it shows no host of a caret line,
+    // so they ask with its place in the document.
+    const notePlace = (rule) => gateRule(rule, (source, start, end) => {
+        const text = source.slice(start, end);
+        // Prism may pass the rest of a text alone: a closer in it has lost its opener and reads as one.
+        const isRest = /^[ \t>]*:{3,}[ \t]*[\r\n]/.test(text) && !blockScan(source).divEnds.has(start);
+        carveBlocks.place = isRest ? null : { source, start, text };
+        return false;
+    });
+    const placeOf = carveBlocks.placeOf = (text) => (carveBlocks.place?.text === text ? carveBlocks.place : null);
+    for (const rule of [].concat(Prism.languages.carve.div)) {
+        notePlace(rule);
+        rule.inside.list = [].concat(rule.inside.list).map((list) => ({ ...list }));
+        rule.inside.list.forEach((list) => gateRule(list, (text, start) => {
+            const place = placeOf(text);
+            return place && opensNoItem(place.source, place.start + start);
+        }));
     }
-    quotedDivs.forEach((rule) => gateRule(rule, (source, start, end) => {
-        const { carets, divEnds } = blockScan(source);
-        return divEnds.has(start) && carets[firstAtOrAfter(carets, start)] < end;
-    }));
     // No code, math or literal span reaches past the lines of its text.
     const leavesText = (source, start, end) => {
         const { textLines, comments } = blockScan(source);
@@ -6194,31 +6201,63 @@ if (Prism?.languages.carve) {
             return !INCLUDE_LINE.test(host) || !/@code(?![\w-])/.test(options) || blockScan(source).textLines.has(at);
         });
         // The quote markers of a quoted text line that goes on like a block.
+        const quoteLead = /^\uFEFF?[ \t]*>(?: *>)*/gm;
+        const blockLead = / *(?:>(?: |$)|(?:[-*]|[0-9A-Za-z]*[.)])[ {]|(?:#{1,6}|={1,6}|\^) )/y;
+        // The one whose markers `lead` matches, or null.
+        const readQuotedText = (source, lead) => {
+            const { marks, textLines, carets } = blockScan(source);
+            const { index } = lead;
+            if (!textLines.has(index) && carets[firstAtOrAfter(carets, index)] !== index) return null;
+            let end = index;
+            for (let at = index; at < index + lead[0].length; at++) {
+                if (source[at] !== '>') continue;
+                if (!marks.has(at)) break;
+                end = at + 1;
+            }
+            blockLead.lastIndex = end;
+            if (end === index || !blockLead.test(source)) return null;
+            lead[0] = lineText(source, index);
+            // As in lazyPattern, code over several lines stays whole.
+            const [from, to] = codeAt(source, index + lead[0].length);
+            if (from < index) return null;
+            if (to !== -1) lead[0] = source.slice(index, lineEndAfter(source, to));
+            carveBlocks.quoted = { text: lead[0], length: end - index };
+            return lead;
+        };
         const quotedTextPattern = () => {
             const pattern = /(?:)/g;
-            const candidate = /^\uFEFF?[ \t]*>(?: *>)*/gm;
-            const block = / *(?:>(?: |$)|(?:[-*]|[0-9A-Za-z]*[.)])[ {]|(?:#{1,6}|={1,6}|\^) )/y;
             pattern.exec = function (source) {
-                candidate.lastIndex = this.lastIndex;
-                for (let match; (match = candidate.exec(source));) {
-                    const { marks, textLines, carets } = blockScan(source);
-                    if (!textLines.has(match.index) && carets[firstAtOrAfter(carets, match.index)] !== match.index) continue;
-                    let end = match.index;
-                    for (let at = match.index; at < candidate.lastIndex; at++) {
-                        if (source[at] !== '>') continue;
-                        if (!marks.has(at)) break;
-                        end = at + 1;
+                quoteLead.lastIndex = this.lastIndex;
+                for (let lead; (lead = quoteLead.exec(source));) {
+                    const next = quoteLead.lastIndex;
+                    const match = readQuotedText(source, lead);
+                    if (match) {
+                        this.lastIndex = match.index + match[0].length;
+                        return match;
                     }
-                    block.lastIndex = end;
-                    if (end === match.index || !block.test(source)) continue;
-                    match[0] = lineText(source, match.index);
-                    // As in lazyPattern, code over several lines stays whole.
-                    const [from, to] = codeAt(source, match.index + match[0].length);
-                    if (from < match.index) continue;
-                    if (to !== -1) match[0] = source.slice(match.index, lineEndAfter(source, to));
-                    carveBlocks.quoted = { text: match[0], length: end - match.index };
-                    this.lastIndex = match.index + match[0].length;
-                    return match;
+                    quoteLead.lastIndex = next;
+                }
+                this.lastIndex = 0;
+                return null;
+            };
+            return pattern;
+        };
+        // The same in the text of a quoted div.
+        const textInQuotedDiv = () => {
+            const pattern = /(?:)/g;
+            pattern.readsContext = true;
+            pattern.exec = function (text) {
+                const place = carveBlocks.placeOf(text);
+                quoteLead.lastIndex = this.lastIndex;
+                for (let lead; place && (lead = quoteLead.exec(text));) {
+                    const { index } = lead;
+                    const next = quoteLead.lastIndex;
+                    const match = readQuotedText(place.source, Object.assign([lead[0]], { index: place.start + index }));
+                    if (match && index + match[0].length <= text.length) {
+                        this.lastIndex = index + match[0].length;
+                        return Object.assign(match, { index, input: text });
+                    }
+                    quoteLead.lastIndex = next;
                 }
                 this.lastIndex = 0;
                 return null;
@@ -6295,6 +6334,10 @@ if (Prism?.languages.carve) {
         ]]);
         for (const key of Object.keys(carve)) delete carve[key];
         Object.assign(carve, Object.fromEntries(entries));
+        for (const rule of carve.blockquote.filter(({ inside }) => 'div-delimiter' in inside && 'list' in inside)) {
+            notePlace(rule);
+            rule.inside = { 'lazy-line': { ...carve['lazy-line'][1], alias: undefined, pattern: textInQuotedDiv() }, ...rule.inside };
+        }
         // The fences of the block scan go before the spans that reach over quote lines.
         const quote = carve.blockquote;
         const [fences] = quote.splice(quote.findIndex(({ inside }) => inside?.['opener-prefix']), 1);
@@ -6534,7 +6577,7 @@ if (Prism?.languages.carve) {
         return (source) => {
             const scan = blockScan(source);
             if (!scans.has(scan)) {
-                const { lastEntry, quoted } = carveBlocks;
+                const { lastEntry, quoted, place } = carveBlocks;
                 const ranges = [];
                 for (const pattern of patterns) {
                     pattern.lastIndex = 0;
@@ -6543,7 +6586,7 @@ if (Prism?.languages.carve) {
                         if (match[0] === '') pattern.lastIndex++;
                     }
                 }
-                Object.assign(carveBlocks, { lastEntry, quoted });
+                Object.assign(carveBlocks, { lastEntry, quoted, place });
                 ranges.sort(([a], [b]) => a - b);
                 scans.set(scan, { starts: ranges.map(([start]) => start), ends: ranges.map(([, end]) => end) });
             }
@@ -6997,7 +7040,7 @@ if (Prism?.languages.carve) {
             }
             let n = carveBlocks.firstAtOrAfter(text.at, from);
             if (!(text.from[n] <= from)) {
-                const { lastEntry, quoted } = carveBlocks;
+                const { lastEntry, quoted, place } = carveBlocks;
                 inner.lastIndex = from;
                 const match = inner.exec(source);
                 if (!match) {
@@ -7010,6 +7053,7 @@ if (Prism?.languages.carve) {
                 const read = {
                     ...(carveBlocks.lastEntry !== lastEntry && { lastEntry: carveBlocks.lastEntry }),
                     ...(carveBlocks.quoted !== quoted && { quoted: carveBlocks.quoted }),
+                    ...(carveBlocks.place !== place && { place: carveBlocks.place }),
                 };
                 text.from.splice(n, text.at[n] === match.index ? 1 : 0, from);
                 text.matches.splice(n, text.at[n] === match.index ? 1 : 0, { match, end: inner.lastIndex, read });
