@@ -1,179 +1,126 @@
-# TextMate: nine rare shapes that 0.2.9 colored right
+# TextMate: a bold opener in a label no longer takes the rest of the document
 
-Base: `cloud/base-gr` (cf925be5). Changed: `textmate/carve.tmLanguage.json`, the generated compact file, one new test and its line in `scripts/run-tests.mjs`.
+Base: `cloud/b8-gr-tm`. Changed: `textmate/carve.tmLanguage.json`, the generated compact file, `scripts/build-compact-textmate.mjs`, one new test and its line in `scripts/run-tests.mjs`. highlight.js and Prism are untouched.
 
-**Result:** Q1, Q2, N1 and the cell attributes are fixed. B1 is fixed except for one input that is really B2. B2 and Q3 are fixed in part. F1, H1 and F2 are open. The goal "no input where 0.2.9 is right and the new version is wrong" is **not** met: see "Trade-off" below.
-
-## Shapes
-
-The 686 minimal inputs of `SWEEP-TEXTMATE.md` against carve-js 0.2.5. "Lost" counts inputs with a range that 0.2.9 has right and this branch has wrong. The full and the compact grammar give the same table.
-
-| Shape | Inputs | Lost before | Lost now | State |
-| --- | ---: | ---: | ---: | --- |
-| Q1 quoted box behind `1.` | 133 | 133 | 0 | fixed |
-| Q2 quoted attributes | 20 | 20 | 0 | fixed |
-| B1 second box | 21 | 21 | 1 | fixed; the last one is a B2 case |
-| B2 box in a lazy `>` line | 430 | 430 | 200 | fixed below plain item text |
-| N1 `- A.{.x}  [x] a` | 32 | 32 | 0 | fixed |
-| F1 text behind a closed fence | 36 | 36 | 32 | open; four came with N1 |
-| H1 lazy `#` line | 5 | 5 | 5 | open |
-| F2 fence in a footnote | 1 | 1 | 1 | open |
-| Q3 lone `>` | 8 | 8 | 2 | fixed below plain item text |
-| Cell attributes with `\|` | 1 | 1 | 0 | fixed |
+**Result:** fixed for link labels, footnotes and extensions, in both grammars, with Oniguruma and with the JavaScript engine.
 
 ## What changed
 
-- The captures for the attributes and the box of a quoted marker carry `markup.quote.carve`.
-- A box is a task box only directly behind a marker or its attributes, not behind another box.
-- A nested upper case marker with attributes takes its two blanks and the box along.
-- The check for a tag in a cell reads over an escaped pipe.
-- A `>` line right below the plain text of a list item is text (C2-B-024, C2-B-012), and so are the `>` lines below it. The rule for that text takes the line end along. `\G` then holds at the start of the next line, and only there do the list rules keep a `>` line.
-- `[^n]: ` with nothing behind it opens no note (C2-B-082).
+**Commit 1, bytes only.** The compact build gives its rules short names (`a`, `b`, ...). 979,882 bytes became 938,993.
 
-There are two commits for the one issue. The second holds only the last two points, so it can be dropped alone if the trade-off is not wanted.
+- The full grammar is byte for byte the same in this commit.
+- Compact grammar: 224,808 inputs, 0 with other tokens. They are the strings of `tests/carve-spec-cases.json` (62), all string literals and data files below `tests/` and `tiptap/tests/` (8,763), and the JSON, Carve and Markdown files of the spec repository at b95d5dd (215,983). Inputs of 20,000 characters or more are left out.
 
-## Trade-off of the second commit
+**Commit 2, the fix.** The look-ahead of the bold rule is unchanged. The `end` of the region that it opens is new, in all five copies: paragraph, title, link label, footnote body, extension body.
 
-A sample of the sweep (32 of 512 shards, 20,640 inputs, spread evenly; the full sweep did not run):
+- Before, the region waited for a `}`. Now it also ends when the bold run in it has ended and no attribute block follows. The run already stopped at the `]` of its label, so no second reading of brackets, escapes or code was needed, and no new search over the line.
+- The region no longer ends at its own start when a `}` stands in front of it.
+- An unclosed `{%` behind the run stays in the region. An existing test (`*a {*{.x}*}*{%*e* z`) asks for this, and carve-js reads it that way.
 
-| | Before | Now |
-| --- | ---: | ---: |
-| Every judged character right | 13,258 | 13,479 |
-| With a range that only 0.2.9 has right | 408 | 106 |
+The compact file is now 939,248 bytes, 40,752 below the limit. The limit is unchanged.
 
-536 inputs got better in some range and 53 got worse. In 52 of the 53, 0.2.9 is right in the lost range. For the compact grammar (10,320 inputs): 6,590 to 6,703 right, 204 to 51, 279 better, 23 worse.
-
-I read the reduced form of the 57 worse inputs of an almost equal earlier build. Most have one form: the engine reads the marker line as text of the quote above it, the grammar reads it as a list. The `>` line below is then a quote, and now gets text color:
-
-```
-> 1.
-- x
-> q
-```
-
-A line grammar does not see this. The rest are single random inputs, for example a `> ` line with nothing behind it.
-
-## Still open
-
-- **B2, Q3:** the line above is a quote (`> >x`), a footnote with text, a div, a task item, an attributed item with a box, or item text with markup or other punctuation (``- ` ``). The rule reads letters of any script, digits, blanks and `,;?!.`. More characters need one more rule per line, which made plain lists 16 to 36 percent slower in my measurements. Task items got 6 percent slower with it.
-- **F1, H1:** the rules would need the content column of an inner item with a wide gap. `-  a` with `  # h` below is wrong without a box too, in 0.2.9 as well. No fix was tried.
-- **F2:** needs the indent of the fence opener and closer in a footnote. No fix was tried.
-- `A.{.x}  [x] a` at the start of a line and `> A.{.x}  [x] a` get no task color, in no version. Not part of the issue.
-- The compact file has 118 bytes left below its limit of 980,000 (977,744 before, 979,882 now).
-
-## Tests
-
-- New: `tests/textmate-task-box-context-test.js`, for both grammars. Each of its five groups fails on the base and passes now.
-- All 133 files of `scripts/run-tests.mjs` passed, run one by one or four at a time, not through `npm test`. The Prism and highlight.js timing tests ran on an earlier build of the TextMate file; their code did not change.
-- `npm run syntax-palette:check` and `node scripts/build-compact-textmate.mjs --check` passed.
-- The repository has no lint script. `tests/types-test.js` is the type check and passed.
-- The compile check with PHP mbstring (Oniguruma 6.9.9) ran and passed, 1,737 patterns. Phiki itself did not run.
-
-## Timing limits
-
-- The rule "a third of the limit left" is not met by two lines of `textmate-unclosed-bold-time-test.js`, and was not met on the base either. Share of the limit used: `a {* *b {% ` in JavaScript 0.92 (base 0.92), `= a {* *b {% ` 0.89 (base 0.88), `a {* *b {% ` in Oniguruma 0.77 (base 0.86). All other lines there use 0.56 or less.
-- List marker lines: 77 of 500 ms. Includes and definitions: 0.32 at most. Brackets: 1.46 of 3. Nested divs: 0.39 of 2. Closed inline: 1.00 of 3.
-
-CPU time for 128 KB, best of three runs, in ms:
-
-| Input | Full before | Full now | Compact before | Compact now |
-| --- | ---: | ---: | ---: | ---: |
-| items and boxes | 945 | 403 | 747 | 382 |
-| quoted boxes | 662 | 623 | 570 | 509 |
-| nested upper case | 408 | 390 | 374 | 343 |
-| cells | 317 | 262 | 272 | 245 |
-| long item line | 134 | 108 | 109 | 95 |
-| long lazy line | 76 | 22 | 82 | 28 |
-| unclosed attributes | 124 | 123 | 151 | 150 |
-| unclosed cell attributes | 6 | 6 | 8 | 8 |
-| spec text | 3112 | 3569 | 3377 | 3745 |
-
-The spec text looks slower here, but the machine is that noisy: the same base file measured twice in one run gave 3,215 and 3,759 ms, with this branch at 3,430 between them. In the opposite order this branch had 3,760 and the base 3,606 and 3,892.
+Two more shapes lost the heading below them through the same region and are fixed with it: `*a [x](u*{.x}) b` and `{%c%}*a*{.x} b`. Both are in the new test.
 
 ## Repro
 
-`SWEEP_WORK=... node scripts/textmate-sweep/try.mjs '<input>'` from `test/tm-sweep-0211`, with the base in place of 0.2.10. "main" is this branch. Each line shows whether every judged character is right.
+`[*a b](url) z*{.x}`, a blank line, `= End`. Text and scopes, without `source.carve`:
 
 ```
-"> 1. [x] a\n"  { '0.2.9': false, '0.2.10': false, main: true }
-"> -{.x} [x] a\n"  { '0.2.9': false, '0.2.10': false, main: true }
-"> - [x] [ ] x\n"  { '0.2.9': true, '0.2.10': false, main: true }
-"- x\n> 1. [x] y\n"  { '0.2.9': false, '0.2.10': false, main: true }
-"- A.{.x}  [x] a\n"  { '0.2.9': true, '0.2.10': false, main: true }
-"- *  [ ] ```\n   ```\n  after\n"  { '0.2.9': false, '0.2.10': false, main: false }
-"-  [ ] a\n  # h\n"  { '0.2.9': false, '0.2.10': false, main: false }
-"[^1]: q\n ```\nc\n  ```\nafter\n"  { '0.2.9': false, '0.2.10': false, main: false }
-"```\n ```\na. x\n>\n"  { '0.2.9': false, '0.2.10': false, main: true }
+Before
+  "["        punctuation.definition.link
+  "*"        string.other.link.title punctuation.definition.bold
+  "a b"      string.other.link.title markup.bold
+  "](url) z*" string.other.link.title
+  "{.x}"     string.other.link.title meta.attributes
+  "= End"    string.other.link.title
+Now
+  "["        punctuation.definition.link
+  "*"        string.other.link.title punctuation.definition.bold
+  "a b"      string.other.link.title markup.bold
+  "]" "("    punctuation.definition.link
+  "url"      markup.underline.link
+  ")"        punctuation.definition.link
+  " z*"      (none)
+  "{.x}"     (none)
+  "= End"    markup.heading
 ```
+
+To run it: `node tests/textmate-bold-in-label-test.js`. It fails with the grammars of the base at exactly this input, and prints `TextMate bold openers end with their label` now.
+
+## Label shapes
+
+314 inputs: 22 label texts in 15 kinds of label, with ` z*{.x}` and a heading behind them. The texts cover the issue, nested brackets (one and two levels), an escaped bracket, a code span with `]` and with `](`, attribute values with a bracket, and labels over two lines. On the base 59 lose the heading or its scope. Now 0 do. This count looks at the heading only.
+
+A stricter comparison with carve-js 0.2.5 (destination, attribute block and heading; 15 kinds of inline run) gave no input where the base was right and the new grammar is wrong.
+
+## Other inline runs
+
+The regions for italic, underline, strike, highlight, links, images and spans also wait for a `}`. Their look-aheads check the run itself, and the copies for a label stop at its end. I found no input where their region outlives its label because of an attribute block, so I left them alone.
 
 ## Changed fixtures
 
-26,352 inputs from the spec repository (b95d5dd) and `tests/carve-spec-cases.json` were compared before and after. 44 changed, the same lines in both grammars. The columns show the first changed line and the line above it, and how many characters became right or wrong.
+5 of the 224,808 inputs changed, the same in both grammars, all because the region no longer hangs.
 
-Reasons: **box** = quote scope or second box. **cell** = escaped pipe. **label** = empty footnote label. **lazy** = `>` line below item text, or a line that follows from it. **trade-off** = some characters are now wrong.
+| Input | Reason |
+| --- | --- |
+| `tests/textmate-unclosed-bold-time-test.js`: `*a {*{.x}*}*{%*e* z` | Only token borders. The scope of every character is the same. |
+| `tests/upgrade-replay/pack/roundtrip-01.json#2161` | Only token borders. |
+| `tests/upgrade-replay/pack/roundtrip-01.json#663` | `*{#a*{k=b#}` in a div. The `:::` below closes the div and `[r][]` is a reference outside of it, as in the engine for the div. The engine keeps `[r][]` as text, because that label has no definition; no line grammar here checks that. |
+| `tests/upgrade-replay/pack/roundtrip-01.json#175` | The same line in a list. The lines behind it are code for the engine. They were plain div text before and are read as div lines now. Wrong before and after. |
+| `tests/upgrade-replay/examples/edge-cases/0780-...md` | The same line in a `carve` fence. The bold run takes the closing fence line, before and after. The blocks behind it used to pair up again by chance and are now nested in that fence. See "Still open". |
 
-| Input | Lines | Line above | First changed line | Reason | Right | Wrong |
-| --- | --- | --- | --- | --- | ---: | ---: |
-| `tests/bug-replay/inputs.json#411` | 3 | ``   - x `` | `` > q `` | lazy | 3 | 0 |
-| `replay/fences-01.json#506` | 3 | ``   - para text `` | `` >   ::: `` | lazy | 5 | 0 |
-| `replay/fences-01.json#733` | 2 | `` - x `` | `` >   ::: `` | lazy | 5 | 0 |
-| `replay/roundtrip-01.json#215` | 8 | `` - tail `` | `` >    code `` | lazy | 6 | 0 |
-| `replay/ownership-01.json#544` | 2, 3 | ``     - x `` | `` > - + `` | lazy | 9 | 0 |
-| `clause-cases/C2-W-016.json#5` | 1 | (start) | `` [^n]:  `` | label | 0 | 0 |
-| `clause-cases/C2-W-016.json#6` | 1 | (start) | `` [^n]:  `` | label | 0 | 0 |
-| `replay/notes-01.json#1068` | 2, 5 | `` - body `` | `` > + `` | lazy, trade-off | 4 | 3 |
-| `replay/roundtrip-01.json#122` | 2 | `` - a `` | `` >   [^f]: t `` | lazy | 4 | 0 |
-| `replay/ownership-01.json#743` | 2, 3, 4, 5, 6, 7 | `` - intro `` | `` > :::note `` | lazy, trade-off | 37 | 3 |
-| `replay/fences-01.json#774` | 3, 4, 6, 7 | ``     - child `` | `` > >     %% c `` | lazy | 22 | 0 |
-| `replay/fences-01.json#1064` | 2, 3 | ``    - head `` | `` > a `` | lazy | 15 | 0 |
-| `replay/ownership-01.json#195` | 2, 3, 5 | ``     - x `` | `` > - ``` `` | lazy, trade-off | 14 | 5 |
-| `replay/roundtrip-01.json#456` | 3, 4, 5, 6, 7 | ``    - inner `` | `` >     %%% `` | lazy | 27 | 0 |
-| `replay/ownership-01.json#842` | 3, 4, 5 | ``   - inner `` | `` > > > \| a \| `` | lazy | 22 | 0 |
-| `replay/ownership-01.json#780` | 2, 3 | `` \t- intro `` | `` > q `` | lazy | 4 | 0 |
-| `clause-cases/C2-B-024.json#9` | 2 | `` - one `` | `` > q `` | lazy | 3 | 0 |
-| `replay/ownership-01.json#426` | 2 | `` 1. x `` | `` >    %%% `` | lazy | 1 | 0 |
-| `replay/fences-01.json#876` | 2, 4, 5 | `` - one `` | `` >     ::: note `` | lazy | 14 | 0 |
-| `replay/ownership-01.json#296` | 2, 4 | `` - item `` | `` > > a `` | lazy | 5 | 0 |
-| `replay/ownership-01.json#557` | 2 | `` - foo `` | `` >   - [ ] + `` | lazy | 6 | 0 |
-| `replay/notes-01.json#18` | 5 | ``     - deep `` | `` >  `` | lazy | 2 | 0 |
-| `clause-cases/C2-B-012.json#7` | 2 | `` - one `` | `` > q `` | lazy | 3 | 0 |
-| `clause-cases/C2-B-082.json#1` | 1 | (start) | `` [^n]:    `` | label | 0 | 0 |
-| `replay/ownership-01.json#430` | 2 | `` - aa `` | `` > b `` | lazy | 3 | 0 |
-| `replay/ownership-01.json#494` | 7, 8 | ``   - b `` | `` > after `` | lazy | 12 | 0 |
-| `replay/roundtrip-01.json#101` | 2, 3 | `` - a `` | `` > x `` | lazy | 6 | 0 |
-| `replay/roundtrip-01.json#916` | 5 | `` - item `` | `` > ::: `` | lazy | 8 | 0 |
-| `replay/attributes-01.json#810` | 2 | `` - a `` | `` >   - b `` | lazy | 4 | 0 |
-| `replay/lazy-01.json#705` | 2 | ``  - para `` | `` >   [^f]: n `` | lazy | 4 | 0 |
-| `replay/notes-01.json#887` | 1 | (start) | `` [^a]:  `` | label | 0 | 0 |
-| `replay/ownership-01.json#74` | 4 | ``   - b `` | `` > q `` | lazy | 3 | 0 |
-| `replay/lazy-01.json#483` | 3 | `` - y `` | `` > ::: `` | lazy | 8 | 0 |
-| `import/gfm/tests.json#2019` | 1 | (start) | `` > - [x] [ ] w `` | box | 4 | 0 |
-| `docs/html-import-contract.md#54` | 1 | (start) | `` \|{#c data-x=\"a\\\|b\"} t \| [u]{data-y=\"p\\\|q\"} \| `` | cell | 0 | 0 |
-| `replay/ownership-01.json#402` | 4, 5 | ``    - li `` | `` > + `` | lazy | 10 | 0 |
-| `replay/lazy-01.json#487` | 3, 4, 5 | ``    - b `` | `` > `` | lazy, trade-off | 0 | 14 |
-| `replay/notes-01.json#604` | 2 | `` - body `` | `` >  `` | lazy | 2 | 0 |
-| `import/gfm/tests.json#1197` | 1 | (start) | `` > . [x] done `` | box | 3 | 0 |
-| `replay/lazy-01.json#553` | 2, 4 | `` - intro `` | `` >   >  [r]: /u `` | lazy | 13 | 0 |
-| `replay/ownership-01.json#1085` | 2, 4 | `` 1. a `` | `` > > ::: `` | lazy, trade-off | 10 | 7 |
-| `replay/fences-01.json#86` | 2, 4 | `` - one `` | `` >    ::: note `` | lazy | 12 | 0 |
-| `replay/lazy-01.json#909` | 3, 4, 5 | ``    1. inner `` | `` > `` `` | lazy | 11 | 0 |
-| `replay/ownership-01.json#765` | 7 | `` - c `` | `` > b `` | lazy | 3 | 0 |
+## Tests
 
-- `C2-W-016.json#5` and `#6` end in a lone carriage return. carve-js keeps it as the text of the note; an editor splits the line there and sees an empty label.
-- `lazy-01.json#487` is the trade-off form: `> - a`, then an indented `- b`, then `>`.
-- In the other four trade-off rows, a later indented `>` line or a line below the lazy text is read as a quote or a list again.
+- New: `tests/textmate-bold-in-label-test.js`, both grammars, both engines. Each expected heading and each attribute block in the label loops is checked against carve-js in the test itself.
+- All 134 files of `scripts/run-tests.mjs` passed: 120 run three at a time, the 14 timing tests one by one. Not run through `npm test`.
+- `npm run syntax-palette:check` and `node scripts/build-compact-textmate.mjs --check` passed. The repository has no lint script. `tests/types-test.js` is the type check and passed.
+- The compile check with PHP mbstring (Oniguruma 6.9.9) passed, 1,737 patterns. Phiki itself and `scripts/run-tiptap-2-tests.mjs` did not run.
+- No existing test or fixture was changed.
+
+## Timing
+
+`tests/textmate-unclosed-bold-time-test.js`, share of the limit per line, best of three runs for base and new, full grammar. None of its timed lines holds a `*` with an attribute block, so none of them opens the changed region and the work is the same. Lines that take a few milliseconds still differ by noise: 7 of 49 measured more than 3 percent higher, others lower. The highest shares:
+
+| Line | Base | Now |
+| --- | ---: | ---: |
+| `= a {* *b {% ` (Oniguruma) | 0.873 | 0.900 |
+| `a {* *b {% ` (JavaScript) | 0.855 | 0.856 |
+| `a {* *b {% ` (Oniguruma) | 0.784 | 0.796 |
+
+I did not compare the shares of the other timing tests; they passed.
+
+CPU time in ms for 128 KB (the last row: one line of 8 KB), best of three, two runs each:
+
+| Input | Full base | Full now | Compact base | Compact now |
+| --- | ---: | ---: | ---: | ---: |
+| the issue, repeated (one run) | 29,960 | 680 | 36,194 | 676 |
+| footnotes of the issue, repeated (one run) | 970 | 643 | 1,004 | 620 |
+| labels with a closed run and block | 578, 572 | 567, 563 | 631, 642 | 630, 626 |
+| prose with bold and blocks | 214, 213 | 215, 212 | 234, 235 | 230, 237 |
+| plain prose | 62, 61 | 62, 61 | 62, 62 | 61, 62 |
+| mixed document | 502, 484 | 512, 496 | 528, 551 | 541, 543 |
+| one line of bold runs with blocks, 8 KB | 25, 24 | 25, 25 | 25, 25 | 26, 27 |
+
+The mixed document is 2 percent slower in the full grammar, and -1 to 2 percent in the compact one. A third pair of the full grammar gave 551 now and 493 on the base, with every other row of that run slower too. I read this as noise.
+
+## Still open
+
+None of this is new, and the base has all of it.
+
+- **Other runs in a footnote or an extension:** `^[/a b] z/ c` still loses the heading below it. So do `^[{*a b] z*} c` and `:kbd[{/a b] z/} c`, and with an attribute block also the other braced runs and `*/`. It happens without an attribute block, so it is another cause: these bodies use the plain rules, which do not stop at the `]`. It needs its own issue.
+- **Labels over two lines:** `[a`, line break, `b](url)` is no link in the TextMate grammar, and an attribute block in the second line gets no scope.
+- **An attribute value with a bracket:** `[a {k="]"} b](url)` is no link in the grammar, but one in carve-js. So `{.x}` in `[*a {k="]"} b](url) z*{.x}` still belongs to a bold run there.
+- **An image text with `]` in code:** ``![*a `]` b](url)`` is colored as a link behind a `!`. It ends at its label now.
+- **Unclosed bold in a `carve` fence:** the run takes the closing fence line along, also for a plain `*a b`.
 
 ## What did not match the task
 
-- The issue names nine shapes and one more loss. All ten were still there on the base.
-- The sweep script ran out of WebAssembly memory with three grammars in one process. I used smaller shards and a separate engine per grammar, outside the repository.
-- One commit per issue: see "What changed".
+- The issue blames the look-ahead. I changed the `end` of the region instead. A look-ahead that stops at the right `]` would have to read nested brackets, escapes and code spans again in each copy.
+- The issue names three copies besides the paragraph. The title has a fifth one.
+- Nothing had to be left undecided because of the spec.
 
-## Changelog lines
+## Changelog line
 
-- TextMate: a task box or attributes behind a quoted list marker keep the quote scope, and a second box behind a task box is text.
-- TextMate: a task box behind a nested `A.{.x}` with two blanks is colored again, with the block behind it.
-- TextMate: cell attributes that start with an id and hold an escaped pipe are colored again.
-- TextMate: a `>` line right below the plain text of a list item is text, and a footnote label with nothing behind it opens no note.
+- TextMate: a `*` that nothing closes inside a link label, a footnote or an extension ends with it, also when a `*` with an attribute block follows outside. The text behind it is colored as usual again.
 
 DONE
