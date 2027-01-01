@@ -324,7 +324,7 @@ function spanRowReader(blockScan) {
         const { rows, tables } = blockScan(text);
         const size = tables.get(start)?.filter((line) => text[rows.get(line)] !== '+').length ?? 0;
         const footRows = countOf(valueOf(items, 'footer-rows')) ?? 0;
-        return { headRows: countOf(valueOf(items, 'header-rows')), footRows, foot: size - footRows, bodies: bodiesOf(items), ends: null };
+        return { headRows: countOf(valueOf(items, 'header-rows')), footRows, foot: size - footRows, bodies: bodiesOf(items), ends: null, passed: 0 };
     };
     // The group of a row below the head: the foot, or the number of its body.
     const groupBelowHead = (table, index) => {
@@ -335,7 +335,9 @@ function spanRowReader(blockScan) {
             table.ends = end === Math.max(index, table.foot) ? ends : [];
         }
         if (index >= table.foot) return 'foot';
-        return table.ends.filter((end) => end <= index).length;
+        // The rows come in order, so each body is passed once.
+        while (table.ends[table.passed] <= index) table.passed++;
+        return table.passed;
     };
     const join = (row, above, text, start) => {
         if (above && (above.text || row.opensItem || row.quotes !== above.quotes || row.first <= above.item)) above = null;

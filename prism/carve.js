@@ -6337,13 +6337,25 @@ if (Prism?.languages.carve) {
             found[name] = { source, from, at };
             return at;
         };
+        // The offset behind the label of a link and the bracket that opens its target.
+        const labelEnd = (text) => {
+            let depth = 0;
+            for (let at = 0; at < text.length; at++) {
+                if (text[at] === '\\') at++;
+                else if (text[at] === '[') depth++;
+                else if (text[at] === ']' && --depth === 0) return at + 2;
+            }
+            return text.length;
+        };
         // Whether a footnote opener or a second opener keeps the text from being a link that the rule reads,
         // or a code span or a comment starts in it and ends behind it.
         const leavesLink = (source, start, end) => {
             const text = source.slice(start, end);
-            if (/\[\^\]|\]\((?=[ \t])[^)]*\]\(/.test(text)) return true;
+            // The destination holds all of these as text.
+            const label = text.slice(0, labelEnd(text));
+            if (/\[\^\]|\]\((?=[ \t])[^)]*\]\(/.test(label)) return true;
             for (const [close, opener] of COMMENTS) {
-                const tail = text.slice(text.lastIndexOf(close) + 1);
+                const tail = label.slice(label.lastIndexOf(close) + 1);
                 if (opener.test(tail) && nextFrom(source, close, end) < nextFrom(source, 'cell', end)) return true;
             }
             const runs = text.match(/`+/g) ?? [];
@@ -6686,7 +6698,7 @@ function spanRowReader(blockScan) {
         const { rows, tables } = blockScan(text);
         const size = tables.get(start)?.filter((line) => text[rows.get(line)] !== '+').length ?? 0;
         const footRows = countOf(valueOf(items, 'footer-rows')) ?? 0;
-        return { headRows: countOf(valueOf(items, 'header-rows')), footRows, foot: size - footRows, bodies: bodiesOf(items), ends: null };
+        return { headRows: countOf(valueOf(items, 'header-rows')), footRows, foot: size - footRows, bodies: bodiesOf(items), ends: null, passed: 0 };
     };
     // The group of a row below the head: the foot, or the number of its body.
     const groupBelowHead = (table, index) => {
@@ -6697,7 +6709,9 @@ function spanRowReader(blockScan) {
             table.ends = end === Math.max(index, table.foot) ? ends : [];
         }
         if (index >= table.foot) return 'foot';
-        return table.ends.filter((end) => end <= index).length;
+        // The rows come in order, so each body is passed once.
+        while (table.ends[table.passed] <= index) table.passed++;
+        return table.passed;
     };
     const join = (row, above, text, start) => {
         if (above && (above.text || row.opensItem || row.quotes !== above.quotes || row.first <= above.item)) above = null;
@@ -6810,10 +6824,16 @@ if (Prism?.languages.carve) {
             if (memo.source === source && memo.entry === entry) return memo.pipes;
             const whole = entry ? entry.source : source;
             const base = entry ? entry.base : 0;
-            const { rows, marks } = source.includes('|') ? blockScan(whole) : { rows: [] };
+            const scan = source.includes('|') ? blockScan(whole) : { rows: new Map() };
+            const { marks } = scan;
+            // Shared by the entries of a document, in order.
+            const { starts, firsts } = (scan.rowOffsets ??= { starts: [...scan.rows.keys()], firsts: [...scan.rows.values()] });
             // A `>` in a task box or an attribute value is no quote marker.
             const prefixOf = (start, pipe) => whole.slice(start, pipe).replace(/>/g, (mark, at) => (marks.has(start + at) ? mark : '_'));
-            const pipes = [...rows].filter(([start, pipe]) => pipe >= base && pipe < base + source.length && prefix.test(prefixOf(start, pipe))).map(([, pipe]) => pipe - base);
+            const pipes = [];
+            for (let n = firstAtOrAfter(firsts, base); firsts[n] < base + source.length; n++) {
+                if (prefix.test(prefixOf(starts[n], firsts[n]))) pipes.push(firsts[n] - base);
+            }
             return Object.assign(memo, { source, entry, pipes }).pipes;
         };
     };

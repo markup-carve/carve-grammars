@@ -168,6 +168,15 @@ check(/url/, [
     ['| [{# a](u) |\n\n#}\n', '<td><a href="u">{# a</a></td>', '[{# a](u)'],
     ['| [a[^] b](u) |\n', '<td>[a[^] b](u)</td>', ''],
 ], ['prism']);
+// A destination and a title hold footnote openers and comment openers as text.
+check(/url/, [
+    ['| [x](a[^]b) |\n', '<td><a href="a[^]b">x</a></td>', '[x](a[^]b)'],
+    ['| [x](a "t[^]") |\n', '<td><a href="a" title="t[^]">x</a></td>', '[x](a "t[^]")'],
+    ['| [x [b] y](a[^]b) |\n', '<td><a href="a[^]b">x [b] y</a></td>', '[x [b] y](a[^]b)'],
+    ['| [x](a "b]( c](") |\n', '<td><a href="a" title="b]( c](">x</a></td>', '[x](a "b]( c](")'],
+    ['| [x](a{#b) #} |\n', '<td><a href="a{#b">x</a> #}</td>', '[x](a{#b)'],
+    ['| [x [^] ](a[^]b) |\n', '<td>[x [^] ](a[^]b)</td>', ''],
+], ['prism']);
 check(/bold/, [['| [[]( *a*](u) |\n', '<strong>a</strong></a>', '*a*']], ['prism']);
 // C2-I-025: a backtick in a comment of a quote opens no code, nor does the end of a span behind an escaped one.
 check(/code/, [
@@ -182,6 +191,18 @@ for (const name of ['prism', 'highlightjs']) {
     for (const [head, unit, tail] of [['| ', '[x](a`b) ', '` |'], ['| ', '{# a `|` #} ', '|'], ['{footer-rows=2}\n', '| ^ | < |\n', ''], ['{body-rows="1,1"}\n', '| a | ^ |\n', ''], [':: t\n', ': - [>] | a |\n', ''], ['- > ', '-{} ', 'a'], ['| ', '[{# a](u) ', '|'], ['| ', '[{# a', '](u) |'], ['> ', '{# ` ', 'a\n> b'], ['> ', '\\`` a ', 'a\n> b']]) {
         const ratio = growth(name, (size) => head + unit.repeat(size) + tail, 100);
         assert.ok(ratio < 5, `${name}: ${JSON.stringify(unit)} grows ${ratio.toFixed(1)} times faster than the text`);
+        checks++;
+    }
+}
+
+// Work for each row or entry that reads all bodies or rows of the document. `run` makes each text a new one.
+for (const name of ['prism', 'highlightjs']) {
+    for (const [what, make, size] of [
+        ['bodies', (rows, run) => `x${run}\n\n{body-rows="${Array(rows).fill('0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1').join(',')}"}\n${'| ^ |\n'.repeat(rows)}`, 400],
+        ['descriptions', (entries, run) => `x${run}\n\n${'|x|\n'.repeat(entries * 6)}\n${':: t\n: |x|\n\np\n\n'.repeat(entries)}`, 400],
+    ]) {
+        const ratio = growth(name, make, size);
+        assert.ok(ratio < 3, `${name}: a text of many ${what} takes ${ratio.toFixed(1)} times longer per character`);
         checks++;
     }
 }
