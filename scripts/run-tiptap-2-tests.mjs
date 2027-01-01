@@ -18,6 +18,7 @@ for (const file of [
     'tests/tiptap-live-colspan-test.js',
     'tests/tiptap-panel-bar-test.js',
     'tests/tiptap-cell-line-break-key-test.js',
+    'tests/tiptap-cell-paste-breaks-test.js',
     'tests/tiptap-frontmatter-fields-test.js',
     'tiptap/tests/editing-rules.test.js',
     'tiptap/tests/random-edits.test.js',

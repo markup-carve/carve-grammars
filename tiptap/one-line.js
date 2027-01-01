@@ -61,7 +61,7 @@ const breakRoom = (width) => Math.floor(10_000 / Math.max(1, width - 1));
 
 const sharedWhole = (before, after) => before?.marks.filter((mark) => isWholeMark(mark) && mark.isInSet(after.marks)) ?? [];
 
-const spaced = (before, after) => /\s$/.test(before.text ?? '') || /^\s/.test(after.text ?? '');
+const spaced = (before, after) => isBreak(before) || isBreak(after) || /\s$/.test(before.text ?? '') || /^\s/.test(after.text ?? '');
 
 /** How often a hard break in a cell cuts one note, citation or span with an id in two, which would make two of it. */
 function cuts(cell) {
@@ -127,15 +127,23 @@ export function plainCellBreaks(transactions, old, state) {
 // Delay separators until the next inline, so empty blocks and trailing breaks
 // cannot introduce a space at the edge of a cell.
 // Comments, raw blocks and frontmatter have no inline content, so they never show up in the line.
-// `cell` keeps up to `room` hard breaks: between two inlines, at the start with `lead`, and beside the nodes `before` and `after` the content.
-function inlineContent(fragment, schema, cell = null) {
+// Up to `room` hard breaks with content behind them stay. `before` and `after` are the nodes beside the content, and
+// without `lead` a break before all of it goes.
+function inlineContent(fragment, schema, { room = 0, lead = true, before = null, after = null } = {}) {
     const content = [];
     let separate = false;
+    let broken = false;
     let waiting = 0;
     let kept = 0;
-    const flush = () => {
-        kept += waiting;
-        for (; waiting; waiting--) content.push(schema.nodes.hardBreak.create());
+    // Puts what the breaks since the last inline become in front of `node`.
+    const join = (node) => {
+        const last = content.at(-1) ?? (broken ? before : null);
+        const whole = sharedWhole(last, node);
+        if (waiting && !whole.length) for (; waiting; waiting--, kept++) content.push(schema.nodes.hardBreak.create());
+        else if (separate && last && !spaced(last, node)) content.push(schema.text(' ', whole));
+        separate = false;
+        broken = false;
+        waiting = 0;
     };
     fragment.descendants(node => {
         if (!node.isInline) {
@@ -144,32 +152,18 @@ function inlineContent(fragment, schema, cell = null) {
         }
         if (isBreak(node)) {
             separate = true;
-            if (cell && node.type.name === 'hardBreak' && (content.length || cell.before || cell.lead)) waiting++;
+            broken = true;
+            if (room > 0 && node.type.name === 'hardBreak' && (content.length || before || lead)) waiting++;
             return false;
         }
         // Spaces at the start of a line show nothing, so breaks before them can still be the last ones.
         if (waiting && node.isText && /^[ \t\r\n]*$/.test(node.text)) return false;
-        const last = content.at(-1) ?? (waiting ? cell.before : null);
-        const whole = sharedWhole(last, node);
-        if (waiting && !whole.length) {
-            flush();
-            separate = false;
-        }
-        waiting = 0;
-        if (separate && last && !spaced(last, node)) {
-            content.push(schema.text(' ', whole));
-        }
-        separate = false;
+        join(node);
         content.push(node.isText ? node.withText(node.text.replace(/\s*[\r\n]\s*/g, ' ')) : node);
         return false;
     });
-    if (waiting && cell.after) {
-        const last = content.at(-1) ?? cell.before;
-        const whole = sharedWhole(last, cell.after);
-        if (!whole.length) flush();
-        else if (!spaced(last, cell.after)) content.push(schema.text(' ', whole));
-    }
-    return kept > cell?.room ? inlineContent(fragment, schema) : Fragment.from(content);
+    if (broken && after) join(after);
+    return kept > room ? inlineContent(fragment, schema, { before, after }) : Fragment.from(content);
 }
 
 // A loaded cell, caption, title or term can go on over several lines. A pasted one is new, and only a cell may, with hard breaks.
@@ -177,7 +171,7 @@ function normalizeLines(fragment, schema, cell) {
     const children = [];
     fragment.forEach(node => {
         if (lines.has(node.type.name) && (!oneBlock(node) || breaks(node))) {
-            const line = inlineContent(node.content, schema, cells.has(node.type.name) ? cell : null);
+            const line = inlineContent(node.content, schema, cells.has(node.type.name) ? cell : {});
             const [paragraph] = node.childCount === 1 && !node.isTextblock ? node.content.content : [schema.nodes.paragraph.create()];
             children.push(node.copy(node.isTextblock ? line : Fragment.from(paragraph.type.name === 'paragraph' ? paragraph.copy(line) : schema.nodes.paragraph.create(null, line))));
         } else {
@@ -588,8 +582,8 @@ export function pasteLine(view, slice, clear) {
     // A title or term and the block after it take pasted blocks as they are, and a comment has room behind the line.
     if (!$from.sameParent($to) && (holdsSource(slice.content) || ['carveTitle', 'carveDefinitionTerm'].includes($from.parent.type.name))) return false;
     const line = $from.node(depth);
-    const cell = cells.has(line.type.name) ? { before: $from.nodeBefore, after: $to.nodeAfter, room: breakRoom(tableWidth($from)) - breaks(line) } : null;
-    const content = inlineContent(slice.content, schema, cell);
+    const room = cells.has(line.type.name) ? breakRoom(tableWidth($from)) - breaks(line) : 0;
+    const content = inlineContent(slice.content, schema, { before: $from.nodeBefore, after: $to.nodeAfter, room });
     if (!content.size) return true;
     let at = selection.from;
     if ($from.sameParent($to)) tr.delete(at, selection.to);
