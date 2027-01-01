@@ -52,7 +52,10 @@ export function limitColumns(rows, sameRows) {
     return { marked, limited, countsOnly: limited && !(sameRows && rows.every((row) => sameCells(row))) };
 }
 
-/** The width of each row of `rows` ([colspan, rowspan] per cell), row spans from above included. */
+/**
+ * The width of each row of `rows` ([colspan, rowspan, clip] per cell), row spans from above included. `clip` gets the
+ * columns of a cell that has fewer before a row span from above.
+ */
 export function gridWidths(rows) {
     // [first column, column behind, rows left] by first column. An entry per column would grow with the counts.
     let open = [];
@@ -60,10 +63,15 @@ export function gridWidths(rows) {
         const added = [];
         let column = 0;
         let at = 0;
-        for (const [colspan, rowspan] of cells) {
+        for (const [colspan, rowspan, clip] of cells) {
             for (; at < open.length && open[at][0] <= column; at++) column = Math.max(column, open[at][1]);
-            if (rowspan > 1) added.push([column, column + colspan, rowspan]);
-            column += colspan;
+            let end = column + colspan;
+            if (clip && open[at]?.[0] < end) {
+                end = open[at][0];
+                clip(end - column);
+            }
+            if (rowspan > 1) added.push([column, end, rowspan]);
+            column = end;
         }
         const width = open.reduce((most, [, end]) => Math.max(most, end), column);
         open = (added.length > 0 ? [...open, ...added].sort((a, b) => a[0] - b[0]) : open)
@@ -72,35 +80,69 @@ export function gridWidths(rows) {
     });
 }
 
-/**
- * Fills up the short rows, since ProseMirror tables are rectangular. The way back drops the cells while empty. The columns
- * that are never written share the last cell of a row, so no count sets the number of cells. `widths` are the row widths.
- */
+/** Fills up the short rows, since ProseMirror tables are rectangular. The way back drops the cells while empty. `widths` are the row widths. */
 export function padRows(rows, widths) {
-    const widest = (each) => each.reduce((most, width) => Math.max(most, width), 0);
-    const wide = rows.some(({ content }) => content.some(({ attrs }) => attrs.colspan > WRITTEN_COLSPAN));
-    const written = !wide ? widths : gridWidths(rows.map(({ attrs: { carve }, content }) => {
-        const marked = markedColumns(carve.$spanPattern ?? []);
-        return content.map(({ attrs }, at) => [writtenColspan(spanCount(attrs.colspan), marked[at]), spanCount(attrs.rowspan)]);
-    }));
-    const [width, writtenWidth] = [widest(widths), widest(written)];
+    const width = widths.reduce((most, each) => Math.max(most, each), 0);
     for (const [index, { content }] of rows.entries()) {
-        const missing = width - widths[index];
-        const length = missing && Math.max(1, Math.min(missing, writtenWidth - written[index]));
-        for (let at = 1; at <= length; at++) content.push({ type: 'tableCell', attrs: { carve: { $pad: true } }, content: [{ type: 'paragraph' }] });
-        if (missing > length) {
-            const rest = missing - length + 1;
-            content.at(-1).attrs = { carve: { $pad: true, $padColumns: rest }, colspan: rest };
-        }
+        for (let at = widths[index]; at < width; at++) content.push({ type: 'tableCell', attrs: { carve: { $pad: true } }, content: [{ type: 'paragraph' }] });
     }
 }
 
 /**
- * A padding cell without the `colspan` that only filled up its row. Column commands change that count, so its size tells
- * nothing.
+ * A padding cell without the `colspan` that only filled up its row, which JSON of 0.2.11 and earlier has. Column commands
+ * change that count, so its size tells nothing.
  */
 export function unpadded(cell) {
-    if (cell.attrs?.carve?.$padColumns === undefined) return cell;
+    if (cell?.attrs?.carve?.$padColumns === undefined) return cell;
     const { colspan: _colspan, ...attrs } = cell.attrs;
     return { ...cell, attrs };
+}
+
+/** The `colspan` to save: the loaded one of a cell that the editor shows with fewer columns, until its span is edited. */
+export function loadedColspan(attrs) {
+    const cut = attrs?.carve?.$colspan;
+    return cut && cut.shown === (attrs.colspan ?? 1) ? cut.count : attrs?.colspan;
+}
+
+function showColumns(cell, shown) {
+    const { attrs } = cell;
+    return { ...cell, attrs: { ...attrs, colspan: shown, carve: { ...attrs.carve, $colspan: { count: loadedColspan(attrs), shown } } } };
+}
+
+// Not `spanCount`: the editor also counts to a string or a fraction.
+const isWide = (cell) => cell?.attrs?.colspan > WRITTEN_COLSPAN;
+
+/** Whether a row has a wide cell. Plain loops, since each load reads every cell. */
+function hasWide(rows) {
+    for (const row of rows) {
+        if (!Array.isArray(row?.content)) continue;
+        for (const cell of row.content) if (isWide(cell)) return true;
+    }
+    return false;
+}
+
+/**
+ * The table rows of editor JSON with the columns a save writes for each cell, since an editor builds an entry per column.
+ * The loaded count stays in `carve.$colspan`. Rows with no such cell come back as they are.
+ */
+export function limitRows(rows) {
+    if (!hasWide(rows)) return rows;
+    let limited = false;
+    const out = rows.map((row) => {
+        const pattern = row.attrs?.carve?.$spanPattern;
+        const marked = Array.isArray(pattern) ? markedColumns(pattern) : [];
+        return { ...row, content: (row.content ?? []).map((cell, at) => {
+            const most = writtenColspan(Infinity, marked[cell.attrs?.carve?.$cellIndex ?? at]);
+            const over = isWide(cell) && cell.attrs.colspan > most;
+            limited ||= over;
+            const own = unpadded(cell);
+            return over && own === cell ? showColumns(cell, most) : own;
+        }) };
+    });
+    if (!limited) return rows;
+    // Fewer columns can move a cell to a row span from above, where the editor would cut its count for good.
+    padRows(out, gridWidths(out.map(({ content }) => content.map(({ attrs }, at) => [
+        spanCount(attrs?.colspan), spanCount(attrs?.rowspan), (columns) => { content[at] = showColumns(content[at], columns); },
+    ]))));
+    return out;
 }

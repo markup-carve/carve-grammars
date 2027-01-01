@@ -144,6 +144,7 @@ for (const file of [
     'tests/tiptap-loaded-attributes-test.js',
     'tests/tiptap-colspan-limit-test.js',
     'tests/tiptap-html-colspan-test.js',
+    'tests/tiptap-live-colspan-test.js',
     'tiptap/tests/editing-rules.test.js',
     'tiptap/tests/random-edits.test.js',
 ]) {

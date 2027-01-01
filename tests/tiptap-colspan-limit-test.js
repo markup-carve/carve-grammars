@@ -92,7 +92,9 @@ assert.deepEqual(saved(doc([row(cell('a', 1000), cell('b'))])), [1001, 1001, 100
 
     const counted = treeToProseMirror(proseMirrorToTree(doc([row(cell('a', 1500), cell('b')), row(cell('c'))], { $bareSpans: true })))
     const last = counted.content[0].content[1].content.at(-1)
-    assert.equal(last.attrs.colspan, 501)
+    assert.equal(last.attrs.colspan, undefined)
+    // JSON of 0.2.11 and earlier has the other columns here.
+    last.attrs = { carve: { $pad: true, $padColumns: 501 }, colspan: 501 }
     // A column command changes the count.
     last.attrs.colspan = 502
     last.content = cell('new').content
@@ -105,16 +107,17 @@ assert.deepEqual(saved(doc([row(cell('a', 1000), cell('b'))])), [1001, 1001, 100
     assert.match(serializeToCarve(data, { engine }), /^\{table[^}]*\}\n```csv\n[^]*\nb,+new\n```\n$/)
 }
 
-// A load keeps every count. A short row gets a limited number of padding cells, and the last one covers the rest.
-for (const [colspan, last] of [[1000, undefined], [1001, 2], [HUGE, HUGE - 999]]) {
+// A load gives the editor at most 1,000 columns and keeps the count beside them. A short row gets as many padding cells.
+for (const colspan of [1000, 1001, HUGE]) {
     const tree = proseMirrorToTree(doc([row(cell('a', colspan, 2), cell('b')), row(cell('c')), row(cell('d'))], { $bareSpans: true }))
     const pm = treeToProseMirror(tree)
     const [first, covered, short] = pm.content[0].content.map(({ content }) => content)
-    assert.deepEqual(first.map(({ attrs }) => attrs.colspan), [colspan, undefined])
+    assert.deepEqual(first.map(({ attrs }) => attrs.colspan), [1000, undefined])
+    assert.deepEqual(first[0].attrs.carve?.$colspan, colspan > 1000 ? { count: colspan, shown: 1000 } : undefined)
     // The row span of `a` holds the other columns of this row.
     assert.equal(covered.length, 1)
     assert.equal(short.length, 1001)
-    assert.equal(short.at(-1).attrs.colspan, last)
+    assert.equal(short.at(-1).attrs.colspan, undefined)
     assert.equal(short.at(-1).attrs.carve.$pad, true)
     assert.deepEqual(proseMirrorToTree(pm), tree)
 }

@@ -140,7 +140,8 @@ export function proseMirrorToTreeWithOrigins(doc: JSONContent, options?: CarveTr
 export function proseMirrorPointer(pointers: Record<string, string>, path: string): string | null;
 export function carveToProseMirror(source: string, options: CarveLoadOptions): JSONContent;
 /**
- * Editor JSON stored by carve-grammars 0.2.7 or earlier in the current shape. Current JSON comes back as it is. The kit
+ * Editor JSON stored by carve-grammars 0.2.7 or earlier in the current shape, with at most 1,000 columns for a cell's
+ * `colspan`, or its loaded `<` cells if there are more; the count stays in `carve`. Current JSON comes back as it is. The kit
  * calls it for an editor's `content` and for the commands that set or insert content.
  */
 export function migrateProseMirrorJson(json: JSONContent): JSONContent;
