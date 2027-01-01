@@ -6203,6 +6203,25 @@ if (Prism?.languages.carve) {
         // The quote markers of a quoted text line that goes on like a block.
         const quoteLead = /^\uFEFF?[ \t]*>(?: *>)*/gm;
         const blockLead = / *(?:>(?: |$)|(?:[-*]|[0-9A-Za-z]*[.)])[ {]|(?:#{1,6}|={1,6}|\^) )/y;
+        // The end of the text line in which a link, span or braced mark that opens in the line from `start` to `end` closes.
+        const SPAN_LINES = 32;
+        const spanEnd = (source, start, end, textLines) => {
+            const part = /\\.|[[\]{}]/g;
+            let open = 0;
+            for (let at = start, stop = end, left = SPAN_LINES; left > 0; left--) {
+                const line = source.slice(at, stop);
+                part.lastIndex = 0;
+                for (let found; (found = part.exec(line));) {
+                    if (found[0] === '[' || found[0] === '{') open++;
+                    else if (found[0] === ']' || found[0] === '}') open = Math.max(0, open - 1);
+                }
+                if (open === 0) return stop;
+                at = stop + (source.startsWith('\r\n', stop) ? 2 : 1);
+                if (!textLines.has(at)) return end;
+                stop = lineEndAfter(source, at);
+            }
+            return end;
+        };
         // The one whose markers `lead` matches, or null.
         const readQuotedText = (source, lead) => {
             const { marks, textLines, carets } = blockScan(source);
@@ -6220,7 +6239,8 @@ if (Prism?.languages.carve) {
             // As in lazyPattern, code over several lines stays whole.
             const [from, to] = codeAt(source, index + lead[0].length);
             if (from < index) return null;
-            if (to !== -1) lead[0] = source.slice(index, lineEndAfter(source, to));
+            const last = to === -1 ? spanEnd(source, index, index + lead[0].length, textLines) : lineEndAfter(source, to);
+            lead[0] = source.slice(index, last);
             carveBlocks.quoted = { text: lead[0], length: end - index };
             return lead;
         };

@@ -29,4 +29,20 @@ for (const [source, span] of [
     assert.equal(code(source), span, JSON.stringify(source));
     count++;
 }
+
+// A link or a braced mark over several lines stays one token beside the text lines that are colored whole.
+const types = (source) => {
+    const read = (node) => (typeof node === 'string' ? [] : Array.isArray(node) ? node.flatMap(read) : [[node.type, read(node.content)]].flat(2));
+    return read(Prism.tokenize(source, Prism.languages.carve));
+};
+for (const [source, type] of [
+    ['> ::: note\n> ^ foo [abc\n> def](x)\n> :::\n', 'url'],
+    ['> ::: note\n> ^ foo {=abc\n> def=}\n> :::\n', 'highlight'],
+    ['> ^ foo [abc\n> def](x)\n', 'url'],
+    ['> ::: note\r\n> ^ foo [abc\r\n> def](x)\r\n> :::\r\n', 'url'],
+]) {
+    assert.ok(types(source).includes(type), JSON.stringify(source));
+    count++;
+}
+assert.ok(!types('> ::: note\n> ^ foo [abc\n> - def\n> :::\n').includes('list'));
 console.log(`quoted code over several lines: ${count} checks passed`);
