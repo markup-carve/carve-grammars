@@ -86,7 +86,7 @@ check('|= A |= B |\n| a | b |\n', ({ select, paste }) => {
 check('| 1 |\n', ({ select, paste }) => {
     select('1');
     paste('<p>Eins<br><a href="https://example.com">Link</a> <img src="x.png" alt="X"></p><p>Zwei</p>');
-}, '| 1Eins [Link](https://example.com) ![X](x.png) Zwei |\n');
+}, '| 1Eins\\ |\n+ [Link](https://example.com) ![X](x.png) Zwei |\n');
 check('::: note "News"\nBody\n:::\n', ({ select, paste }) => {
     select('News');
     paste('<table><tr><td>X</td><td>Y</td></tr></table>');
@@ -94,7 +94,7 @@ check('::: note "News"\nBody\n:::\n', ({ select, paste }) => {
 check('Here\n', ({ select, paste }) => {
     select('Here');
     paste('<table><tr><td>First<br>Second</td><td><p>Eins</p><p>Zwei</p></td></tr></table>');
-}, 'Here\n\n| First Second | Eins Zwei |\n');
+}, 'Here\n\n| First\\ | Eins Zwei |\n+ Second | |\n');
 check(figure + '\n|= A |\n| 1 |\n', ({ select, key, commands }) => {
     select('Author');
     key('Enter');
@@ -206,7 +206,109 @@ check('| a | b |\n', ({ positions, commands, paste }) => {
 check('| a |\n', ({ select, paste }) => {
     select('a');
     paste('<table><tr><td>One<br>Two</td><td>Three</td></tr></table>');
-}, '| One Two | Three |\n');
+}, '| One\\ | Three |\n+ Two | |\n');
+// A pasted `<br>` stays a line break in a cell. Each starts a continuation row, outside every mark.
+check('| a | b |\n', ({ select, paste }) => {
+    select('a');
+    paste('<b>One<br>Two</b><br><br>Three<br>');
+}, '| a{*One*}\\ | b |\n+ *Two*\\ | |\n+ \\ | |\n+ Three | |\n');
+check('| xy |\n', ({ positions, commands, paste }) => {
+    commands.setTextSelection(positions('text', 'xy')[0] + 1);
+    paste('<p><br>b<br><br></p>');
+}, '| x\\ |\n+ b\\ |\n+ y |\n');
+check('| a | b |\n', ({ positions, commands, paste }) => {
+    const [anchorCell, headCell] = positions('tableCell');
+    commands.setCellSelection({ anchorCell, headCell });
+    paste('<p>One<br>Two</p>');
+}, '| One\\ | One\\ |\n+ Two | Two |\n');
+check('| a\\ | c |\n+ *b* | |\n', ({ positions, copy, select, paste }) => {
+    const [from] = positions('text', 'a');
+    const [to] = positions('text', 'b');
+    const copied = copy(from, to + 1);
+    select('c');
+    paste(...copied);
+}, '| a\\ | ca\\ |\n+ *b* | *b* |\n');
+// Copied rows keep theirs.
+check('| a\\ | c |\n+ b | |\n\nEnd\n', ({ positions, commands, view, paste }) => {
+    const [anchorCell, headCell] = positions('tableCell');
+    commands.setCellSelection({ anchorCell, headCell });
+    const clipboardData = new DataTransfer();
+    view.dom.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+    commands.setTextSelection(positions('text', 'End')[0] + 3);
+    paste(clipboardData.getData('text/html'));
+}, '| a\\ | c |\n+ b | |\n\nEnd\n\n| a\\ | c |\n+ b | |\n');
+// Two halves of a note would be two notes, and of a span with an id two of that id.
+for (const [source, saved] of [['^[x\\\ny]', '^[x y]'], ['[x\\\ny]{#i}', '[x y]{#i}']]) check(`${source}\n\n| c |\n`, ({ positions, copy, select, paste }) => {
+    const [from] = positions('text', 'x');
+    const copied = copy(from, from + 3);
+    select('c');
+    paste(...copied);
+}, `${source}\n\n| c${saved} |\n`);
+// The break before the rest of a span with an id is a space in it.
+check('[x\\\ny]{#i} b\n\n| c |\n', ({ positions, copy, select, paste }) => {
+    const [from] = positions('text', 'x');
+    const [first, second] = [copy(from, from + 1), copy(from + 1, from + 3)];
+    select('c');
+    paste(...first);
+    paste(...second);
+}, '[x\\\ny]{#i} b\n\n| c[x y]{#i} |\n');
+check('![a](a.png)\n^ X\n', ({ select, paste }) => {
+    select('X');
+    paste('One<br>Two');
+}, '![a](a.png)\n^ XOne Two\n');
+// The last breaks of a cell show nothing in HTML.
+for (const [cell, saved] of [['\n<br>\n', '|'], ['a<br> ', 'a |'], ['<span>a<br></span>', 'a |'], ['a<br><b>b</b><br><br>', 'a\\ |\n+ *b* |']]) check('X\n', ({ select, paste }) => {
+    select('X');
+    paste(`<table><tr><td>${cell}</td></tr></table>`);
+}, `X\n\n| ${saved}\n`);
+check('| [mm nn]{#j} |\n', ({ positions, commands, copy, paste }) => {
+    const [from] = positions('text', 'mm nn');
+    const [html] = copy(from, from + 1);
+    commands.setTextSelection({ from: from + 1, to: from + 2 });
+    paste(html.replace('>m<', '>m<br><'));
+});
+check('| a\\ |\n+ [mm nn]{#j} |\n', ({ positions, commands, copy, paste }) => {
+    const [from] = positions('text', 'mm nn');
+    const copied = copy(from - 1, from + 2);
+    commands.setTextSelection(from + 4);
+    paste(...copied);
+}, '| a\\ |\n+ [mm nmmn]{#j} |\n');
+// Breaks that a row of the table has no room for become spaces, so the document can be saved.
+{
+    const row = (first, columns) => `| ${first} |${' d |'.repeat(columns - 1)}\n`;
+    const line = (count) => `b${'<br>c'.repeat(count)}`;
+    for (const [count, times, broken] of [[100, 1, true], [101, 1, false], [50, 2, true], [51, 2, false]]) {
+        const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(row('a', 101), { engine }) });
+        editor.commands.setTextSelection(4);
+        for (let time = 0; time < times; time++) {
+            const clipboardData = new DataTransfer();
+            clipboardData.setData('text/html', line(count));
+            editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        }
+        const rows = serializeToCarve(editor.getJSON(), { engine }).split('\n').length - 1;
+        if (rows !== 1 + (broken ? count * times : count * (times - 1))) throw Error(`${count} breaks ${times} times gave ${rows} rows`);
+        editor.destroy();
+    }
+    // Pasted at the last of 101 columns, the table of 101 columns makes one of 201.
+    for (const [count, source, saved] of [[100, 'X\n', 101], [101, 'X\n', 1], [49, row('a', 101), 50], [60, row('a', 101), 1]]) {
+        const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine }) });
+        editor.commands.setTextSelection(editor.state.doc.firstChild.nodeSize - 3);
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/html', `<table><tr><td>${line(count)}</td>${'<td>d</td>'.repeat(100)}</tr></table>`);
+        editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        const rows = serializeToCarve(editor.getJSON(), { engine }).split('\n').filter((text) => /^[|+]/.test(text)).length;
+        if (rows !== saved) throw Error(`a pasted table with ${count} breaks gave ${rows} rows`);
+        editor.destroy();
+    }
+    // Rows without a table count the cells that span down into them.
+    const editor = new Editor({ extensions: [CarveKit], content: carveToProseMirror(row('a', 100), { engine }) });
+    editor.commands.setTextSelection(editor.state.doc.firstChild.nodeSize - 3);
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html', `<tr data-pm-slice="1 1 []"><td rowspan="3" colspan="60">x</td></tr><tr><td rowspan="2" colspan="60">y</td></tr><tr><td>${line(60)}</td>${'<td>d</td>'.repeat(59)}</tr>`);
+    editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    if (!serializeToCarve(editor.getJSON(), { engine }).includes('b c c')) throw Error('pasted rows kept their breaks');
+    editor.destroy();
+}
 check(':: First\n   second\n: Body\n', ({ select, commands }) => {
     select('second');
     commands.insertContent('!');
