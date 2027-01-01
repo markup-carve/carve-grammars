@@ -38,6 +38,17 @@ assert.deepEqual(proseMirrorToTree(treeToProseMirror(future)), { ...migrated, ch
     { ...migrated.children[0], children: [{ type: 'text', value: 'First.' }] }, migrated.children[1],
 ] }, 'the removed namespace is dropped even with an unknown version')
 
+// C2-A-161: the kit takes out its own entry, and the list only with it.
+const other = { name: 'acme.note', version: '1', required: false, slots: [] }
+for (const [given, kept] of [
+    [[], { extensions: [] }], [undefined, {}], [[other], { extensions: [other] }],
+    [tree.extensions, {}], [[...tree.extensions, other], { extensions: [other] }],
+]) {
+    const supplied = { type: 'document', astVersion: '3.0', ...(given && { extensions: given }), children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a' }] }] }
+    const { extensions, ...rest } = supplied
+    assert.deepEqual(proseMirrorToTree(treeToProseMirror(supplied)), { ...rest, ...kept }, `extensions ${JSON.stringify(given)}`)
+}
+
 const editor = new Editor({ extensions: [CarveKit] })
 editor.commands.setCarveContent(json, { emitUpdate: false })
 assert.deepEqual(proseMirrorToTree(editor.getJSON()), migrated, 'the Tiptap schema keeps migrated identities')
