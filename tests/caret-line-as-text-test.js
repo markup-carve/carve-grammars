@@ -81,4 +81,25 @@ for (const [container, [first, next, last = '']] of Object.entries(containers)) 
         }
     }
 }
+// An item whose own text starts with a caret keeps its marker.
+for (const source of ['> - ^ cap\n>   more\n', '- ^ cap\n', '> h\n>\n> 1. ^ cap\n']) {
+    const at = source.search(/[-1]/);
+    for (const [name, read] of Object.entries(scopeAt)) {
+        assert.match(read(source, at), SCOPES.bullet, `${name}: item marker in ${JSON.stringify(source)}`);
+        count++;
+    }
+}
+// In a quoted div, and in a div whose text Prism reads in parts.
+for (const [source, opens] of [
+    ['> ::: note\n> ^ cap\n> - c\n> :::\n', false], ['> ::: note\n> hi\n> - c\n> :::\n', false], ['> ::: note\n> # h\n> - c\n> :::\n', true],
+    ['::: figure {.a}\n```\n```\n::: figure {.a}\n:::\n:::\n^ cap\n- i\n:::\n', true],
+    ['  ::: >\n  ::: |\n  :::\n  [l](u) z\n  :::\n  ^ cap\n  - i\n  :::\n', true],
+]) {
+    const at = source.indexOf('- ');
+    assert.equal(opensAt(source, at, 'list'), opens);
+    for (const [name, read] of Object.entries(scopeAt)) {
+        assert.equal(SCOPES.bullet.test(read(source, at)), opens, `${name}: ${JSON.stringify(source)}`);
+        count++;
+    }
+}
 console.log(`caret lines that are text: ${count} checks passed`);
