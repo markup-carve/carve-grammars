@@ -24,6 +24,7 @@ for (const file of [
     'tests/dash-run-between-operators-test.js',
     'tests/prism-hljs-differential-test.js',
     'tests/prism-quoted-comment-test.js',
+    'tests/caret-line-as-text-test.js',
     'tests/prism-hljs-long-line-time-test.js',
     'tests/prism-hljs-list-marker-line-test.js',
     'tests/prism-hljs-snippet-test.js',

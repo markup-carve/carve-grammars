@@ -786,7 +786,8 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     const CODE_FENCE = shape('(`{3,})[^`]*$');
     const COMMENT_FENCE = shape('%{3,}');
     const DIV_FENCE = shape('(:{3,})(?=[ A-Za-z0-9_-]|[ \\t]*$)[ \\t]*(.?)');
-    const FIGURE = shape(':{3,} *figure(?![A-Za-z0-9_-])');
+    // C2-B-127: with a title or a label it is a plain div.
+    const FIGURE = shape(':{3,} *figure(?![A-Za-z0-9_-])(?! +(?:"(?:[^"\\\\]|\\\\.)*"|\\[[^\\]]*\\]))');
     const BREAK = shape('\\*{3,}[ \\t]*$');
     const LINE_COMMENT = shape('%%(?!%)');
     const REGION_MARKER = shape('%%[ \\t]*#(?:region|endregion)(?![A-Za-z0-9_-])');
@@ -1429,7 +1430,9 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
             }
             if (this.stack.length > MAX_DEPTH) return { kind: 'paragraph', lines: 1, captioned: false };
             if (sign === '|') return { kind: 'verse', char: ':', length, column: 0, comment: 0, stanza: false };
-            this.stack.push({ kind: 'div', length, column: 0, content: 0, captioned: sign === '>' || this.test(FIGURE) !== null });
+            // Figure groups do not nest.
+            const figure = this.test(FIGURE) !== null && !this.stack.some((open) => open.figure);
+            this.stack.push({ kind: 'div', length, column: 0, content: 0, figure, captioned: sign === '>' || figure });
             return null;
         }
 
