@@ -6542,13 +6542,44 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         BLOCKQUOTE.contains.splice(sink, 0, ...inline);
         const content = BLOCKQUOTE.contains.find((mode) => mode.contains?.some((child) => child.begin?.source === '(?<=[ \\t])%%'));
         content.contains.push(...inline.slice(ONE_LINE_VERBATIM.length + 4));
+        // The offsets of the runs that no escape, comment or code span of their quoted line takes.
+        const freeRuns = (input, start) => {
+            const end = (input.indexOf('\n', start) + 1 || input.length + 1) - 1;
+            const last = new Map();
+            for (const run of input.slice(start, end).matchAll(/`+/g)) last.set(run[0].length, start + run.index);
+            const free = new Set();
+            const unclosed = new Set();
+            const token = /\\.|\{%|\{#(?![\w-][^{}]*\})|`+/gs;
+            token.lastIndex = start;
+            for (let part; (part = token.exec(input)) && part.index < end;) {
+                const [text] = part;
+                if (text[0] === '\\') continue;
+                if (text[0] === '{') {
+                    if (unclosed.has(text)) continue;
+                    const close = input.indexOf(text[1] + '}', token.lastIndex);
+                    if (close === -1 || leavesText(input, part.index, close)) unclosed.add(text);
+                    else token.lastIndex = close + 2;
+                } else if (last.get(text.length) > part.index) {
+                    const closer = RegExp('(?<!`)' + text + '(?!`)', 'g');
+                    closer.lastIndex = token.lastIndex;
+                    token.lastIndex = closer.exec(input).index + text.length;
+                } else free.add(part.index);
+            }
+            return { input, start, end, free };
+        };
+        let runs = {};
+        const isFree = (input, at) => {
+            if (runs.input !== input || at < runs.start || at > runs.end) runs = freeRuns(input, lineStartBefore(input, at));
+            return runs.free.has(at);
+        };
         // Code that goes on in lazy lines holds the quote open with it.
         BLOCKQUOTE.contains.push(...[MATH_DISPLAY, MATH_INLINE, LITERAL_INLINE, INLINE_CODE]
             .map((mode) => ({
                 ...mode,
                 'on:begin': (m, resp) => {
                     // A fence run in text: the span takes the quote markers on its lines, as a fence does.
-                    runOpener(endsText)(m, resp);
+                    if (isFree(m.input, m.index + m[0].length - widthOf(m[0]))) runOpener(endsText)(m, resp);
+                    else resp.ignoreMatch();
                     if (widthOf(m[0]) > 2) return;
                     // In a line that goes on with a text the run may be the closer of one above.
                     if (!resp.isMatchIgnored && blockScan(m.input).textLines.has(lineStartBefore(m.input, m.index))) resp.ignoreMatch();

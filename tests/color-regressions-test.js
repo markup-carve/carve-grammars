@@ -169,9 +169,17 @@ check(/url/, [
     ['| [a[^] b](u) |\n', '<td>[a[^] b](u)</td>', ''],
 ], ['prism']);
 check(/bold/, [['| [[]( *a*](u) |\n', '<strong>a</strong></a>', '*a*']], ['prism']);
+// C2-I-025: a backtick in a comment of a quote opens no code, nor does the end of a span behind an escaped one.
+check(/code/, [
+    ['> {#`\n>#}`\n', '<span class="critic-comment">`&gt;</span>`', ''],
+    ['> {#`\n> #}`\n', '<span class="critic-comment">`</span>`', ''],
+    ['> {#id} `a\n> b`\n', '<code>ab</code>', '`a > b`'],
+    ['> a `b\n> c` d\n', '<code>bc</code>', '`b > c`'],
+], ['highlightjs']);
+check(/code/, [['> \\``a`\n>`\n', '`<code>a</code>&gt;`', '']], ['highlightjs']);
 
 for (const name of ['prism', 'highlightjs']) {
-    for (const [head, unit, tail] of [['| ', '[x](a`b) ', '` |'], ['| ', '{# a `|` #} ', '|'], ['{footer-rows=2}\n', '| ^ | < |\n', ''], ['{body-rows="1,1"}\n', '| a | ^ |\n', ''], [':: t\n', ': - [>] | a |\n', ''], ['- > ', '-{} ', 'a'], ['| ', '[{# a](u) ', '|'], ['| ', '[{# a', '](u) |']]) {
+    for (const [head, unit, tail] of [['| ', '[x](a`b) ', '` |'], ['| ', '{# a `|` #} ', '|'], ['{footer-rows=2}\n', '| ^ | < |\n', ''], ['{body-rows="1,1"}\n', '| a | ^ |\n', ''], [':: t\n', ': - [>] | a |\n', ''], ['- > ', '-{} ', 'a'], ['| ', '[{# a](u) ', '|'], ['| ', '[{# a', '](u) |'], ['> ', '{# ` ', 'a\n> b'], ['> ', '\\`` a ', 'a\n> b']]) {
         const ratio = growth(name, (size) => head + unit.repeat(size) + tail, 100);
         assert.ok(ratio < 5, `${name}: ${JSON.stringify(unit)} grows ${ratio.toFixed(1)} times faster than the text`);
         checks++;
