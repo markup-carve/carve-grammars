@@ -64,8 +64,40 @@ for (const before of ['%% a ` b\n\n', '%% a ` b\n', '# a ` b\n', 'a {% ` %} ', '
 
 for (const source of ['hello `abc\nword. <b>`{=html}', 'a `b\n- <b>`{=html}', 'a `b\n| x <b>`{=html}', '- a `b\n  <b>`{=html}', '> a `b\n> <b>`{=html}', 'a `b\n>\n<b>`{=html}']) has('prism', source, '<b>', /raw-inline/);
 
+// A heading below a marker line stands unless a paragraph is open there (C2-B-024, C2-B-025).
+for (const source of ['- == Intro\n== Head\n\n*after*', '- == Intro\n  == Head', '- == Intro\n  more\n== Head', '- text\n== Head', ':: t\n: text\n== Head\n\n*after*', ':: t\n: text\n  == Head', ':: t\n: text\n\n== Head', ':: t\n: ***\n== Head', ':: t\n: %% c\n== Head', ':: t\n: {.a}\n== Head', ':: t\n: == B\n== Head', ':: t\n: | a |\n== Head', ':: t\n: ![a](b)\n== Head', ':: t\n: [a]: /u\n== Head', ':: t\n: - == B\n== Head', ':: t\n: %% c\n  text\n== Head', ':: t\n: {*b*}\n== Head', ':: t\n: ```c```\n== Head', ':: t\n: {{ a.crv }}\n== Head', ':: t\n: $$`x`\n== Head',
+    'text\n:::note\ninside\n:::\n\n== Head', 'text\n::: note\ninside\n:::\n\n== Head', ':: t\n: *b* c\n== Head', ':: t\n: [a](b) c\n== Head', '- :: t\n  : text\n  == Head']) {
+    const expected = /<h[12][^>]*>Head/.test(render(source));
+    for (const name of Object.keys(engines)) {
+        // highlight.js and Prism take every line below a description as its text.
+        if (expected && /^: (?!text)/m.test(source) && !/textmate|compact/.test(name)) continue;
+        assert.equal(kinds.heading.scope.test(scopeAt(name, source, 'Head')), expected, `${name}: Head in ${JSON.stringify(source)}`);
+    }
+}
+for (const name of Object.keys(engines)) assert.doesNotMatch(scopeAt(name, ':: t\n: text\n> Lazy', 'Lazy'), /quote/, name);
+for (const name of Object.keys(engines)) has(name, ':: t\n: %% c\n> Head', 'Head', /quote/);
+// An include stands alone on its line (C2-B-201).
+for (const source of ['= {{ a.crv }}', 'text\n{{ a.crv }}', 'text\n{{ a.crv }}\n{{ b.crv }}']) {
+    for (const name of Object.keys(engines)) assert.doesNotMatch(scopeAt(name, source, 'a.crv'), /include|meta/, `${name}: ${JSON.stringify(source)}`);
+}
+for (const source of ['{{ a.crv }}', '= T\n{{ a.crv }}', 'text\n\n{{ a.crv }}', '- a\n\n  {{ a.crv }}', 'text\n::: note\n{{ a.crv }}\n:::']) {
+    for (const name of Object.keys(engines)) has(name, source, 'a.crv', /include|meta/);
+}
+for (const source of ['= Use {{ $name }}', 'text\n{{ $name }}']) for (const name of ['textmate', 'compact']) has(name, source, 'name', /snippet/);
+// A mark in a heading goes on over the heading's own lines (C2-B-234).
+for (const [source, text, expected] of [
+    ['= *one\n  two* b', 'two', true], ['= {*one\n  two*} b', 'two', true], ['- = *one\n    two* b', 'two', true],
+    ['= *one\n  two\\*\n== next*', 'one', false], ['= *one\n  *two* b', 'two', true], ['= *one `*`\n  two', 'one', false],
+    ['= *one -10\n  two* b', 'one', true], ['= *one https://example.com\n  two* b', 'one', true], ['= *one\n  a * b end* tail', 'one', true], ['= *one {% hidden %}\n  two* b', 'one', true], ['= {*one {+x+} *\n  two*} b', 'one', true],
+    ['= *one\ntwo* b', 'one', false], ['= *one\n\n  two* b', 'one', false], ['= *one\n  two b', 'one', false], ['| *one |\n| two* |', 'one', false],
+]) for (const name of ['prism', 'highlightjs']) assert.equal(/strong|bold bold/.test(scopeAt(name, source, text)), expected, `${name}: ${text} in ${JSON.stringify(source)}`);
+assert.doesNotMatch(scopeAt('highlightjs', '= *one\n  *two* b', 'one'), /strong/);
+assert.equal(scopeAt('highlightjs', '= *one /two\n  three* x/ b\n\nnext', 'next'), '');
+assert.match(scopeAt('highlightjs', '= *one /two/\n  three* b', 'three'), /strong/);
+for (const source of ['= *one %% hidden\n  two*', '= {*one %% hidden\n  two*}', '= *one\n  %% hidden\n  two*']) has('highlightjs', source, 'hidden', /comment/);
+
 const shapes = [
-    ['- ', 'a'], ['1. - ', 'a'], ['-{.c} ', 'a'], ['`a` ', '`b`{=html}'], ['`a ', 'b'], ['`a`{=html} ', 'b'], ['{% ', 'b'], ['| a |{.x} < ', '|'], ['{.x }', ' < |'], ['{{ a @code }}\n', '^ Cap'], ['{{ a }}\n', '^ Cap'], ['|= < ', '|'], ['| a ', '| {.x}'], ['> ', '= A'],
+    ['- ', 'a'], ['1. - ', 'a'], ['-{.c} ', 'a'], ['`a` ', '`b`{=html}'], ['`a ', 'b'], ['`a`{=html} ', 'b'], ['{% ', 'b'], ['| a |{.x} < ', '|'], ['{.x }', ' < |'], ['{{ a @code }}\n', '^ Cap'], ['{{ a }}\n', '^ Cap'], ['= *a\n  ', 'b'], ['= a\n  {_b /c `d` ', 'b'], ['= a\n  /b * c ', 'b'], ['= a\n  _b ', 'b'], ['= a {% b ', 'c'], [':: t\n: %% c\n', 'b'], ['  *a\n', '*'], [':: t\n: d\n== h\n', 'b'], ['- = a\n= b\n', 'c'], ['|= < ', '|'], ['| a ', '| {.x}'], ['> ', '= A'],
 ];
 for (const name of ['prism', 'highlightjs', 'textmate']) {
     for (const [unit, end] of shapes) {

@@ -2405,6 +2405,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     ];
 
     // Headings: # to ######
+    let headingLabel;
     const HEADING = {
         className: 'section',
         // Anchored `^[ \t]*` on purpose - no container model here, see the
@@ -2418,7 +2419,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         'on:begin': (m, resp) => {
             const start = lineStartBefore(m.input, m.index);
             m.rule.scope = markerIsParagraphText({ input: m.input, index: start }) ? undefined : 'section';
-            resp.data.label = { column: columnOf(m.input.slice(start, m.index + m[0].search(/[#=]/))), until: -1 };
+            headingLabel = resp.data.label = { column: columnOf(m.input.slice(start, m.index + m[0].search(/[#=]/))), until: -1 };
         },
         // A heading is a label: it holds every line below it indented past its
         // marker, comment-only lines unseen (C2-B-154, C2-B-234). The end takes
@@ -5806,10 +5807,43 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         lineClosers.spans.set(key, { from, at, closes });
         return closes;
     };
-    const unlessClosed = (inCell) => (m, resp) => {
+    // Whether the span opened before `from` closes on a later line of the heading `label`. A nearer opener takes the
+    // closer (C2-I-051), and a span of another kind that is still open there would run past the heading.
+    const closesBelow = (source, from, delimiter, braced, label) => {
+        const canOpen = (at) => !/[\p{L}\p{N}:/{]/u.test(source[at - 1] ?? '') && /[^\s/]/.test(source[at + 1] ?? '');
+        const canClose = (at) => /\S/.test(source[at - 1]) && !/[\p{L}\p{N}]/u.test(source[at + 1] ?? '');
+        if (!braced && !('*/'.includes(delimiter) && canOpen(from - 1))) return false;
+        const own = (braced ? '{' : '') + delimiter;
+        const token = /\\[^\r\n]|`+|\{%(?:[^%\n]|%(?!\}))*%\}|\{%|(?<!\S)%%|\{[*/_~=^,+\-#]|[*/_~=^,+\-#]\}|[*/]|\n/g;
+        token.lastIndex = from;
+        const unclosed = new Set();
+        const open = new Set();
+        for (let m; (m = token.exec(source));) {
+            const [text] = m;
+            const at = m.index;
+            if (text === '\n') {
+                if (!labelContinues(source, at + 1, label, true)) return false;
+                unclosed.clear();
+            } else if (text[0] === '`') token.lastIndex = codeEnd(source, at, unclosed);
+            else if (text === '{%' || text === '%%' || text === own && braced) return false;
+            else if (text[0] === '\\' || text[0] === '{' && text[1] === '%') continue;
+            else if (text[0] === '{') open.add(text);
+            else if (text[1] === '}' && (open.has('{' + text[0]) || own === '{' + text[0])) {
+                if (own === '{' + text[0]) return open.size === 0;
+                open.delete('{' + text[0]);
+            } else if (text[0] === own) {
+                if (canClose(at)) return open.size === 0;
+                if (canOpen(at)) return false;
+            } else if (open.has(text) && canClose(at)) open.delete(text);
+            else if ('*/'.includes(text) && canOpen(at)) open.add(text);
+        }
+        return false;
+    };
+    const unlessClosed = (inCell, label) => (m, resp) => {
         const braced = m[0] === '{';
         const at = m.index + (braced ? 1 : 0);
-        if (closesOnLine(m.input, at + 1, m.input[at], braced, inCell)) resp.ignoreMatch();
+        if (closesOnLine(m.input, at + 1, m.input[at], braced, inCell)
+            || (label && closesBelow(m.input, at + 1, m.input[at], braced, label()))) resp.ignoreMatch();
     };
 
     /*
@@ -5828,7 +5862,9 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         FORCED_STRONG, FORCED_EMPHASIS, FORCED_UNDERLINE, FORCED_STRIKE, FORCED_HIGHLIGHT, REFUSED_SHAFT, comparisonAfterArrow, OPERATOR_TEXT, TYPOGRAPHY,
     ];
     // A block glued to an inline host is its attributes (`# *a b*{.q}`); a trailing `{#id}` stays text.
-    HEADING.contains = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, LINE_COMMENT, HEADING_TAG, ATTRIBUTE, ...LINE_INLINE];
+    HEADING.contains = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, LINE_COMMENT, HEADING_TAG, ATTRIBUTE,
+        // A heading's own lines go on below (C2-B-234), and so does a span in it.
+        ...LINE_INLINE.slice(0, 2).map((mode) => ({ ...mode, 'on:begin': unlessClosed(false, () => headingLabel) })), ...LINE_INLINE.slice(2)];
     // A CAPTION'S CONTENT IS AN INLINE RUN TOO, and it was flat for the same
     // reason: `^ cap %% hidden` renders `<figcaption>cap</figcaption>` and
     // `^ cap `x %% b` c` keeps the span. No `HEADING_TAG` here - a caption takes
