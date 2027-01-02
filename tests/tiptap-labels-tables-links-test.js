@@ -264,6 +264,7 @@ for (const [source, numbers] of [
     ['{{ $team }}\n\nTools[^second].\n\n{$team}: {{ $name }}\n\n{$name}: Carve[^first]\n\n' + notes, ['2']],
     ['{$team}: Carve[^first] {{ $team }}\n\nTools[^second] {{ $team }}.\n\n' + notes, ['1']],
     ['A^[{{ $team }}] B[^second]\n\n{$team}: Carve[^first]\n\n' + notes, ['2']],
+    ['{$x}: Hello^[{{ $x }}]\n\n{{ $x }} then [^first].\n\n[^first]: See [^second].\n[^second]: End.\n', ['2', '3']],
 ]) check(source, ({ values }) => assert.deepEqual(values('data-number'), numbers))
 for (const [source, label] of [
     ['= [Open [API]{.caps}]{.product}\n\nSee </#Open-API>.\n', 'Open API'],
@@ -275,6 +276,9 @@ for (const [source, label] of [
 {
     const levels = Array.from({ length: 15 }, (_, at) => `{$s${at}}: ${`{{ $s${at + 1} }}`.repeat(10)}\n\n`).join('')
     check(levels + '{$s15}: x\n\n= {{ $s0 }}\n', () => {})
+    // Few nodes with a long text stop at the limit for its bytes (C2-N-094).
+    const long = Array.from({ length: 4 }, (_, at) => `{$t${at}}: ${`{{ $t${at + 1} }}`.repeat(10)}\n\n`).join('')
+    check(long + `{$t4}: ${'x'.repeat(60_000)}\n\n= {{ $t0 }} end\n\n</#end>\n`, () => {})
 }
 
 // A data cell in the head gives its column no alignment (C2-B-213).
@@ -286,6 +290,16 @@ check('{header-rows=1}\n| Name |{>} Cost |\n| Tea | 12 |\n', ({ root, at, editor
     assert.deepEqual(aligns(), ['', 'center', '', 'center'])
     return '{header-rows=1}\n| Name |{~} Cost |\n| Tea |{~} 12 |\n'
 })
+check('{header-rows=1}\n| A | Cost |\n| Tea |{>} 12 |\n| Milk |{>} 3 |\n', ({ at, editor }) => {
+    at('3')
+    assert.ok(editor.commands.addRowAfter())
+    return '{header-rows=1}\n| A | Cost |\n| Tea |{>} 12 |\n| Milk |{>} 3 |\n| |{>} |\n'
+})
+for (const colspan of [0, null]) {
+    const json = load('| a |\n')
+    json.content[0].content[0].content[0].attrs.colspan = colspan
+    new Editor({ extensions: [CarveKit], content: json }).destroy()
+}
 check('{header-rows=2}\n|= Name |={>} Cost |\n| Tea | 12 |\n| Milk | 3 |\n', ({ root }) => {
     assert.equal(root.querySelector('tr:last-child td:last-child').style.textAlign, 'right')
 })

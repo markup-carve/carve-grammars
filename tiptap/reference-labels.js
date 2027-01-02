@@ -13,29 +13,49 @@ function slug(text) {
 
 const SNIPPET_DEPTH = 16;
 const SNIPPET_NODES = 100_000;
+const DERIVED_BYTES = 1_000_000;
+const utf8 = new TextEncoder();
 /** What a retained node holds that stands nowhere in the text. */
 const UNSEEN = new Set(['snippet_definition', 'citation_definition', 'link_reference_definition', 'abbreviation_def', 'frontmatter', 'comment', 'critic_comment']);
 const partsOf = (node) => node.pairs?.flatMap(({ base, annotation }) => [...base, ...annotation]) ?? node.children ?? [];
 
-/** The snippet definitions of a document, which its uses copy (C2-N-090 to C2-N-093). */
+/** The nodes and the cost of a copy of `value`, whose positions and id a copy drops (C2-N-092, C2-N-094). */
+function measure(value, size = { nodes: 0, cost: 0 }) {
+    if (typeof value === 'string') size.cost += utf8.encode(value).length;
+    if (value === null || typeof value !== 'object') return size;
+    if (!Array.isArray(value) && typeof value.type === 'string') {
+        size.nodes++;
+        size.cost += 32;
+    }
+    for (const [key, item] of Object.entries(value)) if (key !== 'pos' && key !== 'segments' && key !== 'id') measure(item, size);
+    return size;
+}
+
+/** The snippet definitions of a document, which its uses copy (C2-N-090 to C2-N-094). */
 class Snippets {
     definitions = new Map();
     open = [];
-    left = SNIPPET_NODES;
+
+    /** A new pass over the document. Its size stands in for the length of the source, which the editor does not have. */
+    start(doc) {
+        this.nodes = SNIPPET_NODES;
+        this.cost = Math.max(DERIVED_BYTES, 8 * doc.content.size);
+    }
 
     add(definition) {
         if (this.definitions.has(definition.name)) return;
-        let size = 0;
-        const nodes = [...partsOf(definition)];
-        for (; nodes.length; size++) nodes.push(...partsOf(nodes.pop()));
-        this.definitions.set(definition.name, { children: definition.children ?? [], size: size + 1 });
+        // The span or paragraph around the copy is a node too.
+        const children = definition.children ?? [];
+        this.definitions.set(definition.name, { children, ...measure([{ type: 'span', attrs: definition.attrs }, children]) });
     }
 
     /** Calls `visit` with the copy that `name` stands for, or returns false where a use stays as written. */
     use(name, visit) {
         const definition = this.definitions.get(name);
-        if (!definition || this.open.includes(name) || this.open.length >= SNIPPET_DEPTH || definition.size > this.left) return false;
-        this.left -= definition.size;
+        if (!definition || this.open.includes(name) || this.open.length >= SNIPPET_DEPTH ||
+            definition.nodes > this.nodes || definition.cost > this.cost) return false;
+        this.nodes -= definition.nodes;
+        this.cost -= definition.cost;
         this.open.push(name);
         visit(definition.children);
         this.open.pop();
@@ -181,12 +201,25 @@ class Notes {
 
     /** Counts the notes in nodes of the document tree, which the editor keeps whole in one node. */
     retained(nodes) {
+        this.count(this.found(nodes));
+    }
+
+    /** The keys of the notes in `nodes`, with a list for an inline note: its snippets expand inside the ones around it. */
+    found(nodes, out = []) {
         for (const node of nodes) {
             if (UNSEEN.has(node.type)) continue;
-            if (node.type === 'footnote_ref') this.numberOf(node.key);
-            else if (node.type === 'inline_footnote') this.bodies.push(() => this.retained(node.children));
-            else if (node.type === 'snippet_use') this.snippets.use(node.name, (children) => this.retained(children));
-            else this.retained(partsOf(node));
+            if (node.type === 'footnote_ref') out.push(node.key);
+            else if (node.type === 'inline_footnote') out.push(this.found(partsOf(node)));
+            else if (node.type === 'snippet_use') this.snippets.use(node.name, (children) => this.found(children, out));
+            else this.found(partsOf(node), out);
+        }
+        return out;
+    }
+
+    count(found) {
+        for (const note of found) {
+            if (Array.isArray(note)) this.bodies.push(() => this.count(note));
+            else this.numberOf(note);
         }
     }
 
@@ -263,11 +296,12 @@ export function labelDecorations(doc, numbers = null) {
             notes.definitions.set(data?.key, { node, pos });
         }
     });
+    snippets.start(doc);
     notes.number(doc, (node, pos, parent) => {
         if (node.type.name === 'heading') headings.push(node);
         if (node.type.name === 'carveCaptioned' && parent.type.name !== 'carveFigureGroup') figures.push({ node, pos });
     });
-    snippets.left = SNIPPET_NODES;
+    snippets.start(doc);
     const labels = headingLabels(headings, taken, snippets);
     const counts = new Map();
     for (const figure of figures) numberCaption(figure, counts, labels, decorations, numbers, snippets);

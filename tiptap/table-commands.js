@@ -33,6 +33,9 @@ function headRows(table) {
         .map((row) => sections[row.section]?.type === 'table_head');
 }
 
+// The editor counts to a string or a fraction too, unlike the serializer.
+const spanned = (value) => Math.max(1, Number(value) || 1);
+
 /** The column each cell starts in, row by row, and the number of columns. TableMap recounts the rows above for each row. */
 function cellColumns(table) {
     // Per column, the first row that a row span above leaves free.
@@ -44,7 +47,7 @@ function cellColumns(table) {
         row.forEach((cell) => {
             while (free[x] > y) x++;
             starts.push(x);
-            for (const end = x + cell.attrs.colspan; x < end; x++) free[x] = y + cell.attrs.rowspan;
+            for (const end = x + spanned(cell.attrs.colspan); x < end; x++) free[x] = y + spanned(cell.attrs.rowspan);
         });
         rows.push(starts);
     });
@@ -72,10 +75,11 @@ class Columns {
                     return;
                 }
                 // A data cell in the head gives its column nothing (C2-B-213).
-                const head = heads[y] && cell.type.spec.tableRole === 'header_cell';
+                const inHead = heads[y];
+                const head = inHead && cell.type.spec.tableRole === 'header_cell';
                 const column = this.columns[x];
                 const align = cell.attrs.carve?.align;
-                column.cells.push({ cell, at, y, head, align });
+                column.cells.push({ cell, at, y, inHead, head, align });
                 if (head && alignments.has(align)) column.marker = align;
                 if (head && cell.attrs.carve?.valign) column.vertical = cell.attrs.carve.valign;
             });
@@ -99,8 +103,8 @@ class Columns {
         for (const { cells, marker, fields } of this.columns) {
             if (marker || fields.align) continue;
             const target = cells.find((entry) => entry.y === row);
-            if (!target || target.head) continue;
-            const others = cells.filter((entry) => !entry.head && entry !== target);
+            if (!target || target.inHead) continue;
+            const others = cells.filter((entry) => !entry.inHead && entry !== target);
             const value = others[0]?.align;
             if (alignments.has(value) && others.every((entry) => entry.align === value)) {
                 setMarker(tr, start, target, value);
