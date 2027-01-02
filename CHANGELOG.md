@@ -6,11 +6,11 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [0.2.12] - 2027-01-02
 
-Long lines of unclosed marks no longer freeze TextMate, Shiki or highlight.js. Prism and highlight.js color tables, captions and quotes as the engine reads them, and a table cell in the Tiptap kit spans at most 1,000 columns.
+Long lines of unclosed marks no longer freeze TextMate, Shiki or highlight.js, except a table row of many cells that each hold an unclosed `*`. Prism and highlight.js color tables, captions and quotes as the engine reads them, and a table cell in the Tiptap kit spans at most 1,000 columns.
 
 ### Fixes
 
-- TextMate, VS Code and Shiki: a line with many unclosed `*`, `{*` or `{%` takes linear time. In 0.2.11 Shiki's JavaScript regex engine needed seconds from 25 of them on. The colors stay the same. (#1251, #1252, #1264)
+- TextMate, VS Code and Shiki: a line with many unclosed `*`, `{*` or `{%` takes linear time, outside a table row. In 0.2.11 Shiki's JavaScript regex engine needed seconds from 25 of them on. The colors stay the same. (#1251, #1252, #1264)
 - TextMate and highlight.js: an include option with an unclosed quote and many escaped quotes takes linear time. (#1250, #1264)
 - highlight.js: a quoted line, a title or a table row of unclosed openers takes linear time. (#1253, #1264)
 - Prism and highlight.js: long lines of unclosed attribute blocks take linear time. (#1242, #1266)
@@ -33,6 +33,7 @@ Long lines of unclosed marks no longer freeze TextMate, Shiki or highlight.js. P
 ### Known issues
 
 - Prism: a document of nothing but quoted divs takes about 1.3 times as long as in 0.2.11. (#1268)
+- TextMate, VS Code and Shiki: a table row of many cells that each hold an unclosed `*` still takes quadratic time, about 20% less than in 0.2.11. A 15 KB row takes seconds in Shiki without its time limit. (#1274)
 
 ## [0.2.11] - 2026-12-31
 
