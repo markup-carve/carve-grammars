@@ -5782,9 +5782,9 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     };
     // The openers in front of the next closer, or of the end of the line or cell, share one search for it.
     let lineClosers = { source: null, spans: new Map() };
-    const closesOnLine = (source, from, delimiter, braced, inCell, label) => {
+    const closesOnLine = (source, from, delimiter, braced, inCell) => {
         if (lineClosers.source !== source) lineClosers = { source, spans: new Map() };
-        const key = delimiter + braced + inCell + !!label;
+        const key = delimiter + braced + inCell;
         const known = lineClosers.spans.get(key);
         if (known && known.from <= from && from <= known.at) return known.closes;
         const unclosed = new Set();
@@ -5792,7 +5792,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         let closes = false;
         // The end of the code span at `at`. A comment closes in one, but its pipe ends no cell.
         let code = from;
-        for (; at < source.length && !(source[at] === '\n' && !(label && labelContinues(source, at + 1, label, true))) && !(inCell && source[at] === '|' && at >= code); at++) {
+        for (; at < source.length && source[at] !== '\n' && !(inCell && source[at] === '|' && at >= code); at++) {
             if (inCell && source[at] === '\\') {
                 if (!/./.test(source[at + 1] ?? '')) break;
                 at++;
@@ -5807,10 +5807,33 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         lineClosers.spans.set(key, { from, at, closes });
         return closes;
     };
+    // Whether the next delimiter closes a span that wraps in `label`. One that does not is a nearer opener (C2-I-051).
+    // A span of another kind that is still open there would run past the heading.
+    const closesBelow = (source, from, delimiter, braced, label) => {
+        const token = /\\[^\r\n]|`+|\{%|(?<!\S)%%|[*/_~=^,+\-#%\n]/g;
+        token.lastIndex = from;
+        const unclosed = new Set();
+        const open = new Set();
+        for (let m; (m = token.exec(source));) {
+            const at = m.index;
+            if (m[0][0] === '`') {
+                token.lastIndex = codeEnd(source, at, unclosed);
+            } else if (m[0] === '\n') {
+                if (!labelContinues(source, at + 1, label, true)) return false;
+                unclosed.clear();
+            } else if (m[0] === '{%' || m[0] === '%%') return false;
+            else if (m[0] === delimiter) {
+                return open.size === 0 && (braced ? source[at + 1] === '}' : /\S/.test(source[at - 1]) && !/[\p{L}\p{N}]/u.test(source[at + 1] ?? ''));
+            } else if (/[^\s\p{L}\p{N}]$|^$|\s$/u.test(source.slice(at - 1, at)) && /\S/.test(source[at + 1] ?? '') && source[at + 1] !== '}') open.add(m[0]);
+            else open.delete(m[0]);
+        }
+        return false;
+    };
     const unlessClosed = (inCell, label) => (m, resp) => {
         const braced = m[0] === '{';
         const at = m.index + (braced ? 1 : 0);
-        if (closesOnLine(m.input, at + 1, m.input[at], braced, inCell, label?.())) resp.ignoreMatch();
+        if (closesOnLine(m.input, at + 1, m.input[at], braced, inCell)
+            || (label && closesBelow(m.input, at + 1, m.input[at], braced, label()))) resp.ignoreMatch();
     };
 
     /*
