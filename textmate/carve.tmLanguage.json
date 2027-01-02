@@ -2661,7 +2661,7 @@
           "patterns": [
             {
               "begin": "\\G(?=[ \\t]*\\S)|^[ \\t]*(?=\\S)",
-              "end": "^(?=[ \\t]*$|[ \\t]*(?::: +(?![ \\t]*$)|: )|[ \\t]*(?:(?:#{1,6}|={1,6}) |-{3,}[ \\t]*$|\\*{3,}[ \\t]*$|_{3,}[ \\t]*$|`{3,}|:{3,}|>(?: |$)|\\^ |\\||[-*][ \\t]|[-*]\\{|\\d+[.)][ \\t]|[A-Za-z]+(?:\\)|\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +))[ \\t]|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )[ \\t]))",
+              "end": "^(?=[ \\t]*$|[ \\t]*(?::: +(?![ \\t]*$)|: )|[ \\t]*(?:-{3,}[ \\t]*$|\\*{3,}[ \\t]*$|_{3,}[ \\t]*$|`{3,}|:{3,}|\\^ |\\||[-*][ \\t]|[-*]\\{|\\d+[.)][ \\t]|[A-Za-z]+(?:\\)|\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +))[ \\t]|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )[ \\t]))",
               "patterns": [
                 {
                   "comment": "A list marker opening the description body (`:  - item`).",
@@ -5785,7 +5785,7 @@
                 },
                 {
                   "begin": "\\G(?=[ \\t]*\\S)|^[ \\t]*(?=\\S)",
-                  "end": "^(?=[ \\t]*$|[ \\t]*(?::: +(?![ \\t]*$)|: )|[ \\t]*(?:(?:#{1,6}|={1,6}) |-{3,}[ \\t]*$|\\*{3,}[ \\t]*$|_{3,}[ \\t]*$|`{3,}|:{3,}|>(?: |$)|\\^ |\\||[-*][ \\t]|[-*]\\{|\\d+[.)][ \\t]|[A-Za-z]+(?:\\)|\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +))[ \\t]|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )[ \\t]))",
+                  "end": "^(?=[ \\t]*$|[ \\t]*(?::: +(?![ \\t]*$)|: )|[ \\t]*(?:-{3,}[ \\t]*$|\\*{3,}[ \\t]*$|_{3,}[ \\t]*$|`{3,}|:{3,}|\\^ |\\||[-*][ \\t]|[-*]\\{|\\d+[.)][ \\t]|[A-Za-z]+(?:\\)|\\.(?= +|\\{[^}\\r\\n]{0,4096}\\} +))[ \\t]|\\.(?! [ \\t]*\\. |\\{[^}\\r\\n]{0,4096}\\}[ \\t]+\\. )[ \\t]))",
                   "patterns": [
                     {
                       "comment": "A list marker opening the description body (`:  - item`).",
@@ -7509,15 +7509,18 @@
       ]
     },
     "heading_on_marker_line_holder": {
-      "comment": "A heading on a list item's marker line is no paragraph text, so a column-0 definition right under it stands (C2-B-081): this holder keeps that line, which the item's while condition holds as lazy text, and scopes it (carve-grammars#990).",
+      "comment": "A heading on a list item's marker line is no paragraph text, so a column-0 definition or heading right under it stands (C2-B-081, C2-B-025): this holder keeps such a line, which the item's while condition holds as lazy text, and scopes it (carve-grammars#990).",
       "begin": "\\G(?<=[ \\t])(?=(?:#{1,6}|={1,6}) +(?![ \\t]*$))",
-      "end": "(?!^(?:\\A\\x{FEFF})?(?:\\[(?!@|\\^[^\\]])(?!\\^\\]:[ \\t]*$)[^\\]]+\\]: [^\\S\\n]*\\S+(?: (?:\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'))?(?: \\{[^{}\\n]*\\})?[ \\t]*$|\\*\\[[A-Za-z0-9]+\\]: +(?![ \\t]*$)))^",
+      "end": "(?!^(?:\\A\\x{FEFF})?(?:\\[(?!@|\\^[^\\]])(?!\\^\\]:[ \\t]*$)[^\\]]+\\]: [^\\S\\n]*\\S+(?: (?:\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'))?(?: \\{[^{}\\n]*\\})?[ \\t]*$|\\*\\[[A-Za-z0-9]+\\]: +(?![ \\t]*$))|^(?:\\A\\x{FEFF})?[ \\t]*(?:#{1,6}|={1,6}) +(?![ \\t]*$))^",
       "patterns": [
         {
           "include": "#link_ref_def"
         },
         {
           "include": "#abbreviation"
+        },
+        {
+          "include": "#heading"
         },
         {
           "include": "#heading_on_marker_line"
@@ -8342,6 +8345,9 @@
       "patterns": [
         {
           "include": "#comment_only_line"
+        },
+        {
+          "match": "^[ \\t]*\\{\\{(?= +[^ ])(?! +\\$)"
         },
         {
           "include": "#inline"
@@ -22438,6 +22444,10 @@
         },
         {
           "include": "#trailing_comment"
+        },
+        {
+          "comment": "An include stands alone on its line (C2-B-201), so in a title and on a later line of a paragraph its braces are text. A snippet use is inline.",
+          "match": "\\{\\{(?= +[^ ])(?! +\\$)"
         },
         {
           "include": "#attributes"

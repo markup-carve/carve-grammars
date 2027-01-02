@@ -2405,6 +2405,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     ];
 
     // Headings: # to ######
+    let headingLabel;
     const HEADING = {
         className: 'section',
         // Anchored `^[ \t]*` on purpose - no container model here, see the
@@ -2418,7 +2419,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         'on:begin': (m, resp) => {
             const start = lineStartBefore(m.input, m.index);
             m.rule.scope = markerIsParagraphText({ input: m.input, index: start }) ? undefined : 'section';
-            resp.data.label = { column: columnOf(m.input.slice(start, m.index + m[0].search(/[#=]/))), until: -1 };
+            headingLabel = resp.data.label = { column: columnOf(m.input.slice(start, m.index + m[0].search(/[#=]/))), until: -1 };
         },
         // A heading is a label: it holds every line below it indented past its
         // marker, comment-only lines unseen (C2-B-154, C2-B-234). The end takes
@@ -5781,9 +5782,9 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
     };
     // The openers in front of the next closer, or of the end of the line or cell, share one search for it.
     let lineClosers = { source: null, spans: new Map() };
-    const closesOnLine = (source, from, delimiter, braced, inCell) => {
+    const closesOnLine = (source, from, delimiter, braced, inCell, label) => {
         if (lineClosers.source !== source) lineClosers = { source, spans: new Map() };
-        const key = delimiter + braced + inCell;
+        const key = delimiter + braced + inCell + !!label;
         const known = lineClosers.spans.get(key);
         if (known && known.from <= from && from <= known.at) return known.closes;
         const unclosed = new Set();
@@ -5791,7 +5792,7 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         let closes = false;
         // The end of the code span at `at`. A comment closes in one, but its pipe ends no cell.
         let code = from;
-        for (; at < source.length && source[at] !== '\n' && !(inCell && source[at] === '|' && at >= code); at++) {
+        for (; at < source.length && !(source[at] === '\n' && !(label && labelContinues(source, at + 1, label, true))) && !(inCell && source[at] === '|' && at >= code); at++) {
             if (inCell && source[at] === '\\') {
                 if (!/./.test(source[at + 1] ?? '')) break;
                 at++;
@@ -5806,10 +5807,10 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         lineClosers.spans.set(key, { from, at, closes });
         return closes;
     };
-    const unlessClosed = (inCell) => (m, resp) => {
+    const unlessClosed = (inCell, label) => (m, resp) => {
         const braced = m[0] === '{';
         const at = m.index + (braced ? 1 : 0);
-        if (closesOnLine(m.input, at + 1, m.input[at], braced, inCell)) resp.ignoreMatch();
+        if (closesOnLine(m.input, at + 1, m.input[at], braced, inCell, label?.())) resp.ignoreMatch();
     };
 
     /*
@@ -5828,7 +5829,9 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         FORCED_STRONG, FORCED_EMPHASIS, FORCED_UNDERLINE, FORCED_STRIKE, FORCED_HIGHLIGHT, REFUSED_SHAFT, comparisonAfterArrow, OPERATOR_TEXT, TYPOGRAPHY,
     ];
     // A block glued to an inline host is its attributes (`# *a b*{.q}`); a trailing `{#id}` stays text.
-    HEADING.contains = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, LINE_COMMENT, HEADING_TAG, ATTRIBUTE, ...LINE_INLINE];
+    HEADING.contains = [ESCAPE, ...ONE_LINE_VERBATIM, RAW_FORMAT, LINE_COMMENT, HEADING_TAG, ATTRIBUTE,
+        // A heading's own lines go on below (C2-B-234), and so does a span in it.
+        ...LINE_INLINE.slice(0, 2).map((mode) => ({ ...mode, 'on:begin': unlessClosed(false, () => headingLabel) })), ...LINE_INLINE.slice(2)];
     // A CAPTION'S CONTENT IS AN INLINE RUN TOO, and it was flat for the same
     // reason: `^ cap %% hidden` renders `<figcaption>cap</figcaption>` and
     // `^ cap `x %% b` c` keeps the span. No `HEADING_TAG` here - a caption takes

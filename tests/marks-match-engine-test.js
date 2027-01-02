@@ -64,8 +64,30 @@ for (const before of ['%% a ` b\n\n', '%% a ` b\n', '# a ` b\n', 'a {% ` %} ', '
 
 for (const source of ['hello `abc\nword. <b>`{=html}', 'a `b\n- <b>`{=html}', 'a `b\n| x <b>`{=html}', '- a `b\n  <b>`{=html}', '> a `b\n> <b>`{=html}', 'a `b\n>\n<b>`{=html}']) has('prism', source, '<b>', /raw-inline/);
 
+// A heading below a marker line stands unless a paragraph is open there (C2-B-024, C2-B-025).
+for (const source of ['- == Intro\n== Head\n\n*after*', '- == Intro\n  == Head', '- == Intro\n  more\n== Head', '- text\n== Head', ':: t\n: text\n== Head\n\n*after*', ':: t\n: text\n  == Head', ':: t\n: text\n\n== Head', '- :: t\n  : text\n  == Head']) {
+    const expected = /<h[12][^>]*>Head/.test(render(source));
+    for (const name of Object.keys(engines)) {
+        assert.equal(kinds.heading.scope.test(scopeAt(name, source, 'Head')), expected, `${name}: Head in ${JSON.stringify(source)}`);
+    }
+}
+for (const name of Object.keys(engines)) assert.doesNotMatch(scopeAt(name, ':: t\n: text\n> Lazy', 'Lazy'), /quote/, name);
+// An include stands alone on its line (C2-B-201).
+for (const source of ['= {{ a.crv }}', 'text\n{{ a.crv }}', 'text\n{{ a.crv }}\n{{ b.crv }}']) {
+    for (const name of Object.keys(engines)) assert.doesNotMatch(scopeAt(name, source, 'a.crv'), /include|meta/, `${name}: ${JSON.stringify(source)}`);
+}
+for (const source of ['{{ a.crv }}', '= T\n{{ a.crv }}', 'text\n\n{{ a.crv }}', '- a\n\n  {{ a.crv }}']) {
+    for (const name of Object.keys(engines)) has(name, source, 'a.crv', /include|meta/);
+}
+for (const source of ['= Use {{ $name }}', 'text\n{{ $name }}']) for (const name of ['textmate', 'compact']) has(name, source, 'name', /snippet/);
+// A mark in a heading goes on over the heading's own lines (C2-B-234).
+for (const [source, text, expected] of [
+    ['= *one\n  two* b', 'two', true], ['= {*one\n  two*} b', 'two', true], ['- = *one\n    two* b', 'two', true],
+    ['= *one\ntwo* b', 'one', false], ['= *one\n\n  two* b', 'one', false], ['= *one\n  two b', 'one', false], ['| *one |\n| two* |', 'one', false],
+]) for (const name of ['prism', 'highlightjs']) assert.equal(/strong|bold bold/.test(scopeAt(name, source, text)), expected, `${name}: ${text} in ${JSON.stringify(source)}`);
+
 const shapes = [
-    ['- ', 'a'], ['1. - ', 'a'], ['-{.c} ', 'a'], ['`a` ', '`b`{=html}'], ['`a ', 'b'], ['`a`{=html} ', 'b'], ['{% ', 'b'], ['| a |{.x} < ', '|'], ['{.x }', ' < |'], ['{{ a @code }}\n', '^ Cap'], ['{{ a }}\n', '^ Cap'], ['|= < ', '|'], ['| a ', '| {.x}'], ['> ', '= A'],
+    ['- ', 'a'], ['1. - ', 'a'], ['-{.c} ', 'a'], ['`a` ', '`b`{=html}'], ['`a ', 'b'], ['`a`{=html} ', 'b'], ['{% ', 'b'], ['| a |{.x} < ', '|'], ['{.x }', ' < |'], ['{{ a @code }}\n', '^ Cap'], ['{{ a }}\n', '^ Cap'], ['= *a\n  ', 'b'], ['  *a\n', '*'], [':: t\n: d\n== h\n', 'b'], ['- = a\n= b\n', 'c'], ['|= < ', '|'], ['| a ', '| {.x}'], ['> ', '= A'],
 ];
 for (const name of ['prism', 'highlightjs', 'textmate']) {
     for (const [unit, end] of shapes) {
