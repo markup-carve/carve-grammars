@@ -5807,25 +5807,35 @@ function blockScanner(attributeBlock, attributePart, isIncludeLine) {
         lineClosers.spans.set(key, { from, at, closes });
         return closes;
     };
-    // Whether the next delimiter closes a span that wraps in `label`. One that does not is a nearer opener (C2-I-051).
-    // A span of another kind that is still open there would run past the heading.
+    // Whether the span opened before `from` closes on a later line of the heading `label`. A nearer opener takes the
+    // closer (C2-I-051), and a span of another kind that is still open there would run past the heading.
     const closesBelow = (source, from, delimiter, braced, label) => {
-        const token = /\\[^\r\n]|`+|\{%|(?<!\S)%%|[*/_~=^,+\-#%\n]/g;
+        const canOpen = (at) => !/[\p{L}\p{N}:/{]/u.test(source[at - 1] ?? '') && /[^\s/]/.test(source[at + 1] ?? '');
+        const canClose = (at) => /\S/.test(source[at - 1]) && !/[\p{L}\p{N}]/u.test(source[at + 1] ?? '');
+        if (!braced && !('*/'.includes(delimiter) && canOpen(from - 1))) return false;
+        const own = (braced ? '{' : '') + delimiter;
+        const token = /\\[^\r\n]|`+|\{%(?:[^%\n]|%(?!\}))*%\}|\{%|(?<!\S)%%|\{[*/_~=^,+\-#]|[*/_~=^,+\-#]\}|[*/]|\n/g;
         token.lastIndex = from;
         const unclosed = new Set();
         const open = new Set();
         for (let m; (m = token.exec(source));) {
+            const [text] = m;
             const at = m.index;
-            if (m[0][0] === '`') {
-                token.lastIndex = codeEnd(source, at, unclosed);
-            } else if (m[0] === '\n') {
+            if (text === '\n') {
                 if (!labelContinues(source, at + 1, label, true)) return false;
                 unclosed.clear();
-            } else if (m[0] === '{%' || m[0] === '%%') return false;
-            else if (m[0] === delimiter) {
-                return open.size === 0 && (braced ? source[at + 1] === '}' : /\S/.test(source[at - 1]) && !/[\p{L}\p{N}]/u.test(source[at + 1] ?? ''));
-            } else if (/[^\s\p{L}\p{N}]$|^$|\s$/u.test(source.slice(at - 1, at)) && /\S/.test(source[at + 1] ?? '') && source[at + 1] !== '}') open.add(m[0]);
-            else open.delete(m[0]);
+            } else if (text[0] === '`') token.lastIndex = codeEnd(source, at, unclosed);
+            else if (text === '{%' || text === '%%' || text === own && braced) return false;
+            else if (text[0] === '\\' || text[0] === '{' && text[1] === '%') continue;
+            else if (text[0] === '{') open.add(text);
+            else if (text[1] === '}' && (open.has('{' + text[0]) || own === '{' + text[0])) {
+                if (own === '{' + text[0]) return open.size === 0;
+                open.delete('{' + text[0]);
+            } else if (text[0] === own) {
+                if (canClose(at)) return open.size === 0;
+                if (canOpen(at)) return false;
+            } else if (open.has(text) && canClose(at)) open.delete(text);
+            else if ('*/'.includes(text) && canOpen(at)) open.add(text);
         }
         return false;
     };
