@@ -9,7 +9,7 @@ for (const name of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'E
     }
 }
 const { Editor } = await import('@tiptap/core')
-const { CarveKit, carveToProseMirror, serializeToCarve } = await import('@markup-carve/carve-grammars/tiptap')
+const { CarveKit, carveToProseMirror, proseMirrorToTreeWithOrigins, serializeToCarve } = await import('@markup-carve/carve-grammars/tiptap')
 
 
 const editedAtFirstEnd = (source, text) => {
@@ -76,5 +76,43 @@ assert.equal(editedAtFirstEnd('1. a\n\n   ```\n   1. code\n   ```\n2. b\n', '!')
 
 // A list its source spelled with `.` markers keeps them.
 assert.equal(editedAtFirstEnd('. eins\n. zwei\n', '!'), '. eins!\n. zwei\n')
+
+// A pasted list keeps the style and start of its HTML (C2-M-031), and reads back the same.
+const kit = () => new Editor({ extensions: [CarveKit], content: '' })
+for (const [html, saved] of [
+    ['<ol type="a"><li>Tür</li><li>Fenster</li></ol>', 'a. Tür\nb. Fenster\n'],
+    ['<ol type="A"><li>Tür</li><li>Fenster</li></ol>', 'A.  Tür\nB.  Fenster\n'],
+    ['<ol type="i"><li>Tür</li><li>Fenster</li></ol>', 'i. Tür\nii. Fenster\n'],
+    ['<ol type="I"><li>Tür</li><li>Fenster</li></ol>', 'I.  Tür\nII.  Fenster\n'],
+    ['<ol type="1"><li>Tür</li><li>Fenster</li></ol>', '. Tür\n. Fenster\n'],
+    ['<ol type="a" start="3"><li>Tür</li><li>Fenster</li></ol>', 'c. Tür\nd. Fenster\n'],
+    ['<ol type="i"><li>Tür</li></ol>', 'i. Tür\n'],
+    // A first `i.` is roman and a first `v.` a letter (C2-B-042), so the number stands in `start` (C2-W-045).
+    ['<ol type="a" start="9"><li>Tür</li></ol>', '{start=9}\na. Tür\n'],
+    ['<ol type="i" start="5"><li>Tür</li></ol>', '{start=5}\ni. Tür\n'],
+    ['<ol type="a" start="0"><li>Tür</li></ol>', 'a. Tür\n'],
+    ['<ol start="-2"><li>Tür</li></ol>', '. Tür\n'],
+    ['<ol><li><p>Haus</p><ol type="a"><li>Tür</li><li>Fenster</li></ol></li></ol>', '. Haus\n  a. Tür\n  b. Fenster\n'],
+]) {
+    const editor = kit()
+    assert.ok(editor.view.pasteHTML(html))
+    const json = editor.getJSON()
+    assert.equal(serializeToCarve(json, { engine }), saved, html)
+    const style = / type="(\w)"/.exec(html)?.[1]
+    const reopened = new Editor({ extensions: [CarveKit], content: carveToProseMirror(saved, { engine }) })
+    if (style !== undefined && style !== '1') assert.match(reopened.getHTML(), new RegExp(`<ol[^>]* type="${style}"`), html)
+    assert.equal(serializeToCarve(reopened.getJSON(), { engine }), saved)
+    editor.destroy()
+    reopened.destroy()
+}
+// A list with a Carve marker keeps it, and the report names the type that was not written.
+for (const source of ['c) Tür\nd) Fenster\n', '1. Tür\n2. Fenster\n']) {
+    const json = carveToProseMirror(source, { engine })
+    assert.equal(serializeToCarve(json, { engine, source }), source)
+    assert.deepEqual(proseMirrorToTreeWithOrigins(json).ignored, [])
+    json.content[0].attrs.type = 'I'
+    assert.equal(serializeToCarve(json, { engine, source }), source)
+    assert.deepEqual(proseMirrorToTreeWithOrigins(json).ignored.map(({ attribute, value }) => [attribute, value]), [['type', 'I']])
+}
 
 console.log('tiptap-numbered-list: ok')

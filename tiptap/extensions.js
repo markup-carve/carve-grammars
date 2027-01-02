@@ -25,7 +25,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import BulletList from '@tiptap/extension-bullet-list';
 import OrderedList from '@tiptap/extension-ordered-list';
 import ListItem from '@tiptap/extension-list-item';
-import { CarveMarkRules, withoutMarkdownRules, withPlainPasteRules } from './mark-rules.js';
+import { CarveMarkRules, outsideCode, withCodePasteRule, withoutMarkdownRules } from './mark-rules.js';
 import { CarveBlockCommands } from './block-commands.js';
 import { CarveEditRepairs, CarveEditingRules, CarvePasteFallback } from './editing-rules.js';
 import { withCarveToggle } from './list-toggle.js';
@@ -511,6 +511,11 @@ const CarveLink = withoutDestination(Link, 'a', 'href').extend({
         // The Link of Tiptap 2 has no title.
         return title === undefined ? attributes : { ...attributes, title: asText('title', title) };
     },
+    addPasteRules() {
+        const rules = this.parent?.() ?? [];
+        // A Markdown link's own text can be code.
+        return this.options.markdownLinks ? rules : outsideCode(rules);
+    },
 });
 const CarveImage = withoutDestination(Image, 'img', 'src').extend({
     group() {
@@ -662,7 +667,7 @@ export const CarveKit = Extension.create({
                 listItem: false,
             }),
             // Carve lets any inline wrap a code span. `starterKit: { code: false }` leaves the mark out.
-            ...(options.starterKit?.code === false ? [] : [withPlainPasteRules(Code.extend({ excludes: '' })).configure(typeof options.starterKit?.code === 'object' ? options.starterKit.code ?? {} : {})]),
+            ...(options.starterKit?.code === false ? [] : [withCodePasteRule(Code.extend({ excludes: '' })).configure(typeof options.starterKit?.code === 'object' ? options.starterKit.code ?? {} : {})]),
             CarveCodeBlock.configure(options.codeBlock),
             withCarveToggle(BulletList, 'toggleBulletList'),
             withCarveToggle(OrderedList, 'toggleOrderedList'),

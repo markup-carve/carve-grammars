@@ -1,4 +1,4 @@
-import { Extension, InputRule, PasteRule, getMarksBetween } from '@tiptap/core';
+import { Extension, InputRule, PasteRule, getMarksBetween, markPasteRule } from '@tiptap/core';
 import { Mark } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 
@@ -142,6 +142,24 @@ function codeSpanEnd(chars, at) {
     return at;
 }
 
+/** The code spans of plain text, each `{ from, to, value }` (C2-I-014 to C2-I-016). */
+function codeSpans(text) {
+    const spans = [];
+    for (let at = 0; at < text.length; at++) {
+        if (text[at] === '\\') {
+            at++;
+            continue;
+        }
+        if (text[at] !== '`') continue;
+        const end = codeSpanEnd(text, at);
+        let size = 1;
+        while (text[at + size] === '`') size++;
+        if (end > at) spans.push({ from: at, to: end, value: text.slice(at + size, end - size).replace(/^ (?=`)|(?<=`) $/g, '') });
+        at = Math.max(end, at + size) - 1;
+    }
+    return spans;
+}
+
 /** Per bare delimiter, the indexes where it stands between two word characters, in order. */
 function ownMarks(chars) {
     const out = new Map([...BARE.keys()].map((char) => [char, []]));
@@ -252,17 +270,37 @@ export const CarveMarkRules = Extension.create({
     },
 });
 
-/** `extension` with paste rules that read plain text only. */
-export function withPlainPasteRules(extension) {
-    return extension.extend({
+/** The Code mark with a paste rule for plain text that reads code spans as Carve does. */
+export function withCodePasteRule(code) {
+    return code.extend({
         addPasteRules() {
             const { editor } = this;
-            return (this.parent?.() ?? []).map((rule) => new PasteRule({
+            const rule = markPasteRule({
+                find: (text) => codeSpans(text).map(({ from, to, value }) => ({ index: from, text: text.slice(from, to), replaceWith: value })),
+                type: this.type,
+            });
+            return [new PasteRule({
                 find: rule.find,
                 handler: (props) => (isFormatted(editor, props) ? null : rule.handler(props)),
-            }));
+            })];
         },
     });
+}
+
+/** The paste rules of a Link, which find addresses, without the addresses in code spans. */
+export function outsideCode(rules) {
+    return rules.map((rule) => (typeof rule.find !== 'function' ? rule : new PasteRule({
+        find: (text, event) => {
+            let read = '';
+            let last = 0;
+            for (const { from, to } of codeSpans(text)) {
+                read += text.slice(last, from) + ' '.repeat(to - from);
+                last = to;
+            }
+            return rule.find(read + text.slice(last), event);
+        },
+        handler: rule.handler,
+    })));
 }
 
 /** `extension` without its own input and paste rules. */

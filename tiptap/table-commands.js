@@ -1,4 +1,4 @@
-import { isInTable, selectedRect, TableMap } from '@tiptap/pm/tables';
+import { isInTable, selectedRect } from '@tiptap/pm/tables';
 import { Decoration } from '@tiptap/pm/view';
 import { openBehindSource } from './source-view.js';
 import { placeTableRows } from './table-headers.js';
@@ -33,32 +33,53 @@ function headRows(table) {
         .map((row) => sections[row.section]?.type === 'table_head');
 }
 
+// The editor counts to a string or a fraction too, unlike the serializer.
+const spanned = (value) => Math.max(1, Number(value) || 1);
+
+/** The column each cell starts in, row by row, and the number of columns. TableMap recounts the rows above for each row. */
+function cellColumns(table) {
+    // Per column, the first row that a row span above leaves free.
+    const free = [];
+    const rows = [];
+    table.forEach((row, _, y) => {
+        const starts = [];
+        let x = 0;
+        row.forEach((cell) => {
+            while (free[x] > y) x++;
+            starts.push(x);
+            for (const end = x + spanned(cell.attrs.colspan); x < end; x++) free[x] = y + spanned(cell.attrs.rowspan);
+        });
+        rows.push(starts);
+    });
+    return { rows, width: free.length };
+}
+
 // Visit each cell once at its logical origin. A span never contributes to
 // a second column, nor does a row span vote twice for an alignment.
 class Columns {
     constructor(table) {
-        const map = TableMap.get(table);
+        const { rows, width } = cellColumns(table);
         this.data = ['csv', 'tsv'].includes(table.attrs.carve?.$data) && !table.content.content.some((row) => row.content.content.some((cell) => cell.attrs.carve?.align));
-        this.columns = Array.from({ length: map.width }, (_, index) => ({
+        this.columns = Array.from({ length: width }, (_, index) => ({
             fields: table.attrs.carve?.columns?.[index] ?? { type: 'table_column' },
             cells: [],
             padding: [],
         }));
         const heads = headRows(table);
         table.forEach((row, rowOffset, y) => {
-            let x = 0;
-            row.forEach((cell, offset) => {
+            row.forEach((cell, offset, index) => {
                 const at = rowOffset + 1 + offset;
-                while (x < map.width && map.map[y * map.width + x] !== at) x++;
-                if (x === map.width) return;
+                const x = rows[y][index];
                 if (cell.attrs.carve?.$pad && !cell.textContent) {
                     this.columns[x].padding.push({ cell, at, align: cell.attrs.carve.align });
                     return;
                 }
-                const head = heads[y];
+                // A data cell in the head gives its column nothing (C2-B-213).
+                const inHead = heads[y];
+                const head = inHead && cell.type.spec.tableRole === 'header_cell';
                 const column = this.columns[x];
                 const align = cell.attrs.carve?.align;
-                column.cells.push({ cell, at, y, head, align });
+                column.cells.push({ cell, at, y, inHead, head, align });
                 if (head && alignments.has(align)) column.marker = align;
                 if (head && cell.attrs.carve?.valign) column.vertical = cell.attrs.carve.valign;
             });
@@ -82,8 +103,8 @@ class Columns {
         for (const { cells, marker, fields } of this.columns) {
             if (marker || fields.align) continue;
             const target = cells.find((entry) => entry.y === row);
-            if (!target || target.head) continue;
-            const others = cells.filter((entry) => !entry.head && entry !== target);
+            if (!target || target.inHead) continue;
+            const others = cells.filter((entry) => !entry.inHead && entry !== target);
             const value = others[0]?.align;
             if (alignments.has(value) && others.every((entry) => entry.align === value)) {
                 setMarker(tr, start, target, value);

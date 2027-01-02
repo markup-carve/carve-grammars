@@ -254,3 +254,72 @@ check('[Text][ref]\n\n[ref]: https://old\n', ({ at, editor }) => {
     assert.equal(editor.getAttributes('link').class, 'foo')
     return '[Text](https://example.com)\n\n[ref]: https://old\n'
 })
+
+// References a nested span, a snippet or an inline note holds count where they stand (C2-H-087, C2-N-091).
+const notes = '[^first]: Docs.\n[^second]: Tools.\n'
+for (const [source, numbers] of [
+    ['[Open [API[^first]]{.caps}]{.product} and tools[^second].\n\n' + notes, ['2']],
+    ['[Open [API^[x]]{.caps}]{.product} and tools[^second].\n\n' + notes, ['2']],
+    ['{$team}: Carve[^first]\n\n{{ $team }} and tools[^second].\n\n' + notes, ['2']],
+    ['{{ $team }}\n\nTools[^second].\n\n{$team}: {{ $name }}\n\n{$name}: Carve[^first]\n\n' + notes, ['2']],
+    ['{$team}: Carve[^first] {{ $team }}\n\nTools[^second] {{ $team }}.\n\n' + notes, ['1']],
+    ['A^[{{ $team }}] B[^second]\n\n{$team}: Carve[^first]\n\n' + notes, ['2']],
+    // A copy costs what the engine counts for it (C2-N-092, C2-N-094).
+    [`{$x}: ${'x'.repeat(49_860)}^[note]\n\n${'{{ $x }} '.repeat(20)}then[^second].\n\n${notes}`, ['21']],
+    [`*[API]: ${'x'.repeat(100_000)}\n\n{$x}: API^[note]\n\n${'{{ $x }} '.repeat(11)}then[^second].\n\n${notes}`, ['12']],
+    ['{$x}: Hello^[{{ $x }}]\n\n{{ $x }} then [^first].\n\n[^first]: See [^second].\n[^second]: End.\n', ['2', '3']],
+]) check(source, ({ values }) => assert.deepEqual(values('data-number'), numbers))
+for (const [source, label] of [
+    ['= [Open [API]{.caps}]{.product}\n\nSee </#Open-API>.\n', 'Open API'],
+    ['= [Open [*API* `x`[^a] :index[no]{}]{.caps}]{.product}\n\nSee </#Open-API-x>.\n\n[^a]: Note\n', 'Open API x'],
+    ['= {{ $team }} news\n\nSee </#Carve-news>.\n\n{$team}: Carve\n', 'Carve news'],
+    ['= {{ $none }} news\n\nSee </#none-news>.\n', '{{ $none }} news'],
+]) check(source, ({ values }) => assert.deepEqual(values('data-label'), [label]))
+// Each use doubles the text, so the pass stops at the limit of the expansion.
+{
+    const levels = Array.from({ length: 15 }, (_, at) => `{$s${at}}: ${`{{ $s${at + 1} }}`.repeat(10)}\n\n`).join('')
+    check(levels + '{$s15}: x\n\n= {{ $s0 }}\n', () => {})
+    // Few nodes with a long text stop at the limit for its bytes (C2-N-094).
+    const long = Array.from({ length: 4 }, (_, at) => `{$t${at}}: ${`{{ $t${at + 1} }}`.repeat(10)}\n\n`).join('')
+    check(long + `{$t4}: ${'x'.repeat(60_000)}\n\n= {{ $t0 }} end\n\n</#end>\n`, () => {})
+}
+
+// A data cell in the head gives its column no alignment (C2-B-213).
+check('{header-rows=1}\n| Name |{>} Cost |\n| Tea | 12 |\n', ({ root, at, editor }) => {
+    const aligns = () => [...root.querySelectorAll('th, td')].map((cell) => cell.style.textAlign)
+    assert.deepEqual(aligns(), ['', 'right', '', ''])
+    at('12')
+    assert.ok(editor.commands.alignColumn('center'))
+    assert.deepEqual(aligns(), ['', 'center', '', 'center'])
+    return '{header-rows=1}\n| Name |{~} Cost |\n| Tea |{~} 12 |\n'
+})
+check('{header-rows=1}\n| A | Cost |\n| Tea |{>} 12 |\n| Milk |{>} 3 |\n', ({ at, editor }) => {
+    at('3')
+    assert.ok(editor.commands.addRowAfter())
+    return '{header-rows=1}\n| A | Cost |\n| Tea |{>} 12 |\n| Milk |{>} 3 |\n| |{>} |\n'
+})
+for (const colspan of [0, null]) {
+    const json = load('| a |\n')
+    json.content[0].content[0].content[0].attrs.colspan = colspan
+    new Editor({ extensions: [CarveKit], content: json }).destroy()
+}
+check('{header-rows=2}\n|= Name |={>} Cost |\n| Tea | 12 |\n| Milk | 3 |\n', ({ root }) => {
+    assert.equal(root.querySelector('tr:last-child td:last-child').style.textAlign, 'right')
+})
+// The width of a table with a row span takes one pass.
+{
+    const { Node } = await import('@tiptap/pm/model')
+    const { child } = Node.prototype
+    let reads = 0
+    Node.prototype.child = function (index) {
+        if (this.type.name === 'table') reads++
+        return child.call(this, index)
+    }
+    const source = '|= Region |= Units |\n| West | 10 |\n| ^ | 11 |\n' + '| East | 12 |\n'.repeat(397)
+    try {
+        new Editor({ extensions: [CarveKit], content: load(source) }).destroy()
+        assert.ok(reads < 4000, `${reads} row reads for 400 rows`)
+    } finally {
+        Node.prototype.child = child
+    }
+}

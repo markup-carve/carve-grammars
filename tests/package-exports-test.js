@@ -49,6 +49,6 @@ for (const path of ['/tiptap/editor.css', '/tiptap/schema-map.json', '/editor'])
     assert.throws(() => require.resolve(name + path), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, `${path} is not exported`)
 }
 
-for (const dir of ['diagrams/', 'diff/', 'fence-languages/', 'tiptap/']) {
+for (const dir of ['diagrams/', 'diff/', 'docs/', 'fence-languages/', 'tiptap/']) {
     assert.ok(manifest.files.includes(dir), `${dir} ships in the package`)
 }

@@ -11,33 +11,112 @@ function slug(text) {
     return /^\p{N}/u.test(value) ? 's-' + value : value;
 }
 
-function inlineText(node) {
+const SNIPPET_DEPTH = 16;
+const SNIPPET_NODES = 100_000;
+const DERIVED_BYTES = 1_000_000;
+const utf8 = new TextEncoder();
+/** What a retained node holds that stands nowhere in the text. */
+const UNSEEN = new Set(['snippet_definition', 'citation_definition', 'link_reference_definition', 'abbreviation_def', 'frontmatter', 'comment', 'critic_comment']);
+const partsOf = (node) => node.pairs?.flatMap(({ base, annotation }) => [...base, ...annotation]) ?? node.children ?? [];
+
+/** The fields that a copy drops: positions, the id, and what the parser resolved (C2-N-092). */
+const DROPPED = new Set(['pos', 'segments', 'id', 'expansion']);
+const TARGET = new Set(['href', 'src', 'title']);
+
+/** The nodes and the cost of a copy of `value` (C2-N-094). */
+function measure(value, size = { nodes: 0, cost: 0 }) {
+    if (typeof value === 'string') size.cost += utf8.encode(value).length;
+    if (value === null || typeof value !== 'object') return size;
+    if (!Array.isArray(value) && typeof value.type === 'string') {
+        size.nodes++;
+        size.cost += 32;
+    }
+    for (const [key, item] of Object.entries(value)) {
+        if (!DROPPED.has(key) && !(TARGET.has(key) && value.key !== undefined)) measure(item, size);
+    }
+    return size;
+}
+
+/** The snippet definitions of a document, which its uses copy (C2-N-090 to C2-N-094). */
+class Snippets {
+    definitions = new Map();
+    open = [];
+
+    /** A new pass over the document. Its size stands in for the length of the source, which the editor does not have. */
+    start(doc) {
+        this.nodes = SNIPPET_NODES;
+        this.cost = Math.max(DERIVED_BYTES, 8 * doc.content.size);
+    }
+
+    add(definition) {
+        if (this.definitions.has(definition.name)) return;
+        const { children = [], attrs } = definition;
+        const copy = measure(children);
+        const wrapped = (type) => measure({ type, attrs }, { ...copy });
+        this.definitions.set(definition.name, { children, inline: attrs ? wrapped('span') : copy, block: wrapped('paragraph') });
+    }
+
+    /** Calls `visit` with the copy that `name` stands for, or returns false where a use stays as written. */
+    use({ name, mode }, visit) {
+        const definition = this.definitions.get(name);
+        const size = definition?.[mode === 'block' ? 'block' : 'inline'];
+        if (!size || this.open.includes(name) || this.open.length >= SNIPPET_DEPTH ||
+            size.nodes > this.nodes || size.cost > this.cost) return false;
+        this.nodes -= size.nodes;
+        this.cost -= size.cost;
+        this.open.push(name);
+        visit(definition.children);
+        this.open.pop();
+        return true;
+    }
+}
+
+/** The plain text of a node of the document tree (C2-H-143). */
+function treeText(node, snippets) {
+    switch (node.type) {
+        case 'image': return node.alt ?? '';
+        case 'soft_break': case 'hard_break': return ' ';
+        case 'abbreviation': return node.key;
+        case 'mention': return '@' + node.target;
+        case 'tag': return '#' + node.name;
+        case 'autolink': return node.text ?? node.href;
+        case 'non_breaking_space': return '\u00a0';
+        case 'ruby': return node.pairs.map(({ base, annotation }) => `${childText(base, snippets)}(${childText(annotation, snippets)})`).join('');
+        case 'comment': case 'raw_inline': case 'critic_comment': case 'symbol': case 'citation_group':
+        case 'footnote_ref': case 'inline_footnote': case 'xref': return '';
+        case 'inline_extension': return node.name === 'index' ? '' : childText(partsOf(node), snippets);
+        case 'snippet_use': {
+            let text = `{{ $${node.name} }}`;
+            snippets.use(node, (children) => { text = childText(children, snippets); });
+            return text;
+        }
+        default: return node.glyph ?? node.value ?? childText(partsOf(node), snippets);
+    }
+}
+
+function childText(nodes, snippets) {
+    return nodes.map((node) => treeText(node, snippets)).join('');
+}
+
+function inlineText(node, snippets) {
     if (node.marks.some((mark) => mark.type.name === 'carveInlineFootnote' ||
         (mark.type.name === 'carveInlineExtension' && mark.attrs.carve?.name === 'index'))) return '';
     if (node.isText) return node.text;
-    const data = node.attrs.carve;
     switch (node.type.name) {
         case 'image': return node.attrs.alt ?? '';
         case 'carveMath': return node.attrs.value ?? '';
         case 'hardBreak': case 'carveSoftBreak': return ' ';
-        case 'carveInline':
-            if (data?.type === 'abbreviation') return data.key;
-            if (data?.type === 'mention') return '@' + data.target;
-            if (data?.type === 'tag') return '#' + data.name;
-            if (data?.type === 'autolink') return data.text ?? data.href;
-            if (['comment', 'raw_inline', 'critic_comment', 'symbol', 'citation_group'].includes(data?.type)) return '';
-            if (data?.type === 'non_breaking_space') return '\u00a0';
-            return data?.glyph ?? data?.value ?? '';
+        case 'carveInline': return treeText(node.attrs.carve ?? {}, snippets);
         default: return '';
     }
 }
 
-function headingLabels(headings, taken) {
+function headingLabels(headings, taken, snippets) {
     const labels = new Map();
     const counts = new Map();
     for (const node of headings) {
         let text = '';
-        node.forEach((child) => { text += inlineText(child); });
+        node.forEach((child) => { text += inlineText(child, snippets); });
         let id = node.attrs.carve?.attrs?.id;
         if (!id) {
             const base = slug(text);
@@ -72,7 +151,7 @@ function labelPanels(group, label, labels) {
 }
 
 // Visit the owner's caption immediately, before its nested figures open.
-function numberCaption({ node, pos }, counts, labels, decorations, numbers) {
+function numberCaption({ node, pos }, counts, labels, decorations, numbers, snippets) {
     const caption = node.lastChild;
     if (caption?.type.name !== 'carveCaption') return;
     const start = pos + node.nodeSize - caption.nodeSize;
@@ -84,7 +163,7 @@ function numberCaption({ node, pos }, counts, labels, decorations, numbers) {
         paragraph.forEach((child, at) => {
             if (numbered) return;
             if (child.attrs.carve?.type !== 'caption_number') {
-                prefix += inlineText(child);
+                prefix += inlineText(child, snippets);
                 return;
             }
             numbered = true;
@@ -100,48 +179,96 @@ function numberCaption({ node, pos }, counts, labels, decorations, numbers) {
     });
 }
 
+/** Numbers the notes of the body first, then those inside each note, note by note (C2-H-087). */
 class Notes {
     definitions = new Map();
     numbers = new Map();
-    count = 0;
+    bodies = [];
 
-    constructor(decorations) {
+    constructor(decorations, snippets) {
         this.decorations = decorations;
+        this.snippets = snippets;
+    }
+
+    /** The number of the note `key`, which its first reference gives it. */
+    numberOf(key) {
+        const definition = this.definitions.get(key);
+        if (definition && !this.numbers.has(key)) {
+            this.numbers.set(key, this.bodies.push((visit) => this.scan(definition.node, definition.pos + 1, visit)));
+        }
+        return this.numbers.get(key);
     }
 
     reference(node, pos) {
         const { key } = node.attrs;
-        if (this.definitions.has(key) && !this.numbers.has(key)) this.numbers.set(key, ++this.count);
-        const number = this.numbers.get(key);
+        const number = this.numberOf(key);
         this.decorations.push(decorate(node, pos, number
             ? { 'data-number': String(number) }
             : { 'data-number': '[^' + key + ']', class: 'is-unresolved' }));
+    }
+
+    /** Counts the notes in nodes of the document tree, which the editor keeps whole in one node. */
+    retained(nodes) {
+        this.count(this.found(nodes));
+    }
+
+    /** The keys of the notes in `nodes`, with a list for an inline note: its snippets expand inside the ones around it. */
+    found(nodes, out = []) {
+        for (const node of nodes) {
+            if (UNSEEN.has(node.type)) continue;
+            if (node.type === 'footnote_ref') out.push(node.key);
+            else if (node.type === 'inline_footnote') out.push(this.found(partsOf(node)));
+            else if (node.type === 'snippet_use') this.snippets.use(node, (children) => this.found(children, out));
+            else this.found(partsOf(node), out);
+        }
+        return out;
+    }
+
+    count(found) {
+        for (const note of found) {
+            if (Array.isArray(note)) this.bodies.push(() => this.count(note));
+            else this.numberOf(note);
+        }
+    }
+
+    inline(items, inNote = false) {
+        let previous;
+        let body;
+        for (const item of items) {
+            const { node, pos } = item;
+            const note = inNote ? undefined : node.marks.find((mark) => mark.type.name === 'carveInlineFootnote');
+            if (note) {
+                if (!previous?.eq(note)) {
+                    const own = body = [];
+                    this.bodies.push(() => this.inline(own, true));
+                }
+                body.push(item);
+            } else if (node.type.name === 'carveFootnoteRef') {
+                this.reference(node, pos);
+            } else if (node.type.name === 'carveInline' && node.attrs.carve) {
+                this.retained([node.attrs.carve]);
+            }
+            previous = note;
+        }
     }
 
     scan(root, start, visit) {
         root.descendants((node, pos, parent) => {
             if (node.type.name === 'carveFootnote') return false;
             visit(node, start + pos, parent);
+            if (node.type.name === 'carveBlock' && node.attrs.carve) this.retained([node.attrs.carve]);
             if (!node.isTextblock) return;
-            let previous;
-            node.forEach((child, offset) => {
-                const note = child.marks.find((mark) => mark.type.name === 'carveInlineFootnote');
-                if (note && !previous?.eq(note)) this.count++;
-                if (child.attrs.carve?.type === 'inline_footnote') this.count++;
-                previous = note;
-                if (child.type.name === 'carveFootnoteRef') this.reference(child, start + pos + 1 + offset);
-            });
+            const items = [];
+            node.forEach((child, offset) => { items.push({ node: child, pos: start + pos + 1 + offset }); });
+            this.inline(items);
             return false;
         });
     }
 
     number(doc, visit) {
         this.scan(doc, 0, visit);
-        // Map iteration includes references discovered in earlier definitions.
-        for (const key of this.numbers.keys()) {
-            const { node, pos } = this.definitions.get(key);
-            this.scan(node, pos + 1, visit);
-        }
+        // The iteration includes the notes first referenced in an earlier one.
+        for (const body of this.bodies) body(visit);
     }
 }
 
@@ -162,7 +289,8 @@ export function labelDecorations(doc, numbers = null) {
     const headings = [];
     const figures = [];
     const references = [];
-    const notes = new Notes(decorations);
+    const snippets = new Snippets();
+    const notes = new Notes(decorations, snippets);
     doc.descendants((node, pos) => {
         const data = node.attrs.carve;
         if (data?.attrs?.id) taken.add(data.attrs.id);
@@ -170,18 +298,21 @@ export function labelDecorations(doc, numbers = null) {
             const id = mark.attrs.carve?.attrs?.id;
             if (id) taken.add(id);
         }
+        if (data?.type === 'snippet_definition') snippets.add(data);
         if (data?.type === 'xref') references.push({ node, pos });
         if (node.type.name === 'carveFootnote' && !notes.definitions.has(data?.key)) {
             notes.definitions.set(data?.key, { node, pos });
         }
     });
+    snippets.start(doc);
     notes.number(doc, (node, pos, parent) => {
         if (node.type.name === 'heading') headings.push(node);
         if (node.type.name === 'carveCaptioned' && parent.type.name !== 'carveFigureGroup') figures.push({ node, pos });
     });
-    const labels = headingLabels(headings, taken);
+    snippets.start(doc);
+    const labels = headingLabels(headings, taken, snippets);
     const counts = new Map();
-    for (const figure of figures) numberCaption(figure, counts, labels, decorations, numbers);
+    for (const figure of figures) numberCaption(figure, counts, labels, decorations, numbers, snippets);
     const normalized = new Map();
     for (const [id, label] of labels) {
         const key = id.normalize('NFC');

@@ -560,7 +560,10 @@ function loadList(node, state) {
     const tasks = items.every((item) => item.task !== undefined);
     const type = tasks ? 'taskList' : node.marker?.kind === 'ordered' ? 'orderedList' : 'bulletList';
     const attrs = { carve: carveAttr(fields(node, ['children'])) };
-    if (type === 'orderedList') attrs.start = node.marker?.start ?? 1;
+    if (type === 'orderedList') {
+        attrs.start = node.marker?.start ?? 1;
+        if (LETTER_STYLES.has(node.marker.style)) attrs.type = node.marker.style;
+    }
     return {
         type,
         attrs,
@@ -1012,7 +1015,7 @@ function tag(node, ctx, ptr) {
 const READ = {
     heading: ['level'],
     codeBlock: ['language'],
-    orderedList: ['start'],
+    orderedList: ['start', 'type'],
     taskItem: ['checked'],
     tableCell: ['colspan', 'rowspan'],
     tableHeader: ['colspan', 'rowspan'],
@@ -1029,6 +1032,12 @@ const READ = {
 /** Values the kit's own extensions give every node or mark of a type, which carry nothing to lose. */
 const STOCK = { link: { target: '_blank', rel: 'noopener noreferrer nofollow' } };
 
+/** Whether the marker of a numbered list holds its `start` or `type`. A list keeps the style of its Carve marker. */
+function inMarker(pm, attribute, value) {
+    const marker = markerOf(pm);
+    return attribute === 'type' ? value === marker.style : value === (marker.start ?? 1) || isStart(value, marker);
+}
+
 /** Each attribute of `doc` the save did not read, with the JSON pointer of its node or mark. */
 function ignoredAttributes(doc, mapping, lostTitles) {
     const out = [];
@@ -1041,7 +1050,7 @@ function ignoredAttributes(doc, mapping, lostTitles) {
             // A reference takes its title from the definition. An image with a new one leaves it, which needs an address.
             const defined = attribute === 'title' && host === undefined && carveOf(pm).key !== undefined &&
                 (pm.type === 'link' ? value !== (carveOf(pm).tooltip ?? '') : pm.type === 'image' && (pm.attrs.src ?? carveOf(pm).src ?? null) === null && hasNewTitle(pm) && lostTitles.has(oneLineTitle(String(value))));
-            if (read.includes(attribute) && !defined) continue;
+            if (read.includes(attribute) && !defined && !(pm.type === 'orderedList' && host === undefined && !inMarker(pm, attribute, value))) continue;
             if (STOCK[pm.type]?.[attribute] === value) continue;
             out.push({ path, type: pm.type, attribute, value });
         }
@@ -1595,16 +1604,27 @@ function saveContainer(pm, ctx, ptr) {
     return node;
 }
 
-function defaultMarker(type) {
-    return type === 'orderedList' ? { kind: 'ordered', style: '1', delimiter: '.' } : { kind: 'bullet', char: '-' };
+const LETTER_STYLES = new Set(['a', 'A', 'i', 'I']);
+
+/** The marker of a list that has no Carve one of its kind, from `type` as HTML import reads it (C2-M-031). */
+export function defaultMarker(name, attrs) {
+    if (name !== 'orderedList') return { kind: 'bullet', char: '-' };
+    return { kind: 'ordered', style: LETTER_STYLES.has(attrs?.type) ? attrs.type : '1', delimiter: '.' };
+}
+
+/** C2-B-045: letters and numerals have no number below 1. */
+const isStart = (start, { style }) => Number.isInteger(start) && start >= (style === '1' ? 0 : 1) && start <= 999_999_999;
+
+function markerOf(pm) {
+    const { marker } = treeFields(carveOf(pm));
+    const wanted = pm.type === 'orderedList' ? 'ordered' : pm.type === 'bulletList' ? 'bullet' : null;
+    return marker === undefined || (wanted !== null && marker.kind !== wanted) ? defaultMarker(pm.type, pm.attrs) : marker;
 }
 
 function saveList(pm, ctx, ptr) {
     const fieldsOf = treeFields(carveOf(pm));
-    let marker = fieldsOf.marker;
-    const wanted = pm.type === 'orderedList' ? 'ordered' : pm.type === 'bulletList' ? 'bullet' : null;
-    if (marker === undefined || (wanted !== null && marker.kind !== wanted)) marker = defaultMarker(pm.type);
-    if (pm.type === 'orderedList' && Number.isInteger(pm.attrs?.start) && pm.attrs.start !== (marker.start ?? 1)) {
+    let marker = markerOf(pm);
+    if (pm.type === 'orderedList' && isStart(pm.attrs?.start, marker) && pm.attrs.start !== (marker.start ?? 1)) {
         const { start: _start, ...unnumbered } = marker;
         marker = pm.attrs.start === 1 ? unnumbered : { ...marker, start: pm.attrs.start };
     }
