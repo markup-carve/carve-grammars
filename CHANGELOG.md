@@ -23,6 +23,11 @@ Long lines of unclosed marks no longer freeze TextMate, Shiki or highlight.js. P
 - Prism and highlight.js color a comment block in a line block inside a quote from its first `%%%` to its last. (#1267, #1268)
 - Tiptap kit: a cell spans at most 1,000 columns in the editor, which is what browsers render. A larger number in the editor JSON could build millions of cells and freeze the page. Saving keeps the number. (#1238, #1266)
 - Tiptap kit: a pasted `<br>` stays a line break in a table cell, where it became a space before. Where a row would need more than 10,000 empty cells, its breaks become spaces, also after another edit such as a new column, so the document can still be saved. Shift+Enter in a full row is refused. (#1271)
+- Tiptap kit: a pasted list with letters or Roman numerals keeps its markers and its start value. `<ol type="a">` was saved with a marker that holds no letter. (#1272)
+- Tiptap kit: pasted code with backticks stays one code span, and a URL pasted into code stays code. (#1272)
+- Tiptap kit: with `positions: false`, an edit no longer rewrites blocks that nobody touched. (#1272)
+- Tiptap kit: notes inside a span or a snippet count, and a reference to a heading that holds one resolves. (#1272)
+- Tiptap kit: only a header cell in a table head sets the alignment of its column, and a tall merged cell loads in linear time. (#1272)
 - Tiptap kit: an empty `extensions` list of a supplied tree stays. (#1268)
 
 ### Known issues
