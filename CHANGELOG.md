@@ -4,6 +4,31 @@ All notable changes to `carve-grammars` are documented here.
 
 ## [Unreleased]
 
+## [0.2.12] - 2027-01-02
+
+Long lines of unclosed marks no longer freeze TextMate, Shiki or highlight.js. Prism and highlight.js color tables, captions and quotes as the engine reads them, and a table cell in the Tiptap kit spans at most 1,000 columns.
+
+### Fixes
+
+- TextMate, VS Code and Shiki: a line with many unclosed `*`, `{*` or `{%` takes linear time. In 0.2.11 Shiki's JavaScript regex engine needed seconds from 25 of them on. The colors stay the same. (#1251, #1252, #1264)
+- TextMate and highlight.js: an include option with an unclosed quote and many escaped quotes takes linear time. (#1250, #1264)
+- highlight.js: a quoted line, a title or a table row of unclosed openers takes linear time. (#1253, #1264)
+- Prism and highlight.js: long lines of unclosed attribute blocks take linear time. (#1242, #1266)
+- TextMate: an unclosed bold run inside a link label, a footnote or an extension ends with it. The text and headings behind it were colored as bold. Thanks to Yheo-Nr1. (#1263, #1265, #1266)
+- TextMate: task boxes, cell attributes and quote marks below list text have their scopes again. (#1258, #1266)
+- Prism and highlight.js color a table that starts on the line of a list marker, and read the span marks `<` and `^` per head, body and foot of a table. Comments and links in cells have their colors. (#1243, #1245, #1262, #1266)
+- Prism and highlight.js color quote marks in a paragraph, heading marks below quoted text and attribute blocks in a label as the engine reads them. (#1243, #1260, #1262, #1266)
+- Prism and highlight.js leave the lines below a caption that no block takes as text. A `- ` there was colored as a list marker. (#1267, #1268)
+- Prism colors code over several lines of a quoted paragraph as one code span, and leaves a line of a quoted div that only looks like a list item or a heading as text. (#1267, #1268)
+- Prism and highlight.js color a comment block in a line block inside a quote from its first `%%%` to its last. (#1267, #1268)
+- Tiptap kit: a cell spans at most 1,000 columns in the editor, which is what browsers render. A larger number in the editor JSON could build millions of cells and freeze the page. Saving keeps the number. (#1238, #1266)
+- Tiptap kit: a pasted `<br>` stays a line break in a table cell, where it became a space before. Where a row would need more than 10,000 empty cells, its breaks become spaces, also after another edit such as a new column, so the document can still be saved. Shift+Enter in a full row is refused. (#1271)
+- Tiptap kit: an empty `extensions` list of a supplied tree stays. (#1268)
+
+### Known issues
+
+- Prism: a document of nothing but quoted divs takes about 1.3 times as long as in 0.2.11. (#1268)
+
 ## [0.2.11] - 2026-12-31
 
 Prism no longer garbles a text that is highlighted twice, and highlight.js colors code fences on lettered and attributed list items as code again. Both broke in 0.2.10. Lists, quotes, notes and descriptions are read block by block in both grammars.
