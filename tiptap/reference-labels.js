@@ -19,7 +19,11 @@ const utf8 = new TextEncoder();
 const UNSEEN = new Set(['snippet_definition', 'citation_definition', 'link_reference_definition', 'abbreviation_def', 'frontmatter', 'comment', 'critic_comment']);
 const partsOf = (node) => node.pairs?.flatMap(({ base, annotation }) => [...base, ...annotation]) ?? node.children ?? [];
 
-/** The nodes and the cost of a copy of `value`, whose positions and id a copy drops (C2-N-092, C2-N-094). */
+/** The fields that a copy drops: positions, the id, and what the parser resolved (C2-N-092). */
+const DROPPED = new Set(['pos', 'segments', 'id', 'expansion']);
+const TARGET = new Set(['href', 'src', 'title']);
+
+/** The nodes and the cost of a copy of `value` (C2-N-094). */
 function measure(value, size = { nodes: 0, cost: 0 }) {
     if (typeof value === 'string') size.cost += utf8.encode(value).length;
     if (value === null || typeof value !== 'object') return size;
@@ -27,7 +31,9 @@ function measure(value, size = { nodes: 0, cost: 0 }) {
         size.nodes++;
         size.cost += 32;
     }
-    for (const [key, item] of Object.entries(value)) if (key !== 'pos' && key !== 'segments' && key !== 'id') measure(item, size);
+    for (const [key, item] of Object.entries(value)) {
+        if (!DROPPED.has(key) && !(TARGET.has(key) && value.key !== undefined)) measure(item, size);
+    }
     return size;
 }
 
@@ -44,18 +50,20 @@ class Snippets {
 
     add(definition) {
         if (this.definitions.has(definition.name)) return;
-        // The span or paragraph around the copy is a node too.
-        const children = definition.children ?? [];
-        this.definitions.set(definition.name, { children, ...measure([{ type: 'span', attrs: definition.attrs }, children]) });
+        const { children = [], attrs } = definition;
+        const copy = measure(children);
+        const wrapped = (type) => measure({ type, attrs }, { ...copy });
+        this.definitions.set(definition.name, { children, inline: attrs ? wrapped('span') : copy, block: wrapped('paragraph') });
     }
 
     /** Calls `visit` with the copy that `name` stands for, or returns false where a use stays as written. */
-    use(name, visit) {
+    use({ name, mode }, visit) {
         const definition = this.definitions.get(name);
-        if (!definition || this.open.includes(name) || this.open.length >= SNIPPET_DEPTH ||
-            definition.nodes > this.nodes || definition.cost > this.cost) return false;
-        this.nodes -= definition.nodes;
-        this.cost -= definition.cost;
+        const size = definition?.[mode === 'block' ? 'block' : 'inline'];
+        if (!size || this.open.includes(name) || this.open.length >= SNIPPET_DEPTH ||
+            size.nodes > this.nodes || size.cost > this.cost) return false;
+        this.nodes -= size.nodes;
+        this.cost -= size.cost;
         this.open.push(name);
         visit(definition.children);
         this.open.pop();
@@ -79,7 +87,7 @@ function treeText(node, snippets) {
         case 'inline_extension': return node.name === 'index' ? '' : childText(partsOf(node), snippets);
         case 'snippet_use': {
             let text = `{{ $${node.name} }}`;
-            snippets.use(node.name, (children) => { text = childText(children, snippets); });
+            snippets.use(node, (children) => { text = childText(children, snippets); });
             return text;
         }
         default: return node.glyph ?? node.value ?? childText(partsOf(node), snippets);
@@ -210,7 +218,7 @@ class Notes {
             if (UNSEEN.has(node.type)) continue;
             if (node.type === 'footnote_ref') out.push(node.key);
             else if (node.type === 'inline_footnote') out.push(this.found(partsOf(node)));
-            else if (node.type === 'snippet_use') this.snippets.use(node.name, (children) => this.found(children, out));
+            else if (node.type === 'snippet_use') this.snippets.use(node, (children) => this.found(children, out));
             else this.found(partsOf(node), out);
         }
         return out;

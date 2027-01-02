@@ -264,6 +264,9 @@ for (const [source, numbers] of [
     ['{{ $team }}\n\nTools[^second].\n\n{$team}: {{ $name }}\n\n{$name}: Carve[^first]\n\n' + notes, ['2']],
     ['{$team}: Carve[^first] {{ $team }}\n\nTools[^second] {{ $team }}.\n\n' + notes, ['1']],
     ['A^[{{ $team }}] B[^second]\n\n{$team}: Carve[^first]\n\n' + notes, ['2']],
+    // A copy costs what the engine counts for it (C2-N-092, C2-N-094).
+    [`{$x}: ${'x'.repeat(49_860)}^[note]\n\n${'{{ $x }} '.repeat(20)}then[^second].\n\n${notes}`, ['21']],
+    [`*[API]: ${'x'.repeat(100_000)}\n\n{$x}: API^[note]\n\n${'{{ $x }} '.repeat(11)}then[^second].\n\n${notes}`, ['12']],
     ['{$x}: Hello^[{{ $x }}]\n\n{{ $x }} then [^first].\n\n[^first]: See [^second].\n[^second]: End.\n', ['2', '3']],
 ]) check(source, ({ values }) => assert.deepEqual(values('data-number'), numbers))
 for (const [source, label] of [
