@@ -66,4 +66,13 @@ for (const [src, command, saved] of [
     changed.destroy()
 }
 
+// The blocks around an edit keep their source whatever the host's parse options say.
+for (const parse of [{ positions: false }, {}]) {
+    const source = 'Draft\n\n## Report\n\n- [X]   done\n\n`````\ncode\n`````\n'
+    const edited = new Editor({ extensions: [CarveKit], content: carveToProseMirror(source, { engine, parse }) })
+    edited.commands.insertContentAt(6, '!')
+    assert.equal(serializeToCarve(edited.getJSON(), { engine, source, parse }), source.replace('Draft', 'Draft!'))
+    edited.destroy()
+}
+
 console.log('tiptap-edited-block: ok')

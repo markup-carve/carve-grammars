@@ -41,6 +41,7 @@
     "diff/",
     "textmate/",
     "fence-languages/",
+    "docs/",
     "README.md",
     "LICENSE"
   ],

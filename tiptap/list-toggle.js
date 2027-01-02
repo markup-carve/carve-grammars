@@ -3,6 +3,7 @@ import { Fragment } from '@tiptap/pm/model';
 import { AllSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import { canJoin } from '@tiptap/pm/transform';
 import { coversData } from './block-commands.js';
+import { defaultMarker } from './tree.js';
 
 /*
  * List toggles that keep the document's structure. Stock `toggleList` clears a range that mixes a list with
@@ -15,12 +16,10 @@ function carveOf(node) {
     return carve !== null && typeof carve === 'object' ? carve : {};
 }
 
-const DEFAULT_MARKERS = { ordered: { kind: 'ordered', style: '1', delimiter: '.' }, bullet: { kind: 'bullet', char: '-' } };
-
-/** The marker a list saves with: its own when it is of the list's kind, else the default (tree.js `defaultMarker`). */
+/** The marker a list saves with: its own when it is of the list's kind, else the default. */
 function markerKey(list) {
     const kind = list.type.name === 'orderedList' ? 'ordered' : 'bullet';
-    const { start, ...marker } = carveOf(list).marker?.kind === kind ? carveOf(list).marker : DEFAULT_MARKERS[kind];
+    const { start, ...marker } = carveOf(list).marker?.kind === kind ? carveOf(list).marker : defaultMarker(list.type.name, list.attrs);
     return JSON.stringify(Object.keys(marker).sort().map((key) => [key, marker[key]]));
 }
 

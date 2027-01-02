@@ -635,5 +635,23 @@ for (const [source, attribute] of [
     assert.ok(breaks >= 4, `${breaks} wrapped shapes hold a break`)
 }
 
+// Plain text with code spans pastes as Carve reads it (C2-I-014 to C2-I-016), and an address in one is code.
+for (const [text, saved] of [
+    ['Call `https://example.com` here', null],
+    ['https://a.example `https://b.example` https://c.example', '[https://a.example](https://a.example) `https://b.example` [https://c.example](https://c.example)'],
+    ['Run ``echo `date` `` now', null],
+    ['`` ` `` and ` x `', null],
+    ['`` `x` ``', null],
+    ['\\`a` b`', '\\\\\\`a` b`'],
+    ['``a` b', '\\`\\`a\\` b'],
+    ['a`b`c `d`', null],
+]) {
+    editor.commands.setContent('')
+    assert.ok(editor.view.pasteText(text))
+    const written = serializeToCarve(editor.getJSON(), { engine: carve })
+    const spans = (source) => carve.parse(source).children[0].children.map(({ type, value, children }) => [type, value, children?.[0].value])
+    assert.deepStrictEqual(spans(written), spans(saved ?? text), `${text} -> ${written}`)
+}
+
 editor.destroy()
 console.log('tiptap kit: ok')

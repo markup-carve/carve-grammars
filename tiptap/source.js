@@ -902,8 +902,8 @@ function serializeTree(tree, origins, engine, options) {
         return linksOf([node]).every((link, at) => link.key === undefined || link.href === undefined || options.loaded.has(link) || link.href === old[at]?.href);
     };
     const host = overriding(engine, { treesEqual: equal });
-    const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, options.parse) : null;
-    const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, options.parse);
+    const withLayout = typeof engine.parseWithLayout === 'function' ? engine.parseWithLayout(options.source, { ...options.parse, positions: true }) : null;
+    const original = withLayout?.tree ?? withLayout?.document ?? engine.parse(options.source, { ...options.parse, positions: true });
     if (equal(tree, original)) return options.source;
     const openers = new Map();
     for (const { path, openerRaw } of withLayout?.layout?.nodes ?? []) {
